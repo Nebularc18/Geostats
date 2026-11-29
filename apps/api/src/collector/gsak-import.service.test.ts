@@ -376,6 +376,57 @@ test("GSAK log batches merge owned logs and preserve manual FTF choices", async 
   );
 });
 
+test("GSAK owned log lookup returns only requested IDs stored on the user's matching hides", async () => {
+  const prisma = {
+    hide: {
+      findMany: async (input: any) => {
+        assert.deepEqual(input.where, {
+          userId: "user-1",
+          cache: { gcCode: { in: ["GC123", "GC456", "GC789"] } },
+        });
+        return [
+          {
+            cache: { gcCode: "GC123" },
+            receivedLogsRaw: {
+              "groundspeak:cache": {
+                "groundspeak:logs": {
+                  "groundspeak:log": [
+                    { "geostats:log_id": "9007199254740993" },
+                    { id: 100 },
+                    { id: 100 },
+                    { id: 101 },
+                    { id: 0 },
+                    { "groundspeak:text": "No log ID" },
+                  ],
+                },
+              },
+            },
+          },
+          {
+            cache: { gcCode: "GC456" },
+            receivedLogsRaw: { cache: { logs: { log: { LogID: "102" } } } },
+          },
+        ];
+      },
+    },
+  };
+  const service = new GsakImportService(prisma as any, {} as any);
+  const csv = [
+    "gcCode,logId",
+    "gc123,9007199254740993",
+    "GC123,100",
+    "GC123,0",
+    "GC123,",
+    "GC456,101",
+    "GC456,102",
+    "GC789,100",
+  ].join("\r\n");
+
+  assert.deepEqual(await service.importBatch("user-1", "known-owned-logs", csv), {
+    knownLogIds: "GC123:9007199254740993,GC123:100,GC456:102",
+  });
+});
+
 test("concurrent GSAK log batches serialize received-log merges", async () => {
   let storedRaw: any = null;
   let lockTail = Promise.resolve();
