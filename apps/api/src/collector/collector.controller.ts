@@ -75,9 +75,11 @@ const COLLECTOR_CSV_MIME_TYPES = new Set([
   "text/plain",
 ]);
 // Bump this whenever the user-facing GSAK macro changes.
-export const GSAK_IMPORT_SCRIPT_VERSION = "1.11";
+export const GSAK_IMPORT_SCRIPT_VERSION = "1.12";
+const GSAK_IMPORT_MACRO_FILENAME = "Geostats-Import-Finds-Hides-and-Trackable-Journeys.gsk";
 const GSAK_IMPORT_SCOPE = "GSAK_IMPORT";
 const GSAK_ADMIN_IMPORT_SCOPE = "GSAK_ADMIN_IMPORT";
+const GSAK_ADMIN_MACRO_FILENAME = "Geostats-Admin-Fill-Missing-Cache-Details.gsk";
 
 function tokenHash(token: string) {
   return createHash("sha256").update(token, "utf8").digest("hex");
@@ -185,7 +187,7 @@ export function gsakImportMacro(serverUrl: string, token: string) {
   const credential = gsakString(token);
   const connectorId = gsakString(tokenHash(token));
   return `# MacDescription = Send found, owned, and trackable journey caches from GSAK to Geostats
-# MacFileName = GeostatsImport.gsk
+# MacFileName = ${GSAK_IMPORT_MACRO_FILENAME}
 # MacVersion = ${GSAK_IMPORT_SCRIPT_VERSION}
 # NoVersionCheck
 
@@ -510,8 +512,8 @@ export function gsakMissingCacheMacro(serverUrl: string, token: string) {
   const credential = gsakString(token);
   const stagingDatabase = gsakString(`Geostats-Shared-${randomBytes(8).toString("hex")}`);
   return `# MacDescription = Import missing cache metadata from GSAK to Geostats
-# MacFileName = GeostatsMissingCaches.gsk
-# MacVersion = 1.10
+# MacFileName = ${GSAK_ADMIN_MACRO_FILENAME}
+# MacVersion = 1.11
 # NoVersionCheck
 
 $server = ${server}
@@ -624,7 +626,7 @@ While $missingSkip < $missingTotal
     Cancel
   EndIf
   If not(IsEmpty($missingCodes))
-    $missingValues = "('" + Replace($missingCodes,",","'),('") + "')"
+    $missingValues = "('" + Replace(",","'),('",$missingCodes) + "')"
     $result = Sqlite("sql","insert or ignore into GeostatsMissingCodes values " + $missingValues)
     GcGetCaches Settings=<macro> GcCodes=$missingCodes Load=Y ShowSummary=No
     If $_CurrentDatabase <> $stagingDatabase
@@ -657,10 +659,11 @@ If $total = 0
   Database Name=$stagingDatabase Action=delete
   ShowStatus msg=""
   If $loaded = 0
-    MsgOk Msg="GSAK loaded 0 of " + NumToStr($requested) + " requested caches. Check your Geocaching.com connection in GSAK and whether the listings are accessible."
+    $message = "GSAK loaded 0 of " + NumToStr($requested) + " requested caches. Check your Geocaching.com connection in GSAK and whether the listings are accessible."
   Else
-    MsgOk Msg="GSAK loaded " + NumToStr($loaded) + " of " + NumToStr($requested) + " requested caches. None were confirmed public with uncorrected coordinates."
+    $message = "GSAK loaded " + NumToStr($loaded) + " of " + NumToStr($requested) + " requested caches. None were confirmed public with uncorrected coordinates."
   EndIf
+  MsgOk Msg=$message
   Cancel
 EndIf
 $offset = 0
@@ -680,7 +683,8 @@ While $offset < $total
   If IsEmpty($accepted)
     Database Name=$previousDatabase StopStartupMacro=Y
     Database Name=$stagingDatabase Action=delete
-    Pause Msg="Geostats rejected the missing cache batch:" + $_NewLine + $result
+    $message = "Geostats rejected the missing cache batch." + $_NewLine + $result
+    Pause Msg=$message
     Cancel
   EndIf
   $imported = $imported + Val($accepted)
@@ -690,7 +694,8 @@ EndWhile
 Database Name=$previousDatabase StopStartupMacro=Y
 Database Name=$stagingDatabase Action=delete
 ShowStatus msg=""
-MsgOk Msg="Geostats imported " + NumToStr($imported) + " of " + NumToStr($requested) + " requested caches. GSAK loaded " + NumToStr($loaded) + " and found " + NumToStr($total) + " eligible to share. Refresh the Geostats admin page to see what remains."
+$message = "Geostats imported " + NumToStr($imported) + " of " + NumToStr($requested) + " requested caches. GSAK loaded " + NumToStr($loaded) + " and found " + NumToStr($total) + " eligible to share. Refresh the Geostats admin page to see what remains."
+MsgOk Msg=$message
 `;
 }
 
@@ -1306,7 +1311,7 @@ export class CollectorController {
       });
     });
     return {
-      fileName: "Geostats-Import-Finds-Hides-and-Trackable-Journeys.gsk",
+      fileName: GSAK_IMPORT_MACRO_FILENAME,
       scriptVersion: GSAK_IMPORT_SCRIPT_VERSION,
       macro: gsakImportMacro(gsakImportBaseUrl(request), token),
     };
@@ -1332,7 +1337,7 @@ export class CollectorController {
       });
     });
     return {
-      fileName: "Geostats-Admin-Fill-Missing-Cache-Details.gsk",
+      fileName: GSAK_ADMIN_MACRO_FILENAME,
       macro: gsakMissingCacheMacro(gsakImportBaseUrl(request), token),
     };
   }

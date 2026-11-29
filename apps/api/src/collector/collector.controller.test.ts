@@ -156,8 +156,7 @@ test("gsakImportBaseUrl falls back to the normal API origin", () => {
 test("GSAK macro syncs recent finds after a successful full import", () => {
   const macro = gsakImportMacro("https://api.geostats.example", "gst_secret");
 
-  assert.match(macro, /^# MacFileName = GeostatsImport\.gsk$/m);
-  assert.match(macro, /# MacVersion = 1\.11\b/);
+  assert.ok(macro.split("\n").includes("# MacVersion = " + GSAK_IMPORT_SCRIPT_VERSION));
   assert.match(macro, /MacSettings Type=R File=GeostatsImportSync\.xml FileCheck=N/);
   assert.match(
     macro,
@@ -257,10 +256,10 @@ test("admin GSAK macro loads and uploads only unresolved cache metadata", () => 
   );
 
   assert.match(macro, /# MacDescription = Import missing cache metadata/);
-  assert.match(macro, /^# MacFileName = GeostatsMissingCaches\.gsk$/m);
   assert.match(macro, /'kind','admin-missing-codes'/);
   assert.match(macro, /create table GeostatsMissingCodes/);
   assert.doesNotMatch(macro, /create temp table GeostatsMissingCodes/i);
+  assert.match(macro, /Replace\(",","'\),\('",\$missingCodes\)/);
   assert.match(macro, /GcGetCaches Settings=<macro> GcCodes=\$missingCodes/);
   assert.match(macro, /\$stagingDatabase = "Geostats-Shared-[a-f0-9]{16}"/);
   const createStaging = macro.indexOf("Action=create StopStartupMacro=Y");
@@ -274,9 +273,10 @@ test("admin GSAK macro loads and uploads only unresolved cache metadata", () => 
     macro,
     /Code in \(select GeocacheCode from GeostatsMissingCodes\)/,
   );
-  assert.match(macro, /GSAK loaded 0 of /);
-  assert.match(macro, /None were confirmed public with uncorrected coordinates/);
-  assert.match(macro, /Geostats imported " \+ NumToStr\(\$imported\)/);
+  assert.match(macro, /\$message = "GSAK loaded 0 of " \+ NumToStr\(\$requested\)/);
+  assert.match(macro, /None were confirmed public with uncorrected coordinates\."\s+EndIf\s+MsgOk Msg=\$message/);
+  assert.match(macro, /\$message = "Geostats imported " \+ NumToStr\(\$imported\)[^\n]*\nMsgOk Msg=\$message/);
+  assert.doesNotMatch(macro, /^\s*(?:MsgOk|Pause) Msg=.* \+ /m);
   assert.doesNotMatch(macro, /'kind','logs'/);
   assert.doesNotMatch(macro, /'kind','complete'/);
 });
@@ -306,6 +306,7 @@ test("GSAK setup replaces only the dedicated scoped token", async () => {
         { headers: {}, protocol: "https" },
       );
       assert.equal(result.fileName, "Geostats-Import-Finds-Hides-and-Trackable-Journeys.gsk");
+      assert.ok(result.macro.split("\n").includes("# MacFileName = " + result.fileName));
       assert.equal(result.scriptVersion, GSAK_IMPORT_SCRIPT_VERSION);
       assert.match(result.macro, /http:\/\/gsak\.geostats\.example/);
     },
@@ -351,6 +352,7 @@ test("admin GSAK setup keeps the normal connector token separate", async () => {
         { headers: {}, protocol: "https" },
       );
       assert.equal(result.fileName, "Geostats-Admin-Fill-Missing-Cache-Details.gsk");
+      assert.ok(result.macro.split("\n").includes("# MacFileName = " + result.fileName));
       assert.match(result.macro, /'kind','admin-missing-codes'/);
     },
   );
