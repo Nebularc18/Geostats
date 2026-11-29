@@ -8,6 +8,8 @@ import {
   countryFlagCodeFromProperties,
   loadCountryFlagCode
 } from "./scratch-boundary-config.ts";
+import { boundaryNames, deriveBucketsFromBoundaries } from "./scratch-boundaries.ts";
+import type { CacheMapPoint } from "../components/cache-map";
 
 test("corrects every country with a missing or non-standard flag code", () => {
   assert.equal(countryFlagCodeFromProperties("France", { "ISO3166-1-Alpha-2": "-99" }), "fr");
@@ -50,13 +52,35 @@ test("resolves imported country names to province boundaries and flags", async (
 
   for (const { imported, boundary, alpha2, alpha3 } of countries) {
     for (const name of new Set([imported, boundary])) {
-      const config = await boundaryConfigForLevel("regions", name);
+      const level = alpha3 === "TUR" ? "counties" : "regions";
+      const config = await boundaryConfigForLevel(level, name);
       assert.equal(config.isDetail, true);
-      assert.equal(config.url, provinceUrl(alpha3));
+      assert.equal(config.source, provinceUrl(alpha3));
       assert.equal(await loadCountryFlagCode(name), alpha2.toLowerCase());
     }
   }
   assert.equal((await boundaryConfigForLevel("regions", "French Guiana")).isDetail, false);
   assert.equal(await loadCountryFlagCode("French Guiana"), "gf");
   assert.equal(await loadCountryFlagCode("Sark"), null);
+});
+
+
+test("Turkey Regions uses seven bundled boundaries for Turkey and Türkiye", async () => {
+  const config = await boundaryConfigForLevel("regions", "Turkey");
+  assert.deepEqual(config, await boundaryConfigForLevel("regions", "Türkiye"));
+  assert.equal(config.isDetail, true);
+
+  const names = await boundaryNames(config.source, config.propertyName);
+  assert.deepEqual(names, [
+    "Aegean", "Black Sea", "Central Anatolia", "Eastern Anatolia", "Marmara", "Mediterranean", "Southeastern Anatolia"
+  ]);
+
+  const point = (longitude: number, latitude: number) => ({ longitude, latitude }) as CacheMapPoint;
+  const buckets = await deriveBucketsFromBoundaries([
+    point(32.86, 39.93), // Ankara
+    point(32.48, 37.87), // Konya
+    point(28.98, 41.01), // İstanbul
+    point(15, 56) // Outside Turkey
+  ], config.source, config.propertyName);
+  assert.deepEqual(buckets, [{ name: "Central Anatolia", count: 2 }, { name: "Marmara", count: 1 }]);
 });

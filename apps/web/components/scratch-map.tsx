@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import maplibregl, { ExpressionSpecification, StyleSpecification } from "maplibre-gl";
-import { countryNameKey } from "@geostats/shared";
+import { countryNameKey, type ScratchBoundarySource } from "@geostats/shared";
 import {
   boundaryConfigForLevel,
   COUNTRY_GEOJSON_URL,
@@ -12,6 +12,7 @@ import {
   SWEDEN_REGION_GEOJSON_URL,
   type ScratchBoundaryConfig
 } from "../lib/scratch-boundary-config";
+import { loadBoundaryGeoJson } from "../lib/scratch-boundaries";
 
 export interface ScratchLocationBucket {
   name: string;
@@ -55,8 +56,6 @@ type ResolvedBoundaryConfig = {
 
 type Position = [number, number];
 
-const geoJsonCache = new Map<string, Promise<GeoJsonFeatureCollection>>();
-
 const scratchStyle: StyleSpecification = {
   version: 8,
   sources: {
@@ -83,7 +82,7 @@ const scratchStyle: StyleSpecification = {
 };
 
 const countryBoundaryConfig: ScratchBoundaryConfig = {
-  url: COUNTRY_GEOJSON_URL,
+  source: COUNTRY_GEOJSON_URL,
   propertyName: COUNTRY_NAME_PROPERTY,
   center: [11, 24],
   zoom: 1.22,
@@ -301,26 +300,8 @@ const VIEW_CONFIG: Record<string, { center: [number, number]; zoom: number }> = 
   "South America": { center: [-60, -18], zoom: 2.45 }
 };
 
-function loadGeoJson(url: string) {
-  if (url === COUNTRY_GEOJSON_URL) return loadCountryGeoJson();
-  const existing = geoJsonCache.get(url);
-  if (existing) {
-    return existing;
-  }
-
-  const request = fetch(url)
-    .then(async (response) => {
-      if (!response.ok) {
-        throw new Error(`Could not load map boundary data from ${url}`);
-      }
-      return (await response.json()) as GeoJsonFeatureCollection;
-    })
-    .catch((error: unknown) => {
-      geoJsonCache.delete(url);
-      throw error;
-    });
-  geoJsonCache.set(url, request);
-  return request;
+function loadGeoJson(source: ScratchBoundarySource) {
+  return source === COUNTRY_GEOJSON_URL ? loadCountryGeoJson() : loadBoundaryGeoJson(source);
 }
 
 export function ScratchMap({
@@ -360,7 +341,7 @@ export function ScratchMap({
   const bucketsRef = useRef<ScratchLocationBucket[]>(countries);
   const levelRef = useRef<ScratchMapLevel>(level);
   const propertyNameRef = useRef(COUNTRY_NAME_PROPERTY);
-  const sourceUrlRef = useRef(COUNTRY_GEOJSON_URL);
+  const boundarySourceRef = useRef<ScratchBoundarySource>(COUNTRY_GEOJSON_URL);
   const handledCountryFocusVersionRef = useRef(0);
   const supportsEmptyFeaturePopupRef = useRef(false);
   const popupLocationCacheRef = useRef(new Map<string, [number, number]>());
@@ -399,7 +380,7 @@ export function ScratchMap({
     }
     levelRef.current = interactionLevel;
     propertyNameRef.current = boundaryConfig.propertyName;
-    sourceUrlRef.current = boundaryConfig.url;
+    boundarySourceRef.current = boundaryConfig.source;
     supportsEmptyFeaturePopupRef.current = isDetailLevel(level) && boundaryConfig.isDetail;
   }, [activeCountry, boundaryConfig, boundaryConfigIsCurrent, countries, level, selectedCountry]);
 
@@ -452,12 +433,15 @@ export function ScratchMap({
         onSelectCountry(location.name);
       }
 
-      const popupCacheKey = `${sourceUrlRef.current}:${propertyNameRef.current}:${featureName}`;
+      const source = boundarySourceRef.current;
+      const propertyName = propertyNameRef.current;
+      const sourceId = typeof source === "string" ? source : source.id;
+      const popupCacheKey = `${sourceId}:${propertyName}:${featureName}`;
       let popupLocation = popupLocationCacheRef.current.get(popupCacheKey) ?? null;
       if (!popupLocation) {
-        const geoJson = await loadGeoJson(sourceUrlRef.current);
+        const geoJson = await loadGeoJson(source);
         const matchingFeatures = geoJson.features.filter(
-          (candidate) => String(candidate.properties?.[propertyNameRef.current] ?? "").trim() === featureName
+          (candidate) => String(candidate.properties?.[propertyName] ?? "").trim() === featureName
         );
         popupLocation = centerFromFeatureGeometry(matchingFeatures);
         if (popupLocation) {
@@ -538,7 +522,7 @@ export function ScratchMap({
         return;
       }
 
-      void loadGeoJson(config.url).then((geoJson) => {
+      void loadGeoJson(config.source).then((geoJson) => {
         if (cancelled || geoJson.features.length === 0) {
           return;
         }
@@ -624,10 +608,10 @@ export function ScratchMap({
       }
     }
 
-    if (config.isDetail) {
-      syncLayers(config.url);
+    if (config.isDetail && typeof config.source === "string") {
+      syncLayers(config.source);
     } else {
-      void loadGeoJson(config.url).then(syncLayers);
+      void loadGeoJson(config.source).then(syncLayers);
     }
 
     return () => {
@@ -650,7 +634,7 @@ export function ScratchMap({
     const currentLevel = levelRef.current;
     const config = boundaryConfig;
     if (config.isDetail && (currentLevel === "regions" || currentLevel === "counties")) {
-      void loadGeoJson(config.url).then((geoJson) => {
+      void loadGeoJson(config.source).then((geoJson) => {
         if (cancelled || geoJson.features.length === 0) {
           return;
         }

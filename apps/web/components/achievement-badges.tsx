@@ -711,7 +711,7 @@ export function AchievementBadges({
             .filter((country) => !isUnknownLocationName(country.name))
             .map(async (country) => {
               const config = await boundaryConfigForLevel("regions", country.name);
-              return config.isDetail ? { name: country.name, url: config.url, propertyName: config.propertyName } : null;
+              return config.isDetail ? { name: country.name, source: config.source, propertyName: config.propertyName } : null;
             })
         );
         const supportedDetailCountries = detailCountries.filter((country): country is NonNullable<typeof country> => Boolean(country));
@@ -730,8 +730,8 @@ export function AchievementBadges({
           const results = await Promise.allSettled(
             supportedDetailCountries.map(async (country) => {
               const [regions, names] = await Promise.all([
-                deriveBucketsFromBoundaries(pointsData.points, country.url, country.propertyName),
-                boundaryNames(country.url, country.propertyName)
+                deriveBucketsFromBoundaries(pointsData.points, country.source, country.propertyName),
+                boundaryNames(country.source, country.propertyName)
               ]);
               return { country: country.name, regions, total: names.length };
             })

@@ -150,8 +150,8 @@ export default function ScratchPage() {
           }
 
           const [buckets, names] = await Promise.all([
-            deriveBucketsFromBoundaries(points, config.url, config.propertyName),
-            boundaryNames(config.url, config.propertyName)
+            deriveBucketsFromBoundaries(points, config.source, config.propertyName),
+            boundaryNames(config.source, config.propertyName)
           ]);
           return { country: country.name, level, buckets, total: names.length };
         })

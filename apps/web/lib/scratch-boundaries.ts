@@ -1,5 +1,6 @@
+import type { ScratchBoundarySource } from "@geostats/shared";
 import type { CacheMapPoint } from "../components/cache-map";
-import { isUnknownLocationName } from "./scratch-boundary-config";
+import { isUnknownLocationName } from "./scratch-boundary-config.ts";
 
 type Position = [number, number];
 type PolygonCoordinates = Position[][];
@@ -8,10 +9,9 @@ type MultiPolygonCoordinates = PolygonCoordinates[];
 type BoundaryFeature = {
   type: "Feature";
   properties: Record<string, unknown>;
-  geometry: {
-    type: "Polygon" | "MultiPolygon";
-    coordinates: PolygonCoordinates | MultiPolygonCoordinates;
-  };
+  geometry:
+    | { type: "Polygon"; coordinates: PolygonCoordinates }
+    | { type: "MultiPolygon"; coordinates: MultiPolygonCoordinates };
 };
 
 type BoundaryFeatureCollection = {
@@ -21,7 +21,9 @@ type BoundaryFeatureCollection = {
 
 const boundaryGeoJsonCache = new Map<string, Promise<BoundaryFeatureCollection>>();
 
-function loadBoundaryGeoJson(url: string) {
+export function loadBoundaryGeoJson(source: ScratchBoundarySource): Promise<BoundaryFeatureCollection> {
+  if (typeof source !== "string") return source.load();
+  const url = source;
   const existing = boundaryGeoJsonCache.get(url);
   if (existing) {
     return existing;
@@ -71,14 +73,14 @@ function pointInPolygon(longitude: number, latitude: number, polygon: PolygonCoo
 function pointInFeature(longitude: number, latitude: number, feature: BoundaryFeature) {
   const polygons =
     feature.geometry.type === "Polygon"
-      ? [feature.geometry.coordinates as PolygonCoordinates]
-      : (feature.geometry.coordinates as MultiPolygonCoordinates);
+      ? [feature.geometry.coordinates]
+      : feature.geometry.coordinates;
 
   return polygons.some((polygon) => pointInPolygon(longitude, latitude, polygon));
 }
 
-export async function deriveBucketsFromBoundaries(points: CacheMapPoint[], url: string, propertyName: string) {
-  const geoJson = await loadBoundaryGeoJson(url);
+export async function deriveBucketsFromBoundaries(points: CacheMapPoint[], source: ScratchBoundarySource, propertyName: string) {
+  const geoJson = await loadBoundaryGeoJson(source);
   const counts = new Map<string, number>();
 
   for (const point of points) {
@@ -94,8 +96,8 @@ export async function deriveBucketsFromBoundaries(points: CacheMapPoint[], url: 
     .sort((a, b) => b.count - a.count || a.name.localeCompare(b.name));
 }
 
-export async function boundaryNames(url: string, propertyName: string) {
-  const geoJson = await loadBoundaryGeoJson(url);
+export async function boundaryNames(source: ScratchBoundarySource, propertyName: string) {
+  const geoJson = await loadBoundaryGeoJson(source);
   return [...new Set(geoJson.features.map((feature) => String(feature.properties[propertyName] ?? "").trim()).filter(Boolean))].sort(
     (a, b) => a.localeCompare(b)
   );
