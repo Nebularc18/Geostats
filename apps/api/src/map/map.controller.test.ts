@@ -69,6 +69,22 @@ function controllerWith({ finds = [], hides = [] }: { finds?: any[]; hides?: any
   };
 }
 
+test("scratch maps count alternate import names as one country", async () => {
+  const { controller } = controllerWith({
+    finds: [
+      { cache: { ...cache(1), country: "Türkiye", region: "Ankara" } },
+      { cache: { ...cache(2), country: "Turkey", region: "Ankara" } },
+      { cache: { ...cache(3), country: "Turkey", region: "İstanbul" } }
+    ]
+  });
+  const scratch = await controller.scratch(user);
+  assert.equal(scratch.totalFinds, 3);
+  assert.equal(scratch.maxCountryCount, 3);
+  assert.equal(scratch.countries.length, 1);
+  assert.equal(scratch.countries[0]?.name, "Türkiye");
+  assert.deepEqual(scratch.countries[0]?.regions, [{ name: "Ankara", count: 2 }, { name: "İstanbul", count: 1 }]);
+});
+
 test("map point endpoints page complete histories without unbounded queries", async () => {
   const finds = Array.from({ length: 10001 }, (_, index) => ({
     id: `find-${index}`,

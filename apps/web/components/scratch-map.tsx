@@ -2,10 +2,12 @@
 
 import { useEffect, useRef, useState } from "react";
 import maplibregl, { ExpressionSpecification, StyleSpecification } from "maplibre-gl";
+import { countryNameKey } from "@geostats/shared";
 import {
   boundaryConfigForLevel,
-  countryNamesForBoundary,
   COUNTRY_GEOJSON_URL,
+  COUNTRY_KEY_PROPERTY,
+  loadCountryGeoJson,
   SWEDEN_COUNTY_GEOJSON_URL,
   SWEDEN_REGION_GEOJSON_URL,
   type ScratchBoundaryConfig
@@ -42,16 +44,8 @@ const COUNTRY_SELECTED_LINE_LAYER_ID = "scratch-selected-country";
 const COUNTRY_NAME_PROPERTY = "name";
 export { SWEDEN_COUNTY_GEOJSON_URL, SWEDEN_REGION_GEOJSON_URL };
 
-type GeoJsonFeature = {
-  type: "Feature";
-  properties?: Record<string, unknown> | null;
-  geometry: GeoJSON.Geometry;
-};
-
-type GeoJsonFeatureCollection = {
-  type: "FeatureCollection";
-  features: GeoJsonFeature[];
-};
+type GeoJsonFeature = GeoJSON.Feature<GeoJSON.Geometry, Record<string, unknown> | null>;
+type GeoJsonFeatureCollection = GeoJSON.FeatureCollection<GeoJSON.Geometry, Record<string, unknown> | null>;
 
 type ResolvedBoundaryConfig = {
   level: ScratchMapLevel;
@@ -115,27 +109,20 @@ export function scratchColor(count: number, max: number) {
   return mixColor("#dce88d", "#1f6f3b", intensity);
 }
 
-function countryNamesFor(bucket: ScratchCountryBucket) {
-  return countryNamesForBoundary(bucket.name);
-}
-
-function namesForBucket(bucket: ScratchLocationBucket, level: ScratchMapLevel) {
-  if (level === "countries") {
-    return countryNamesFor(bucket as ScratchCountryBucket);
-  }
-
-  return [bucket.name];
-}
-
 function fillExpression(
   buckets: ScratchLocationBucket[],
   max: number,
   propertyName: string,
   level: ScratchMapLevel
 ): ExpressionSpecification {
-  const pairs = buckets.flatMap((bucket) =>
-    namesForBucket(bucket, level).flatMap((name) => [name, scratchColor(bucket.count, max)])
-  );
+  const colorsByName = new Map<string, string>();
+  for (const bucket of buckets) {
+    const key = level === "countries" ? countryNameKey(bucket.name) : bucket.name;
+    if (!colorsByName.has(key)) {
+      colorsByName.set(key, scratchColor(bucket.count, max));
+    }
+  }
+  const pairs = [...colorsByName].flat();
 
   if (pairs.length === 0) {
     return "rgba(237, 244, 232, 0.06)" as unknown as ExpressionSpecification;
@@ -144,13 +131,8 @@ function fillExpression(
   return ["match", ["get", propertyName], ...pairs, "rgba(237, 244, 232, 0.06)"] as unknown as ExpressionSpecification;
 }
 
-function selectedFeatureFilter(featureName: string | null, propertyName: string, level: ScratchMapLevel) {
-  if (!featureName) {
-    return ["==", ["get", propertyName], ""] as maplibregl.FilterSpecification;
-  }
-
-  const names = level === "countries" ? countryNamesForBoundary(featureName) : [featureName];
-  return ["in", ["get", propertyName], ["literal", names]] as maplibregl.FilterSpecification;
+function selectedFeatureFilter(country: string | null) {
+  return ["==", ["get", COUNTRY_KEY_PROPERTY], country ? countryNameKey(country) : ""] as maplibregl.FilterSpecification;
 }
 
 function isDetailLevel(level: ScratchMapLevel) {
@@ -162,7 +144,11 @@ function bucketForFeature(
   buckets: ScratchLocationBucket[],
   level: ScratchMapLevel
 ) {
-  return buckets.find((candidate) => namesForBucket(candidate, level).includes(featureName)) ?? null;
+  if (level === "countries") {
+    const key = countryNameKey(featureName);
+    return buckets.find((candidate) => countryNameKey(candidate.name) === key) ?? null;
+  }
+  return buckets.find((candidate) => candidate.name === featureName) ?? null;
 }
 
 function hitTestLayer(map: maplibregl.Map) {
@@ -316,6 +302,7 @@ const VIEW_CONFIG: Record<string, { center: [number, number]; zoom: number }> = 
 };
 
 function loadGeoJson(url: string) {
+  if (url === COUNTRY_GEOJSON_URL) return loadCountryGeoJson();
   const existing = geoJsonCache.get(url);
   if (existing) {
     return existing;
@@ -530,6 +517,7 @@ export function ScratchMap({
     let cancelled = false;
     const config = boundaryConfig;
     const interactionLevel = config.isDetail ? level : "countries";
+    const fillProperty = config.isDetail ? config.propertyName : COUNTRY_KEY_PROPERTY;
     const isSupportedDetailLevel = boundaryConfig.isDetail && (level === "regions" || level === "counties");
     const buckets =
       level === "regions" && boundaryConfig.isDetail
@@ -563,20 +551,20 @@ export function ScratchMap({
       });
     }
 
-    function syncLayers() {
+    function syncLayers(data: string | GeoJsonFeatureCollection) {
       if (cancelled || !map) {
         return;
       }
 
       if (!map.isStyleLoaded()) {
-        window.setTimeout(syncLayers, 50);
+        window.setTimeout(() => syncLayers(data), 50);
         return;
       }
 
       if (!map.getSource(COUNTRY_SOURCE_ID)) {
         map.addSource(COUNTRY_SOURCE_ID, {
           type: "geojson",
-          data: config.url
+          data
         });
 
         map.addLayer({
@@ -584,7 +572,7 @@ export function ScratchMap({
           type: "fill",
           source: COUNTRY_SOURCE_ID,
           paint: {
-            "fill-color": fillExpression(buckets, maxCount, config.propertyName, interactionLevel),
+            "fill-color": fillExpression(buckets, maxCount, fillProperty, interactionLevel),
             "fill-opacity": 0.82
           }
         });
@@ -613,7 +601,7 @@ export function ScratchMap({
           id: COUNTRY_SELECTED_LINE_LAYER_ID,
           type: "line",
           source: COUNTRY_SOURCE_ID,
-          filter: selectedFeatureFilter(selectedFeatureName, config.propertyName, interactionLevel),
+          filter: selectedFeatureFilter(selectedFeatureName),
           paint: {
             "line-color": "#fff7de",
             "line-width": 2.5
@@ -622,21 +610,25 @@ export function ScratchMap({
         focusDetailBoundaries();
       } else {
         const source = map.getSource(COUNTRY_SOURCE_ID) as maplibregl.GeoJSONSource | undefined;
-        source?.setData(config.url);
+        source?.setData(data);
         map.setPaintProperty(
           COUNTRY_FILL_LAYER_ID,
           "fill-color",
-          fillExpression(buckets, maxCount, config.propertyName, interactionLevel)
+          fillExpression(buckets, maxCount, fillProperty, interactionLevel)
         );
         map.setFilter(
           COUNTRY_SELECTED_LINE_LAYER_ID,
-          selectedFeatureFilter(selectedFeatureName, config.propertyName, interactionLevel)
+          selectedFeatureFilter(selectedFeatureName)
         );
         focusDetailBoundaries();
       }
     }
 
-    syncLayers();
+    if (config.isDetail) {
+      syncLayers(config.url);
+    } else {
+      void loadGeoJson(config.url).then(syncLayers);
+    }
 
     return () => {
       cancelled = true;
@@ -681,9 +673,9 @@ export function ScratchMap({
         return;
       }
 
-      const names = countryNamesForBoundary(country);
+      const key = countryNameKey(country);
       const features = geoJson.features.filter((feature) =>
-        names.includes(String(feature.properties?.[COUNTRY_NAME_PROPERTY] ?? ""))
+        feature.properties?.[COUNTRY_KEY_PROPERTY] === key
       );
       if (features.length === 0) {
         return;

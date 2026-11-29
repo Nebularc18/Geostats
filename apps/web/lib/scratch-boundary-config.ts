@@ -1,7 +1,8 @@
+import { countryCodeOverride, countryNameKey, splitWorldTerritories, WORLD_COUNTRY_GEOJSON_URL, worldTerritory } from "@geostats/shared";
 import type { ScratchMapLevel } from "../components/scratch-map";
 
-export const COUNTRY_GEOJSON_URL =
-  "https://raw.githubusercontent.com/datasets/geo-countries/master/data/countries.geojson";
+export const COUNTRY_GEOJSON_URL = WORLD_COUNTRY_GEOJSON_URL;
+export const COUNTRY_KEY_PROPERTY = "countryNameKey";
 export const SWEDEN_REGION_GEOJSON_URL =
   "https://raw.githubusercontent.com/okfse/sweden-geojson/master/swedish_regions.geojson";
 export const SWEDEN_COUNTY_GEOJSON_URL =
@@ -17,20 +18,10 @@ export type ScratchBoundaryConfig = {
   isDetail: boolean;
 };
 
-type CountryFeatureCollection = {
-  type: "FeatureCollection";
-  features: Array<{
-    properties?: Record<string, unknown> | null;
-  }>;
-};
-
-type CountryCodeOverride = {
-  alpha2: string;
-  alpha3: string;
-};
+type CountryFeatureCollection = GeoJSON.FeatureCollection<GeoJSON.Geometry, Record<string, unknown> | null>;
 
 const UNKNOWN_LOCATION_NAMES = new Set(["", "none", "unknown", "not chosen"]);
-const countryGeoJsonCache = new Map<string, Promise<CountryFeatureCollection>>();
+let countryGeoJsonRequest: Promise<CountryFeatureCollection> | undefined;
 const countryCodeCache = new Map<string, Promise<string | null>>();
 const countryFlagCodeCache = new Map<string, Promise<string | null>>();
 const boundarySupportCache = new Map<string, Promise<boolean>>();
@@ -42,42 +33,6 @@ const countryConfig: ScratchBoundaryConfig = {
   zoom: 1.22,
   isDetail: false
 };
-
-const COUNTRY_NAME_ALIASES: Record<string, string[]> = {
-  "United States": ["United States of America"],
-  "Russia": ["Russian Federation"],
-  "South Korea": ["Republic of Korea"],
-  "North Korea": ["Democratic People's Republic of Korea"],
-  "Serbia": ["Republic of Serbia"],
-  "Czech Republic": ["Czechia"],
-  "Czechia": ["Czech Republic"],
-  "United Kingdom": ["United Kingdom of Great Britain and Northern Ireland"],
-  "Vietnam": ["Viet Nam"],
-  "Iran": ["Iran (Islamic Republic of)"],
-  "Moldova": ["Republic of Moldova"],
-  "Tanzania": ["United Republic of Tanzania"],
-  "Syria": ["Syrian Arab Republic"],
-  "Bolivia": ["Bolivia (Plurinational State of)"],
-  "Venezuela": ["Venezuela (Bolivarian Republic of)"]
-};
-
-// The Natural Earth-derived country file has missing or non-standard ISO
-// codes for these countries. Keep both boundary and flag lookups on the same
-// correction table so one UI cannot silently diverge from the other.
-const COUNTRY_CODE_OVERRIDES: Record<string, CountryCodeOverride> = {
-  france: { alpha2: "FR", alpha3: "FRA" },
-  kosovo: { alpha2: "XK", alpha3: "XKX" },
-  norway: { alpha2: "NO", alpha3: "NOR" },
-  taiwan: { alpha2: "TW", alpha3: "TWN" }
-};
-
-function countryCodeOverride(countryName: string) {
-  return COUNTRY_CODE_OVERRIDES[countryName.trim().toLowerCase()];
-}
-
-export function countryNamesForBoundary(countryName: string) {
-  return [countryName, ...(COUNTRY_NAME_ALIASES[countryName] ?? [])];
-}
 
 export function isUnknownLocationName(name: string | null | undefined) {
   return UNKNOWN_LOCATION_NAMES.has((name ?? "").trim().toLowerCase());
@@ -115,44 +70,47 @@ function boundaryFileExists(url: string) {
   return request;
 }
 
-function loadCountryGeoJson(url: string) {
-  const existing = countryGeoJsonCache.get(url);
-  if (existing) {
-    return existing;
-  }
-
-  const request = fetch(url)
+export function loadCountryGeoJson() {
+  if (countryGeoJsonRequest) return countryGeoJsonRequest;
+  countryGeoJsonRequest = fetch(COUNTRY_GEOJSON_URL)
     .then(async (response) => {
       if (!response.ok) {
         throw new Error("Could not load country boundary data");
       }
-      return (await response.json()) as CountryFeatureCollection;
+      const geoJson = (await response.json()) as CountryFeatureCollection;
+      geoJson.features = splitWorldTerritories(geoJson.features);
+      for (const feature of geoJson.features) {
+        if (typeof feature.properties?.name === "string") {
+          feature.properties[COUNTRY_KEY_PROPERTY] = countryNameKey(feature.properties.name);
+        }
+      }
+      return geoJson;
     })
     .catch((error: unknown) => {
-      countryGeoJsonCache.delete(url);
+      countryGeoJsonRequest = undefined;
       throw error;
     });
-  countryGeoJsonCache.set(url, request);
-  return request;
+  return countryGeoJsonRequest;
 }
 
 async function loadCountryCode(countryName: string) {
-  const key = countryName.trim().toLowerCase();
+  const territory = worldTerritory(countryName);
+  if (territory) return territory.alpha3;
+  const key = countryNameKey(countryName);
   const existing = countryCodeCache.get(key);
   if (existing) {
     return existing;
   }
 
-  const request = loadCountryGeoJson(COUNTRY_GEOJSON_URL)
+  const request = loadCountryGeoJson()
     .then((geoJson) => {
       const override = countryCodeOverride(countryName)?.alpha3;
       if (override) {
         return override;
       }
 
-      const names = new Set(countryNamesForBoundary(countryName).map((name) => name.toLowerCase()));
       const feature = geoJson.features.find((candidate) =>
-        names.has(String(candidate.properties?.name ?? "").trim().toLowerCase())
+        countryNameKey(String(candidate.properties?.name ?? "")) === key
       );
       const countryCode = String(feature?.properties?.["ISO3166-1-Alpha-3"] ?? "").trim();
       return /^[A-Z]{3}$/.test(countryCode) ? countryCode : null;
@@ -164,17 +122,18 @@ async function loadCountryCode(countryName: string) {
 }
 
 export async function loadCountryFlagCode(countryName: string) {
-  const key = countryName.trim().toLowerCase();
+  const territory = worldTerritory(countryName);
+  if (territory) return territory.alpha2?.toLowerCase() ?? null;
+  const key = countryNameKey(countryName);
   const existing = countryFlagCodeCache.get(key);
   if (existing) {
     return existing;
   }
 
-  const request = loadCountryGeoJson(COUNTRY_GEOJSON_URL)
+  const request = loadCountryGeoJson()
     .then((geoJson) => {
-      const names = new Set(countryNamesForBoundary(countryName).map((name) => name.toLowerCase()));
       const feature = geoJson.features.find((candidate) =>
-        names.has(String(candidate.properties?.name ?? "").trim().toLowerCase())
+        countryNameKey(String(candidate.properties?.name ?? "")) === key
       );
       return countryFlagCodeFromProperties(countryName, feature?.properties ?? {});
     })

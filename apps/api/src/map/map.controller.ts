@@ -1,5 +1,5 @@
 import { BadRequestException, Body, ConflictException, Controller, Get, Post, Query, UseGuards } from "@nestjs/common";
-import { AuthUser, mysteryFinalCoordinate } from "@geostats/shared";
+import { AuthUser, countryNameKey, mysteryFinalCoordinate, worldTerritory } from "@geostats/shared";
 import { countableFindWhere, personalCacheMetadata, Prisma } from "@geostats/db";
 import { normalizedGcUsername } from "@geostats/stats";
 import { Type } from "class-transformer";
@@ -198,7 +198,6 @@ const COUNTRY_CONTINENTS = new Map(
     ["Algeria", "Africa"],
     ["Burkina Faso", "Africa"],
     ["Cabo Verde", "Africa"],
-    ["Cape Verde", "Africa"],
     ["Chad", "Africa"],
     ["Djibouti", "Africa"],
     ["Egypt", "Africa"],
@@ -233,7 +232,6 @@ const COUNTRY_CONTINENTS = new Map(
     ["Syria", "Asia"],
     ["Turkey", "Asia"],
     ["United Arab Emirates", "Asia"],
-    ["UAE", "Asia"],
     ["Yemen", "Asia"],
     ["Cyprus", "Europe"],
     ["Gibraltar", "Europe"],
@@ -242,7 +240,7 @@ const COUNTRY_CONTINENTS = new Map(
     ["Portugal", "Europe"],
     ["Spain", "Europe"],
     ["Russia", "Europe"]
-  ].map(([country, continent]) => [country.toLowerCase(), continent])
+  ].map(([country, continent]) => [countryNameKey(country), continent])
 );
 
 function isPrismaError(error: unknown, code: string): boolean {
@@ -415,7 +413,7 @@ function sortedBuckets(map: Map<string, number>): LocationBucket[] {
 }
 
 function continentFor(latitude: number, longitude: number, country?: string | null) {
-  const countryContinent = country ? COUNTRY_CONTINENTS.get(country.trim().toLowerCase()) : null;
+  const countryContinent = country ? (worldTerritory(country)?.continent ?? COUNTRY_CONTINENTS.get(countryNameKey(country))) : null;
   if (countryContinent) {
     return countryContinent;
   }
@@ -805,13 +803,14 @@ export class MapController {
       const latitude = Number(find.cache.latitude);
       const longitude = Number(find.cache.longitude);
       const country = locationName(find.cache.country);
+      const countryKey = countryNameKey(country);
       const region = locationName(find.cache.region);
       const county = locationName(find.cache.county);
       const continent = continentFor(latitude, longitude, find.cache.country);
 
       increment(continents, continent);
 
-      const existing = countries.get(country) ?? {
+      const existing = countries.get(countryKey) ?? {
         name: country,
         continent,
         count: 0,
@@ -824,7 +823,7 @@ export class MapController {
       existing.count += 1;
       increment(existing.regionMap, region);
       increment(existing.countyMap, county);
-      countries.set(country, existing);
+      countries.set(countryKey, existing);
     }
 
     const countryBuckets: CountryBucket[] = [...countries.values()]
