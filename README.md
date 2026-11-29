@@ -307,9 +307,11 @@ The Dockhand Compose file includes a one-shot `migrate` service, so fresh databa
 
 ## GitHub Container Images
 
-Run the **Docker Images** workflow manually in GitHub Actions to build and
-publish multi-platform `linux/amd64` and `linux/arm64` app images to GitHub
-Container Registry:
+Publish a stable GitHub Release for a commit on `main` with a tag in the
+format `release-YYYYMMDD-HHMMSS-utc`, for example
+`release-20260613-173045-utc`. This starts the **Docker Images** workflow,
+which builds the tagged commit for `linux/amd64` and `linux/arm64` and
+publishes its images to GitHub Container Registry:
 
 ```text
 ghcr.io/OWNER/REPO/api:<tag>
@@ -317,11 +319,14 @@ ghcr.io/OWNER/REPO/worker:<tag>
 ghcr.io/OWNER/REPO/web:<tag>
 ```
 
-Each successful image build publishes `sha-<commit>`. On `main`, a final
+Each successful image build publishes `sha-<commit>`. The final
 **Publish matching release images** job waits for all three builds to succeed,
-then publishes a shared timestamp release tag from their exact image digests,
-for example `release-20260613-173045-utc`. It updates `latest` after publishing
-all three release tags.
+then uses their image digests to publish the GitHub Release tag for all three
+images. It updates `latest` after publishing all three release tags.
+
+You can still run **Docker Images** manually. A run from `main` generates a
+shared timestamp tag and updates `latest`. A manual build from another branch
+publishes only the commit tags.
 
 Deploy only after the final job succeeds. Its **Ready to deploy** summary
 provides the shared tag and deployment commands. Registry tag updates are not
@@ -410,10 +415,8 @@ slow and memory-hungry there. The prebuilt multi-arch (`linux/amd64`,
    GEOSTATS_IMAGE_TAG=release-YYYYMMDD-HHMMSS-utc
    ```
 
-   Every successful **Docker Images** workflow run from `main` publishes a new
-   shared timestamp tag for `api`, `worker`, and `web` (plus `latest`).
-   Replace the placeholder with the tag from the successful publishing job's
-   **Ready to deploy** summary.
+   Replace the placeholder with the shared tag for `api`, `worker`, and `web`
+   from the successful publishing job's **Ready to deploy** summary.
 3. On memory-constrained boards, lower the import concurrency:
 
    ```env
