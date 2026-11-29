@@ -259,7 +259,8 @@ test("admin GSAK macro loads and uploads only unresolved cache metadata", () => 
   assert.match(macro, /# MacDescription = Import missing cache metadata/);
   assert.match(macro, /^# MacFileName = GeostatsMissingCaches\.gsk$/m);
   assert.match(macro, /'kind','admin-missing-codes'/);
-  assert.match(macro, /GeostatsMissingCodes/);
+  assert.match(macro, /create table GeostatsMissingCodes/);
+  assert.doesNotMatch(macro, /create temp table GeostatsMissingCodes/i);
   assert.match(macro, /GcGetCaches Settings=<macro> GcCodes=\$missingCodes/);
   assert.match(macro, /\$stagingDatabase = "Geostats-Shared-[a-f0-9]{16}"/);
   const createStaging = macro.indexOf("Action=create StopStartupMacro=Y");
@@ -273,6 +274,9 @@ test("admin GSAK macro loads and uploads only unresolved cache metadata", () => 
     macro,
     /Code in \(select GeocacheCode from GeostatsMissingCodes\)/,
   );
+  assert.match(macro, /GSAK loaded 0 of /);
+  assert.match(macro, /None were confirmed public with uncorrected coordinates/);
+  assert.match(macro, /Geostats imported " \+ NumToStr\(\$imported\)/);
   assert.doesNotMatch(macro, /'kind','logs'/);
   assert.doesNotMatch(macro, /'kind','complete'/);
 });
