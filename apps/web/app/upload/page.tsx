@@ -111,7 +111,7 @@ export default function UploadPage() {
       link.remove();
       URL.revokeObjectURL(url);
       setGsakStatus({ connected: true, lastImportedAt: null });
-      setGsakMessage("Connector downloaded. Open GeostatsImport.gsk and let GSAK install it, then run the macro from GSAK.");
+      setGsakMessage(`Connector downloaded. Open ${data.fileName} to install it, then run the macro in GSAK.`);
     } catch (error) {
       setGsakMessage(error instanceof Error ? error.message : "Could not prepare the GSAK connector");
     } finally {
@@ -132,7 +132,7 @@ export default function UploadPage() {
       link.click();
       link.remove();
       URL.revokeObjectURL(url);
-      setAdminGsakMessage("Admin connector downloaded. Install GeostatsMissingCaches.gsk in GSAK and run it whenever caches are missing across the instance.");
+      setAdminGsakMessage(`Admin connector downloaded. Install ${data.fileName} in GSAK and run it whenever caches are missing across the instance.`);
     } catch (error) {
       setAdminGsakMessage(error instanceof Error ? error.message : "Could not prepare the admin GSAK connector");
     } finally {
@@ -222,7 +222,7 @@ export default function UploadPage() {
             <div>
               <h2>Admin: Missing caches GSAK script</h2>
               <p className="muted">
-                Download the admin-only GSAK macro (<code>GeostatsMissingCaches.gsk</code>). Running it in GSAK automatically fetches any unresolved GC codes across all users and imports their shared cache metadata without touching personal finds or logs.
+                Run this admin-only macro in GSAK to fetch unresolved GC codes across all users and import their shared cache details.
               </p>
             </div>
             <div className="logbook-header-actions" style={{ justifyContent: "center" }}>
