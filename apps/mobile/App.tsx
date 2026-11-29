@@ -22,8 +22,8 @@ import { ClerkProvider, useAuth, useClerk } from "@clerk/expo";
 import { useHostedAuth } from "@clerk/expo/hosted-auth";
 import { tokenCache } from "@clerk/expo/token-cache";
 import {
-  MAX_TRAVEL_DIRECTIONS_STOPS, mysteryFinalCoordinate, moveTravelStop, normalizeAccountTravelPlan, normalizeTravelPlan,
-  travelPlanDirectionsUrl, travelPlanGpx, type AccountTravelPlan, type TravelPlan
+  MAX_TRAVEL_DIRECTIONS_STOPS, countryCodeOverride, countryNameKey, mysteryFinalCoordinate, moveTravelStop, normalizeAccountTravelPlan, normalizeTravelPlan,
+  splitWorldTerritories, travelPlanDirectionsUrl, travelPlanGpx, type AccountTravelPlan, type TravelPlan, WORLD_COUNTRY_GEOJSON_URL, worldTerritory
 } from "@geostats/shared";
 import { CACHE_IMPORT_MODES, formatImportReceipt, isSafeMysteryAttempt, isSafeMysterySnapshot, type CacheImportMode, type ImportReceipt, MAX_MYSTERY_WORKSPACES_PER_OWNER, normalizeMysteryListing, parseCoordinate, type MysteryListing, type MergeableMysteryCache, stableJsonStringify } from "@geostats/shared";
 import { pickAndUploadDocument, type UploadKind } from "./upload";
@@ -217,7 +217,7 @@ const badgeMarks: Record<string, string> = {
 };
 const ACTIVE_IMPORT_STATUSES = new Set(["UPLOADED", "QUEUED", "PROCESSING"]);
 const MAX_NATIVE_MAP_MARKERS = Platform.OS === "android" ? 500 : 1_000;
-const COUNTRY_GEOJSON_URL = "https://raw.githubusercontent.com/datasets/geo-countries/185beb1137f6e9f5d916c91916f0159c20fbab30/data/countries.geojson";
+const COUNTRY_GEOJSON_URL = WORLD_COUNTRY_GEOJSON_URL;
 const SWEDEN_REGION_GEOJSON_URL = "https://raw.githubusercontent.com/okfse/sweden-geojson/ff67bcb030d7d09032ae5f443d27130f05fdf1e0/swedish_regions.geojson";
 const SWEDEN_COUNTY_GEOJSON_URL = "https://raw.githubusercontent.com/okfse/sweden-geojson/ff67bcb030d7d09032ae5f443d27130f05fdf1e0/swedish_municipalities.geojson";
 const GEOBOUNDARIES_BASE_URL =
@@ -234,30 +234,6 @@ const SCRATCH_GOOGLE_MAP_STYLE: MapStyleElement[] = [
   { featureType: "water", elementType: "geometry", stylers: [{ color: "#879599" }] },
   { featureType: "water", elementType: "labels.text.fill", stylers: [{ color: "#40524a" }] }
 ];
-const COUNTRY_NAME_ALIASES: Record<string, string[]> = {
-  "United States": ["United States of America"],
-  "Russia": ["Russian Federation"],
-  "South Korea": ["Republic of Korea"],
-  "North Korea": ["Democratic People's Republic of Korea"],
-  "Serbia": ["Republic of Serbia"],
-  "Czech Republic": ["Czechia"],
-  "Czechia": ["Czech Republic"],
-  "United Kingdom": ["United Kingdom of Great Britain and Northern Ireland"],
-  "Vietnam": ["Viet Nam"],
-  "Iran": ["Iran (Islamic Republic of)"],
-  "Moldova": ["Republic of Moldova"],
-  "Tanzania": ["United Republic of Tanzania"],
-  "Syria": ["Syrian Arab Republic"],
-  "Bolivia": ["Bolivia (Plurinational State of)"],
-  "Venezuela": ["Venezuela (Bolivarian Republic of)"]
-};
-// The country GeoJSON reports these ISO codes as the missing-value marker
-// "-99", so use the codes expected by geoBoundaries for detail boundaries.
-const COUNTRY_CODE_OVERRIDES: Record<string, string> = {
-  France: "FRA",
-  Kosovo: "XKX",
-  Norway: "NOR"
-};
 type ScratchBoundaryConfig = { url: string; propertyName: string; isDetail: boolean };
 const countryCodeCache = new Map<string, Promise<string | null>>();
 const countryFlagCodeCache = new Map<string, Promise<string | null>>();
@@ -827,27 +803,32 @@ function loadScratchGeoJson(url: string) {
   const cached = scratchGeoJsonCache.get(url);
   if (cached) return cached;
 
-  const request = fetchJson<BoundaryFeatureCollection>(url).catch((error: unknown) => {
-    scratchGeoJsonCache.delete(url);
-    throw error;
-  });
+  const request = fetchJson<BoundaryFeatureCollection>(url)
+    .then((geoJson) => url === COUNTRY_GEOJSON_URL
+      ? { ...geoJson, features: splitWorldTerritories(geoJson.features) }
+      : geoJson)
+    .catch((error: unknown) => {
+      scratchGeoJsonCache.delete(url);
+      throw error;
+    });
   scratchGeoJsonCache.set(url, request);
   return request;
 }
 
 async function countryCodeForScratch(countryName: string) {
-  const key = countryName.trim().toLowerCase();
+  const territory = worldTerritory(countryName);
+  if (territory) return territory.alpha3;
+  const key = countryNameKey(countryName);
   const cached = countryCodeCache.get(key);
   if (cached) return cached;
 
   const request = loadScratchGeoJson(COUNTRY_GEOJSON_URL)
     .then((geoJson) => {
-      const override = COUNTRY_CODE_OVERRIDES[countryName];
+      const override = countryCodeOverride(countryName)?.alpha3;
       if (override) return override;
 
-      const names = new Set([countryName, ...(COUNTRY_NAME_ALIASES[countryName] ?? [])].map((name) => name.toLowerCase()));
       const feature = geoJson.features.find((candidate) =>
-        names.has(String(candidate.properties?.name ?? "").trim().toLowerCase())
+        countryNameKey(String(candidate.properties?.name ?? "")) === key
       );
       const countryCode = String(feature?.properties?.["ISO3166-1-Alpha-3"] ?? "").trim();
       return /^[A-Z]{3}$/.test(countryCode) ? countryCode : null;
@@ -879,13 +860,6 @@ async function boundaryConfigForLevel(level: ScratchLevel, selectedCountry?: str
   return (await boundaryFileExists(url))
     ? { url, propertyName: "shapeName", isDetail: true }
     : { url: COUNTRY_GEOJSON_URL, propertyName: "name", isDetail: false };
-}
-
-function namesForScratchBucket(bucket: any, level: ScratchLevel) {
-  if (level === "countries") {
-    return [bucket.name, ...(COUNTRY_NAME_ALIASES[bucket.name] ?? [])];
-  }
-  return [bucket.name];
 }
 
 function sampledRing(ring: Position[], maxPoints = 350) {
@@ -1973,7 +1947,8 @@ function ScratchScreen({ apiBaseUrl, token }: { apiBaseUrl: string; token: strin
             selectedName={effectiveLevel === "countries" ? active?.name : null}
             onSelect={(name) => {
               if (effectiveLevel === "countries") {
-                const matched = countries.find((country) => namesForScratchBucket(country, "countries").includes(name));
+                const key = countryNameKey(name);
+                const matched = countries.find((country) => countryNameKey(country.name) === key);
                 if (matched) setSelected(matched.name);
               }
             }}
@@ -2633,19 +2608,19 @@ function ProfileScreen({ apiBaseUrl, token, onLogout }: { apiBaseUrl: string; to
 }
 
 async function countryFlagCodeForScratch(countryName: string) {
-  const key = countryName.trim().toLowerCase();
+  const territory = worldTerritory(countryName);
+  if (territory) return territory.alpha2?.toLowerCase() ?? null;
+  const key = countryNameKey(countryName);
   const cached = countryFlagCodeCache.get(key);
   if (cached) return cached;
 
   const request = loadScratchGeoJson(COUNTRY_GEOJSON_URL)
     .then((geoJson) => {
-      const names = new Set([countryName, ...(COUNTRY_NAME_ALIASES[countryName] ?? [])].map((name) => name.toLowerCase()));
       const feature = geoJson.features.find((candidate) =>
-        names.has(String(candidate.properties?.name ?? "").trim().toLowerCase())
+        countryNameKey(String(candidate.properties?.name ?? "")) === key
       );
-      const countryCode = String(feature?.properties?.["ISO3166-1-Alpha-2"] ?? "").trim().toLowerCase();
-      if (/^[a-z]{2}$/.test(countryCode)) return countryCode;
-      return ({ France: "fr", Kosovo: "xk", Norway: "no" } as Record<string, string>)[countryName] ?? null;
+      const countryCode = String(countryCodeOverride(countryName)?.alpha2 ?? feature?.properties?.["ISO3166-1-Alpha-2"] ?? "").trim().toLowerCase();
+      return /^[a-z]{2}$/.test(countryCode) ? countryCode : null;
     })
     .catch(() => {
       countryFlagCodeCache.delete(key);
@@ -4170,17 +4145,18 @@ function ScratchNativeMap({
   if (!boundaryData) {
     return <View style={styles.scratchMapLoading}><ActivityIndicator color="#f3b34d" /></View>;
   }
+  const locationKey = level === "countries" ? countryNameKey : (name: string) => name;
+  const selectedKey = selectedName ? locationKey(selectedName) : null;
   const byName = new Map<string, any>();
   for (const bucket of buckets) {
-    for (const name of namesForScratchBucket(bucket, level)) {
-      byName.set(name, bucket);
-    }
+    const key = locationKey(bucket.name);
+    if (!byName.has(key)) byName.set(key, bucket);
   }
   const features = boundaryData.features
     .map((feature) => {
       const featureName = String(feature.properties?.[propertyName] ?? "").trim();
-      const bucket = byName.get(featureName);
-      return { feature, featureName, bucket };
+      const key = locationKey(featureName);
+      return { feature, featureName, bucket: byName.get(key), isSelected: key === selectedKey };
     })
     .filter((item) => item.featureName)
     .sort((left, right) => Number(Boolean(right.bucket)) - Number(Boolean(left.bucket)));
@@ -4189,12 +4165,13 @@ function ScratchNativeMap({
     coordinates: Array<{ latitude: number; longitude: number }>;
     featureName: string;
     locationBucket: LocationBucket;
+    isSelected: boolean;
     key: string;
     priority: number;
   }> = [];
-  for (const { feature, featureName, bucket } of features) {
+  for (const { feature, featureName, bucket, isSelected } of features) {
     const locationBucket = bucket ?? { name: featureName, count: 0 };
-    const highlighted = Boolean(bucket) || selectedName === featureName;
+    const highlighted = Boolean(bucket) || isSelected;
     const rings = polygonOuterRings(feature, highlighted ? geometryBudget.maxHighlightedPointsPerRing : geometryBudget.maxPointsPerRing);
     const ringAreas = rings.map(scratchRingArea);
     const primaryRingIndex = ringAreas.reduce((largestIndex, area, index) => area > (ringAreas[largestIndex] ?? -1) ? index : largestIndex, 0);
@@ -4204,10 +4181,11 @@ function ScratchNativeMap({
         coordinates,
         featureName,
         locationBucket,
+        isSelected,
         key: `${featureName}-${ringIndex}`,
         // Keep covered/selected locations first, then retain mainlands and the
         // largest islands if the native geometry budget is reached.
-        priority: (bucket ? 1_000_000 : 0) + (selectedName === featureName ? 1_000_000 : 0) + (ringIndex === primaryRingIndex ? 100_000 : 0) + ringAreas[ringIndex]!
+        priority: (bucket ? 1_000_000 : 0) + (isSelected ? 1_000_000 : 0) + (ringIndex === primaryRingIndex ? 100_000 : 0) + ringAreas[ringIndex]!
       });
     }
   }
@@ -4233,13 +4211,13 @@ function ScratchNativeMap({
         showsCompass
         showsScale
       >
-        {polygons.map(({ coordinates, featureName, key, locationBucket }) => (
+        {polygons.map(({ coordinates, featureName, key, locationBucket, isSelected }) => (
           <Polygon
             key={key}
             coordinates={coordinates}
             fillColor={scratchPolygonFill(locationBucket.count, max)}
-            strokeColor={selectedName && namesForScratchBucket(locationBucket, level).includes(selectedName) ? "#fff7de" : "#07110bb8"}
-            strokeWidth={selectedName && namesForScratchBucket(locationBucket, level).includes(selectedName) ? 2.5 : 0.65}
+            strokeColor={isSelected ? "#fff7de" : "#07110bb8"}
+            strokeWidth={isSelected ? 2.5 : 0.65}
             tappable
             onPress={() => onSelect(featureName)}
           />
@@ -4310,7 +4288,7 @@ function BadgesPanel({ apiBaseUrl, stats, token }: { apiBaseUrl: string; stats: 
           .map((feature) => String(feature.properties?.[config.propertyName] ?? "").trim())
           .filter((name) => name && name !== "Unknown")).size;
         const derived = await deriveBucketsFromBoundaries(points.data.points, config.url, config.propertyName);
-        return [country.name, { completed: derived.filter((region) => region.count > 0).length, total: Math.max(1, total) }] as const;
+        return [country.name, { completed: derived.length || fallbackCompleted, total: Math.max(1, total) }] as const;
       } catch {
         return [country.name, { completed: fallbackCompleted, total: Math.max(1, fallbackCompleted) }] as const;
       }

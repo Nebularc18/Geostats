@@ -111,11 +111,11 @@ export function GsakImportPanel({ onImportActivity }: GsakImportPanelProps) {
         <div>
           <h2>Import from GSAK</h2>
           <p className="muted">
-            Optional. Install the connector once. Each run refreshes found and
-            owned cache data in GSAK before sending it to Geostats, and loads
-            cache codes that are missing from your trackable journeys. If GSAK
-            cannot fetch a cache, export it as GPX or ZIP and upload that file
-            on the Upload page.
+            The connector starts with a full sync. Later runs default to Quick
+            sync for recent finds. Choose Full sync in GSAK to pick up older
+            edits or backdated finds. Both modes include your owned caches and
+            missing trackable journey caches. If GSAK cannot fetch a cache,
+            export it as GPX or ZIP and upload it on the Upload page.
           </p>
         </div>
         {status?.updateAvailable ? (

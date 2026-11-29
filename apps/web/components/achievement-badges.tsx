@@ -727,26 +727,22 @@ export function AchievementBadges({
 
         try {
           const pointsData = await apiFetch<{ points: CacheMapPoint[] }>("/map/caches");
-          const derivedRegions = await Promise.all(
-            supportedDetailCountries.map(async (country) => [
-              country.name,
-              await deriveBucketsFromBoundaries(pointsData.points, country.url, country.propertyName)
-            ] as const)
-          );
-          const regionTotals = await Promise.all(
-            supportedDetailCountries.map(async (country) => [
-              country.name,
-              (await boundaryNames(country.url, country.propertyName)).length
-            ] as const)
+          const results = await Promise.allSettled(
+            supportedDetailCountries.map(async (country) => {
+              const [regions, names] = await Promise.all([
+                deriveBucketsFromBoundaries(pointsData.points, country.url, country.propertyName),
+                boundaryNames(country.url, country.propertyName)
+              ]);
+              return { country: country.name, regions, total: names.length };
+            })
           );
           if (active) {
-            setScratchCountries(
-              withDerivedRegions(
-                data.countries,
-                new Map(derivedRegions)
-              )
-            );
-            setCountryRegionTotals(new Map(regionTotals));
+            const resolved = results.flatMap((result) => result.status === "fulfilled" ? [result.value] : []);
+            setScratchCountries(withDerivedRegions(
+              data.countries,
+              new Map(resolved.map(({ country, regions }) => [country, regions]))
+            ));
+            setCountryRegionTotals(new Map(resolved.map(({ country, total }) => [country, total])));
             setCountryBadgesLoading(false);
           }
         } catch {

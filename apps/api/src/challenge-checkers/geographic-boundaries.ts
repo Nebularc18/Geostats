@@ -1,3 +1,4 @@
+import { countryCodeOverride, countryNameKey, WORLD_COUNTRY_GEOJSON_URL, worldTerritory } from "@geostats/shared";
 import { Injectable } from "@nestjs/common";
 
 type Position = [number, number];
@@ -5,7 +6,6 @@ export type BoundaryGeometry = { type: "Polygon"; coordinates: Position[][] } | 
 type BoundaryFeature = { properties?: Record<string, unknown> | null; geometry: BoundaryGeometry };
 type FeatureCollection = { features: BoundaryFeature[] };
 
-const COUNTRY_URL = "https://raw.githubusercontent.com/datasets/geo-countries/master/data/countries.geojson";
 const BOUNDARY_BASE = "https://media.githubusercontent.com/media/wmgeolab/geoBoundaries/9469f09592ced973a3448cf66b6100b741b64c0d/releaseData/gbOpen";
 const NORWAY_API = "https://api.kartverket.no/kommuneinfo/v1";
 type NorwayRegion = { fylkesnavn: string; fylkesnummer: string };
@@ -14,23 +14,6 @@ type SwedenRegionFeature = { properties?: { name?: unknown; l_id?: unknown } | n
 type SwedenCountyFeature = { properties?: { kom_namn?: unknown; lan_code?: unknown } | null; geometry: BoundaryGeometry };
 const SWEDEN_REGION_URL = "https://raw.githubusercontent.com/okfse/sweden-geojson/master/swedish_regions.geojson";
 const SWEDEN_COUNTY_URL = "https://raw.githubusercontent.com/okfse/sweden-geojson/master/swedish_municipalities.geojson";
-const COUNTRY_ALIASES: Record<string, string[]> = {
-  "united states": ["United States of America"],
-  russia: ["Russian Federation"],
-  "south korea": ["Republic of Korea"],
-  "north korea": ["Democratic People's Republic of Korea"],
-  "czech republic": ["Czechia"],
-  "united kingdom": ["United Kingdom of Great Britain and Northern Ireland"],
-  vietnam: ["Viet Nam"],
-  iran: ["Iran (Islamic Republic of)"],
-  moldova: ["Republic of Moldova"],
-  tanzania: ["United Republic of Tanzania"],
-  syria: ["Syrian Arab Republic"],
-  bolivia: ["Bolivia (Plurinational State of)"],
-  venezuela: ["Venezuela (Bolivarian Republic of)"]
-};
-const CODE_OVERRIDES: Record<string, string> = { france: "FRA", kosovo: "XKX", norway: "NOR", taiwan: "TWN" };
-
 function normalizeLocationName(value: string) {
   let name = value.trim().toLocaleLowerCase();
   if (name.endsWith("s län")) name = name.slice(0, -"s län".length);
@@ -223,12 +206,14 @@ export class GeographicBoundariesService {
   }
 
   private async countryCode(country: string) {
-    const override = CODE_OVERRIDES[country.trim().toLowerCase()];
+    const territory = worldTerritory(country);
+    if (territory) return territory.alpha3;
+    const override = countryCodeOverride(country)?.alpha3;
     if (override) return override;
-    if (!this.countryData) this.countryData = this.fetchJson<FeatureCollection>(COUNTRY_URL);
+    if (!this.countryData) this.countryData = this.fetchJson<FeatureCollection>(WORLD_COUNTRY_GEOJSON_URL);
     const collection = await this.countryData;
-    const names = [country, ...(COUNTRY_ALIASES[country.trim().toLowerCase()] ?? [])];
-    const feature = collection.features.find((candidate) => names.some((name) => sameName(candidate.properties?.name, name)));
+    const key = countryNameKey(country);
+    const feature = collection.features.find((candidate) => countryNameKey(String(candidate.properties?.name ?? "")) === key);
     const code = String(feature?.properties?.["ISO3166-1-Alpha-3"] ?? "").trim();
     return /^[A-Z]{3}$/.test(code) ? code : null;
   }

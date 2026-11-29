@@ -75,7 +75,7 @@ const COLLECTOR_CSV_MIME_TYPES = new Set([
   "text/plain",
 ]);
 // Bump this whenever the user-facing GSAK macro changes.
-export const GSAK_IMPORT_SCRIPT_VERSION = "1.9";
+export const GSAK_IMPORT_SCRIPT_VERSION = "1.11";
 const GSAK_IMPORT_SCOPE = "GSAK_IMPORT";
 const GSAK_ADMIN_IMPORT_SCOPE = "GSAK_ADMIN_IMPORT";
 
@@ -183,6 +183,7 @@ function gsakString(value: string) {
 export function gsakImportMacro(serverUrl: string, token: string) {
   const server = gsakString(serverUrl);
   const credential = gsakString(token);
+  const connectorId = gsakString(tokenHash(token));
   return `# MacDescription = Send found, owned, and trackable journey caches from GSAK to Geostats
 # MacFileName = GeostatsImport.gsk
 # MacVersion = ${GSAK_IMPORT_SCRIPT_VERSION}
@@ -202,6 +203,30 @@ GcUpdateUserInfo UpdateHome=N UpdateMatching=Y
 $currentUser = SysInfo("CurrentUser")
 If IsEmpty($currentUser)
   Cancel Msg="GSAK is not connected to a Geocaching account. Use Geocaching.com access > Get another access token, then run this macro again."
+EndIf
+
+# Use the previous run's start date so finds made while it was active
+# are included in the next sync.
+$syncConnector = ${connectorId}
+$syncDatabase = $_CurrentDataPath
+$syncStarted = Sqlite("sql","select date('now','localtime')")
+$lastSyncConnector = ""
+$lastSyncUser = ""
+$lastSyncDatabase = ""
+$lastSyncStarted = ""
+MacSettings Type=R File=GeostatsImportSync.xml FileCheck=N Vars=lastSyncConnector,lastSyncUser,lastSyncDatabase,lastSyncStarted
+$afterDate = ""
+If $lastSyncConnector = $syncConnector AND $lastSyncUser = $currentUser AND $lastSyncDatabase = $syncDatabase
+  $afterDate = Sqlite("sql","select ifnull(date(" + SqlQuote($lastSyncStarted) + ",'-7 days'),'') where " + SqlQuote($lastSyncStarted) + " <= " + SqlQuote($syncStarted))
+EndIf
+If not(IsEmpty($afterDate))
+  Choose Msg="How should Geostats sync your finds?" Opt1="Quick sync (recent finds)" Opt2="Full sync (includes older and edited finds)" Delay=10
+  If $Result <> 1 AND $Result <> 2
+    Cancel
+  EndIf
+  If $Result = 2
+    $afterDate = ""
+  EndIf
 EndIf
 
 # Settings used when a missing found cache is loaded by GC code.
@@ -268,54 +293,69 @@ MacroSet Dialog=GcGeocaches VarName=$geostatsCodeSettings Name=<macro>
 # Trackable imports can contain cache coordinates before the matching cache
 # record exists in GSAK. Ask Geostats for those codes in small pages, load them
 # through GcGetCaches, and include them in the cache export below.
-$result = Sqlite("sql","drop table if exists GeostatsTrackableCodes")
-$result = Sqlite("sql","create temp table GeostatsTrackableCodes (GeocacheCode text primary key)")
+$response = Sqlite("sql","drop table if exists GeostatsTrackableCodes")
+$response = Sqlite("sql","create temp table GeostatsTrackableCodes (GeocacheCode text primary key)")
 $journeySkip = 0
 $journeyTake = 500
 $journeyTotal = 1
 ShowStatus msg="Loading trackable journey caches..."
 While $journeySkip < $journeyTotal
   $post = "'token'," + SqlQuote($token) + ",'kind','trackable-codes','skip'," + NumToStr($journeySkip) + ",'take'," + NumToStr($journeyTake)
-  $result = PostUrl($endpoint,$post,"Loading journey cache codes",120)
-  If Left($result,7) = "*Error*"
-    Pause Msg=$result
+  $response = PostUrl($endpoint,$post,"Loading journey cache codes",120)
+  If Left($response,7) = "*Error*"
+    Pause Msg=$response
     Cancel
   EndIf
-  $journeyTotal = Val(RegExSub($_Quote + "total" + $_Quote + ":[ ]*(\\d+)",$result,1,1))
-  $journeyCodes = RegExSub($_Quote + "codes" + $_Quote + ":[ ]*" + $_Quote + "([^" + $_Quote + "]*)" + $_Quote,$result,1,1)
+  $journeyTotal = Val(RegExSub($_Quote + "total" + $_Quote + ":[ ]*(\\d+)",$response,1,1))
+  $journeyCodes = RegExSub($_Quote + "codes" + $_Quote + ":[ ]*" + $_Quote + "([^" + $_Quote + "]*)" + $_Quote,$response,1,1)
   If not(IsEmpty($journeyCodes))
     $journeyValues = "('" + Replace($journeyCodes,",","'),('") + "')"
-    $result = Sqlite("sql","insert or ignore into GeostatsTrackableCodes values " + $journeyValues)
+    $response = Sqlite("sql","insert or ignore into GeostatsTrackableCodes values " + $journeyValues)
     GcGetCaches Settings=<macro> GcCodes=$journeyCodes Load=Y ShowSummary=No
   EndIf
   $journeySkip = $journeySkip + $journeyTake
 EndWhile
 
-# Get every found, attended, and webcam log from the active account. Cache
-# records missing from this GSAK database are loaded during this pass; all
-# relevant cache records are refreshed before the export below.
-$result = Sqlite("sql","drop table if exists GeostatsUserLogs")
-$result = Sqlite("sql","create temp table GeostatsUserLogs (ReferenceCode text, GeocacheCode text, LoggedDate text, Text text, Type text)")
+# Get found, attended, and webcam logs from the active account. A quick sync
+# asks GSAK for the overlapping date window so it skips old log pages.
+$response = Sqlite("sql","drop table if exists GeostatsUserLogs")
+$response = Sqlite("sql","create temp table GeostatsUserLogs (ReferenceCode text, GeocacheCode text, LoggedDate text, Text text, Type text)")
+$response = Sqlite("sql","create index temp.GeostatsUserLogsCode on GeostatsUserLogs (GeocacheCode)")
+$apiLogFilter = ""
+If not(IsEmpty($afterDate))
+  $apiLogFilter = "&afterDate=" + $afterDate
+  $cacheFilter = "(FoundByMeDate >= " + SqlQuote($afterDate) + " or Code in (select GeocacheCode from GeostatsUserLogs) or IsOwner = 1 or Code in (select GeocacheCode from GeostatsTrackableCodes))"
+EndIf
 $apiSkip = 0
 $apiTake = 50
 $apiTotal = 1
 ShowStatus msg="Finding missing caches in GSAK..."
 While $apiSkip < $apiTotal
-  $apiPath = "users/me/geocachelogs?logTypes=2,10,11&skip=" + NumToStr($apiSkip) + "&take=" + NumToStr($apiTake) + "&fields=referenceCode,geocacheCode,loggedDate,text,type"
+  $apiPath = "users/me/geocachelogs?logTypes=2,10,11&skip=" + NumToStr($apiSkip) + "&take=" + NumToStr($apiTake) + "&fields=referenceCode,geocacheCode,loggedDate,text,type" + $apiLogFilter
   $apiResult = GcApi2($apiPath)
   If Left($apiResult,7) = "*Error*"
     Cancel Msg=$apiResult
   EndIf
   If $apiSkip = 0
-    $apiTotal = Val(RegExSub("x-total-count: (\\d+)",$_GcApi2Header,1,1))
+    $apiCount = RegExSub("(?i)x-total-count:[ ]*(\\d+)",$_GcApi2Header,1,1)
+    If IsEmpty($apiCount)
+      Cancel Msg="GSAK could not determine how many account logs to sync. Please try again."
+    EndIf
+    $apiTotal = Val($apiCount)
+    If $apiTotal = 0
+      Break
+    EndIf
   EndIf
-  $result = Sqlite("sql","insert into GeostatsUserLogs select ReferenceCode, GeocacheCode, LoggedDate, Text, Type from ApiMaster")
+  $response = Sqlite("sql","insert into GeostatsUserLogs select ReferenceCode, GeocacheCode, LoggedDate, Text, Type from ApiMaster")
   $missingCodes = Sqlite("sql","select group_concat(distinct a.GeocacheCode) from ApiMaster a where not exists (select 1 from Caches c where c.Code = a.GeocacheCode)")
   If not(IsEmpty($missingCodes))
     GcGetCaches Settings=<macro> GcCodes=$missingCodes Load=Y ShowSummary=No
   EndIf
   $apiSkip = $apiSkip + $apiTake
 EndWhile
+If Val(Sqlite("sql","select count(distinct ReferenceCode) from GeostatsUserLogs")) < $apiTotal
+  Cancel Msg="GSAK received fewer account logs than expected. Please try again."
+EndIf
 
 # Load every cache placed by the active account. This also repairs ownership in
 # a GSAK database that did not already contain all of the user's hides.
@@ -331,13 +371,16 @@ GcGetCaches Settings=<macro> Load=Y ShowSummary=No
 # those need a full refresh. Refreshing every found cache each run takes hours
 # on large databases and exhausts the daily Full quota, so existing caches keep
 # their stored details; statuses are updated lightly below.
-$result = Sqlite("sql","update Caches set Found=1, FoundByMeDate=(select substr(max(g.LoggedDate),1,10) from GeostatsUserLogs g where g.GeocacheCode=Caches.Code) where Code in (select GeocacheCode from GeostatsUserLogs)")
+$response = Sqlite("sql","update Caches set Found=1, FoundByMeDate=(select substr(max(g.LoggedDate),1,10) from GeostatsUserLogs g where g.GeocacheCode=Caches.Code) where Code in (select GeocacheCode from GeostatsUserLogs)")
 ReSync
 
-# Update statuses for all relevant caches and collect new logs on owned caches.
-# GcStatusCheck is lightweight compared to a full GcRefresh, so it still runs
-# over the whole found/owned filter to keep archived/disabled flags fresh.
-MFilter Expression=$d_Found OR IsOwner()
+# Journey caches were loaded above. Check the status of owned caches and
+# either the recent finds or the full find history.
+If IsEmpty($afterDate)
+  MFilter Expression=$d_Found OR IsOwner()
+Else
+  MFilter Where=FoundByMeDate >= $afterDate or IsOwner = 1
+EndIf
 If $_FilterCount > 0
   ShowStatus msg="Updating cache statuses in GSAK..."
   GcStatusCheck Scope=Filter ShowSummary=N
@@ -356,18 +399,45 @@ While $offset < $total
   $sql = "select Code as gcCode, Name as name, g_CacheType(CacheType) as cacheType, Difficulty as difficulty, Terrain as terrain, Container as size, case when HasCorrected = 1 and LatOriginal not in ('','0.0') then LatOriginal else Latitude end as latitude, case when HasCorrected = 1 and LonOriginal not in ('','0.0') then LonOriginal else Longitude end as longitude, Country as country, State as region, County as county, PlacedDate as hiddenDate, OwnerName as ownerName, FoundByMeDate as foundDate, FTF as isFtf, IsOwner as isOwner, FavPoints as favoritePoints, Elevation as elevationMeters, Status as status, IsPremium as isPremium, Latitude as correctedLatitude, Longitude as correctedLongitude, HasCorrected as hasCorrected, ifnull((select UserNote from CacheMemo where CacheMemo.Code = Caches.Code),'') as userNote, ifnull((select group_concat(aId || ':' || aInc,'|') from Attributes where Attributes.aCode = Caches.Code),'') as attributes from Caches where " + $cacheFilter + " order by Code limit " + NumToStr($cacheBatchSize) + " offset " + NumToStr($offset)
   $csv = Sqlite("sql",$sql,"Delim=*csv* Headings=Yes")
   $post = "'token'," + SqlQuote($token) + ",'kind','caches','csv'," + SqlQuote($csv)
-  $result = PostUrl($endpoint,$post,"Sending cache data",120)
-  If Left($result,7) = "*Error*"
-    Pause Msg=$result
+  $response = PostUrl($endpoint,$post,"Sending cache data",120)
+  If Left($response,7) = "*Error*"
+    Pause Msg=$response
     Cancel
   EndIf
-  If not(At($_Quote + "caches" + $_Quote + ":",$result) > 0)
-    Pause Msg="Geostats rejected the cache batch:" + $_NewLine + $result
+  If not(At($_Quote + "caches" + $_Quote + ":",$response) > 0)
+    Pause Msg="Geostats rejected the cache batch:" + $_NewLine + $response
     Cancel
   EndIf
   $offset = $offset + $cacheBatchSize
 EndWhile
 
+ShowStatus msg="Checking which placed-cache logs Geostats already has..."
+$ownLog = "lower(trim(ifnull(l.lIsOwner,''))) in ('1','true','yes','y')"
+$response = Sqlite("sql","drop table if exists temp.GeostatsOwnedLogIds")
+$response = Sqlite("sql","create temp table GeostatsOwnedLogIds as select distinct l.lParent as gcCode, l.lLogId as logId from LogsAll l join Caches c on c.Code = l.lParent where " + $logFilter + " and not (" + $ownLog + ") and l.lLogId > 0")
+$response = Sqlite("sql","drop table if exists temp.GeostatsImportedLogs")
+$response = Sqlite("sql","create temp table GeostatsImportedLogs (gcCode text collate nocase, logId text, primary key (gcCode, logId))")
+$lookupBatchSize = 500
+$lookupStart = 0
+$lookupTotal = Val(Sqlite("sql","select count(*) from GeostatsOwnedLogIds"))
+While $lookupStart < $lookupTotal
+  $lookupEnd = $lookupStart + $lookupBatchSize
+  $csv = Sqlite("sql","select gcCode, logId from GeostatsOwnedLogIds where rowid > " + NumToStr($lookupStart) + " and rowid <= " + NumToStr($lookupEnd),"Delim=*csv* Headings=Yes")
+  $post = "'token'," + SqlQuote($token) + ",'kind','known-owned-logs','csv'," + SqlQuote($csv)
+  $response = PostUrl($endpoint,$post,"Checking logs already in Geostats",120)
+  If Left($response,7) = "*Error*" OR not(At($_Quote + "knownLogIds" + $_Quote + ":",$response) > 0)
+    # Fall back to sending any logs that have not been confirmed.
+    Break
+  EndIf
+  $knownLogs = RegExSub($_Quote + "knownLogIds" + $_Quote + ":[ ]*" + $_Quote + "([A-Z0-9:,]*)" + $_Quote,$response,1,1)
+  If not(IsEmpty($knownLogs))
+    $knownValues = "('" + Replace(Replace($knownLogs,",","'),('"),":","','") + "')"
+    $response = Sqlite("sql","insert or ignore into GeostatsImportedLogs values " + $knownValues)
+  EndIf
+  $lookupStart = $lookupEnd
+EndWhile
+# Own logs can also create or update finds. Keep sending those rows.
+$logFilter = $logFilter + " and (" + $ownLog + " or not exists (select 1 from GeostatsImportedLogs i where i.gcCode = l.lParent and i.logId = cast(l.lLogId as text)))"
 ShowStatus msg="Sending logs from your placed caches to Geostats..."
 $total = Val(Sqlite("sql","select count(*) from LogsAll l join Caches c on c.Code = l.lParent where " + $logFilter))
 $offset = 0
@@ -375,13 +445,13 @@ While $offset < $total
   $sql = "select l.lParent as gcCode, l.lLogId as logId, l.lType as type, l.lBy as finder, l.lDate as date, l.lTime as time, l.lLat as latitude, l.lLon as longitude, l.lOwnerId as ownerId, l.lIsOwner as isOwnLog, l.lText as text, c.IsOwner as cacheIsOwned from LogsAll l join Caches c on c.Code = l.lParent where " + $logFilter + " order by l.lParent, l.lDate, l.lTime, l.lLogId limit " + NumToStr($logBatchSize) + " offset " + NumToStr($offset)
   $csv = Sqlite("sql",$sql,"Delim=*csv* Headings=Yes")
   $post = "'token'," + SqlQuote($token) + ",'kind','logs','csv'," + SqlQuote($csv)
-  $result = PostUrl($endpoint,$post,"Sending log data",120)
-  If Left($result,7) = "*Error*"
-    Pause Msg=$result
+  $response = PostUrl($endpoint,$post,"Sending log data",120)
+  If Left($response,7) = "*Error*"
+    Pause Msg=$response
     Cancel
   EndIf
-  If not(At($_Quote + "logs" + $_Quote + ":",$result) > 0)
-    Pause Msg="Geostats rejected the placed-cache log batch:" + $_NewLine + $result
+  If not(At($_Quote + "logs" + $_Quote + ":",$response) > 0)
+    Pause Msg="Geostats rejected the placed-cache log batch:" + $_NewLine + $response
     Cancel
   EndIf
   $offset = $offset + $logBatchSize
@@ -390,19 +460,20 @@ EndWhile
 # Send the account logs as well. This covers older finds whose personal log is
 # no longer among the recent logs attached to the cache in GSAK.
 ShowStatus msg="Sending account logs to Geostats..."
-$total = Val(Sqlite("sql","select count(*) from GeostatsUserLogs"))
+$total = Val(Sqlite("sql","select count(*) from GeostatsUserLogs g join Caches c on c.Code = g.GeocacheCode"))
+$missingLogCaches = Val(Sqlite("sql","select count(*) from GeostatsUserLogs")) - $total
 $offset = 0
 While $offset < $total
   $sql = "select g.GeocacheCode as gcCode, g.ReferenceCode as logId, g.Type as type, " + SqlQuote($currentUser) + " as finder, substr(g.LoggedDate,1,10) as date, '' as time, '' as latitude, '' as longitude, '' as ownerId, 1 as isOwnLog, ifnull(g.Text,'') as text, c.IsOwner as cacheIsOwned from GeostatsUserLogs g join Caches c on c.Code = g.GeocacheCode order by g.LoggedDate, g.ReferenceCode limit " + NumToStr($logBatchSize) + " offset " + NumToStr($offset)
   $csv = Sqlite("sql",$sql,"Delim=*csv* Headings=Yes")
   $post = "'token'," + SqlQuote($token) + ",'kind','logs','csv'," + SqlQuote($csv)
-  $result = PostUrl($endpoint,$post,"Sending account logs",120)
-  If Left($result,7) = "*Error*"
-    Pause Msg=$result
+  $response = PostUrl($endpoint,$post,"Sending account logs",120)
+  If Left($response,7) = "*Error*"
+    Pause Msg=$response
     Cancel
   EndIf
-  If not(At($_Quote + "logs" + $_Quote + ":",$result) > 0)
-    Pause Msg="Geostats rejected the account-log batch:" + $_NewLine + $result
+  If not(At($_Quote + "logs" + $_Quote + ":",$response) > 0)
+    Pause Msg="Geostats rejected the account-log batch:" + $_NewLine + $response
     Cancel
   EndIf
   $offset = $offset + $logBatchSize
@@ -410,17 +481,26 @@ EndWhile
 
 ShowStatus msg="Finishing Geostats import..."
 $post = "'token'," + SqlQuote($token) + ",'kind','complete'"
-$result = PostUrl($endpoint,$post,"Finishing import",120)
-If Left($result,7) = "*Error*"
-  Pause Msg=$result
+$response = PostUrl($endpoint,$post,"Finishing import",120)
+If Left($response,7) = "*Error*"
+  Pause Msg=$response
   Cancel
 EndIf
-If not(At($_Quote + "completed" + $_Quote + ":true",$result) > 0)
-  Pause Msg="Geostats did not complete the import:" + $_NewLine + $result
+If not(At($_Quote + "completed" + $_Quote + ":true",$response) > 0)
+  Pause Msg="Geostats did not complete the import:" + $_NewLine + $response
   Cancel
 EndIf
 
 ShowStatus msg=""
+If $missingLogCaches > 0
+  MsgOk Msg="GSAK sent the available data but could not load some caches for your account logs. Run a full sync to retry any missing finds."
+  Cancel
+EndIf
+$lastSyncConnector = $syncConnector
+$lastSyncUser = $currentUser
+$lastSyncDatabase = $syncDatabase
+$lastSyncStarted = $syncStarted
+MacSettings Type=S File=GeostatsImportSync.xml Vars=lastSyncConnector,lastSyncUser,lastSyncDatabase,lastSyncStarted
 MsgOk Msg="GSAK data was sent to Geostats successfully."
 `;
 }
