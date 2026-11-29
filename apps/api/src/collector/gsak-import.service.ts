@@ -296,8 +296,12 @@ function rawLog(row: LogRow) {
 }
 
 function rawLogId(log: Record<string, any>): string | null {
-  const value = log["geostats:log_id"] ?? log.logId ?? log.id;
-  return value == null || !String(value).trim() ? null : String(value).trim();
+  for (const value of [log["geostats:log_id"], log.logId, log.LogID, log.id]) {
+    if (typeof value !== "string" && typeof value !== "number") continue;
+    const id = String(value).trim();
+    if (id) return id;
+  }
+  return null;
 }
 
 function rawLogKey(log: Record<string, any>) {
@@ -316,7 +320,7 @@ function rawLogKey(log: Record<string, any>) {
     .join("\u001f");
 }
 
-function mergeReceivedLogs(raw: unknown, incoming: Record<string, any>[]) {
+function receivedLogCollection(raw: unknown) {
   const root = object(raw);
   const cacheKey =
     root["groundspeak:cache"] !== undefined || root.cache === undefined
@@ -330,11 +334,18 @@ function mergeReceivedLogs(raw: unknown, incoming: Record<string, any>[]) {
   const logKey = logsKey === "groundspeak:logs" ? "groundspeak:log" : "log";
   const currentContainer = object(extension[logsKey]);
   const currentValue = currentContainer[logKey];
-  const current = Array.isArray(currentValue)
-    ? [...currentValue]
+  const logs = Array.isArray(currentValue)
+    ? currentValue.filter((log) => log && typeof log === "object")
     : currentValue && typeof currentValue === "object"
       ? [currentValue]
       : [];
+  return { root, cacheKey, extension, logsKey, logKey, currentContainer, logs };
+}
+
+function mergeReceivedLogs(raw: unknown, incoming: Record<string, any>[]) {
+  const { root, cacheKey, extension, logsKey, logKey, currentContainer, logs } =
+    receivedLogCollection(raw);
+  const current = [...logs];
   const ids = new Set(
     current.map(rawLogId).filter((value): value is string => Boolean(value)),
   );
@@ -581,6 +592,8 @@ export class GsakImportService {
       return this.importCaches(userId, gsakCsvRecords(csv).map(cacheRow));
     if (kind === "logs")
       return this.importLogs(userId, gsakCsvRecords(csv).map(logRow));
+    if (kind === "known-owned-logs")
+      return this.knownOwnedLogs(userId, gsakCsvRecords(csv));
     if (kind === "complete") {
       const snapshot = await this.stats.buildSnapshotForUser(userId);
       await this.prisma.$transaction(async (tx) => {
@@ -599,8 +612,37 @@ export class GsakImportService {
       return { completed: true };
     }
     throw new BadRequestException(
-      "GSAK import kind must be caches, logs, or complete",
+      "GSAK import kind must be caches, logs, known-owned-logs, or complete",
     );
+  }
+
+  private async knownOwnedLogs(userId: string, rows: CsvRecord[]) {
+    const candidates = new Map<string, Set<string>>();
+    for (const row of rows) {
+      const code = gcCode(row.gccode);
+      const id = row.logid?.trim();
+      if (!id || !/^[1-9]\d{0,18}$/.test(id)) continue;
+      const ids = candidates.get(code) ?? new Set<string>();
+      ids.add(id);
+      candidates.set(code, ids);
+    }
+    if (!candidates.size) return { knownLogIds: "" };
+
+    const hides = await this.prisma.hide.findMany({
+      where: { userId, cache: { gcCode: { in: [...candidates.keys()] } } },
+      select: { receivedLogsRaw: true, cache: { select: { gcCode: true } } },
+    });
+    const matches: string[] = [];
+    for (const hide of hides) {
+      const code = hide.cache.gcCode;
+      const ids = candidates.get(code)!;
+      for (const log of receivedLogCollection(hide.receivedLogsRaw).logs) {
+        const id = rawLogId(log);
+        if (id && ids.delete(id)) matches.push(`${code}:${id}`);
+        if (!ids.size) break;
+      }
+    }
+    return { knownLogIds: matches.join(",") };
   }
 
   private async importCaches(userId: string, rows: CacheRow[]) {

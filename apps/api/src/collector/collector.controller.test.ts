@@ -153,10 +153,27 @@ test("gsakImportBaseUrl falls back to the normal API origin", () => {
   );
 });
 
-test("GSAK macro status-checks found and owned caches before uploading bounded batches", () => {
+test("GSAK macro syncs recent finds after a successful full import", () => {
   const macro = gsakImportMacro("https://api.geostats.example", "gst_secret");
 
-  assert.match(macro, /# MacVersion = 1\.9/);
+  assert.match(macro, /# MacVersion = 1\.11\b/);
+  assert.match(macro, /MacSettings Type=R File=GeostatsImportSync\.xml FileCheck=N/);
+  assert.match(
+    macro,
+    /If \$lastSyncConnector = \$syncConnector AND \$lastSyncUser = \$currentUser AND \$lastSyncDatabase = \$syncDatabase/,
+  );
+  assert.match(macro, /'-7 days'/);
+  assert.match(macro, /Opt1="Quick sync .*" Opt2="Full sync .*" Delay=10/);
+  assert.match(macro, /If \$Result = 2\s+\$afterDate = ""/);
+  assert.match(macro, /\$apiLogFilter = "&afterDate=" \+ \$afterDate/);
+  assert.match(macro, /loggedDate,text,type" \+ \$apiLogFilter/);
+  assert.match(macro, /If \$apiTotal = 0\s+Break/);
+  assert.match(macro, /FoundByMeDate >= " \+ SqlQuote\(\$afterDate\)/);
+  assert.match(macro, /MFilter Where=FoundByMeDate >= \$afterDate or IsOwner = 1/);
+  assert.match(
+    macro,
+    /Geostats did not complete the import:[\s\S]*If \$missingLogCaches > 0[\s\S]*Cancel\s+EndIf\s+\$lastSyncConnector = \$syncConnector[\s\S]*\$lastSyncStarted = \$syncStarted\s+MacSettings Type=S/,
+  );
   assert.match(macro, /\$cacheBatchSize = 50/);
   assert.match(macro, /\$logBatchSize = 25/);
   assert.match(macro, /\$journeyTake = 500/);
@@ -213,6 +230,23 @@ test("GSAK macro status-checks found and owned caches before uploading bounded b
   assert.match(macro, /Geostats rejected the placed-cache log batch/);
   assert.match(macro, /Geostats rejected the account-log batch/);
   assert.match(macro, /Geostats did not complete the import/);
+});
+
+test("GSAK macro checks owned log IDs before sending new logs", () => {
+  const macro = gsakImportMacro("https://api.geostats.example", "gst_secret");
+
+  assert.match(macro, /\$lookupBatchSize = 500/);
+  assert.match(macro, /'kind','known-owned-logs','csv'/);
+  assert.match(macro, /and not \(" \+ \$ownLog \+ "\) and l\.lLogId > 0/);
+  assert.match(macro, /insert or ignore into GeostatsImportedLogs/);
+  assert.match(
+    macro,
+    /or not exists \(select 1 from GeostatsImportedLogs i where i\.gcCode = l\.lParent and i\.logId = cast\(l\.lLogId as text\)\)/,
+  );
+  assert.ok(
+    macro.indexOf("'kind','known-owned-logs'") <
+      macro.indexOf('PostUrl($endpoint,$post,"Sending log data"'),
+  );
 });
 
 test("admin GSAK macro loads and uploads only unresolved cache metadata", () => {
