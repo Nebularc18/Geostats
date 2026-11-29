@@ -125,8 +125,7 @@ export function GsakImportPanel({ onImportActivity }: GsakImportPanelProps) {
               {status.scriptVersion
                 ? `Version ${status.latestScriptVersion} is available. Your last download was version ${status.scriptVersion}.`
                 : "Download the latest script to bring your GSAK connector up to date."}{" "}
-              Open the downloaded script in GSAK to replace your existing
-              macro before your next import.
+              Open the downloaded script to install it in GSAK before your next import.
             </p>
           </div>
         ) : null}
