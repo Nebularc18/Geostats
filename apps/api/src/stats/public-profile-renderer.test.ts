@@ -6,6 +6,8 @@ const worldMapTemplate = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 7
 <rect width="720" height="360" fill="#6fc7ef"/>
 <path d="M0 0" fill="#e7e7e3" stroke="#555"><title>Sweden: 0</title></path>
 <path d="M1 1" fill="#e7e7e3" stroke="#555"><title>United States of America: 0</title></path>
+<path d="M2 2" fill="#e7e7e3" stroke="#555"><title>Turkey: 0</title></path>
+<path d="M3 3" fill="#e7e7e3" stroke="#555"><title>Swaziland: 0</title></path>
 </svg>`;
 
 test("renders a static scratch map with country counts and aliases", () => {
@@ -28,6 +30,17 @@ test("renders a static scratch map with country counts and aliases", () => {
     svg,
     /fill="#fff1a8"[^>]*><title>United States of America: 1<\/title>/,
   );
+});
+
+test("combines imported country aliases in the public map counts", () => {
+  const svg = renderPublicScratchMapSvg(
+    { gcUsername: "owner" },
+    { totalFinds: 16, countries: [{ key: "Türkiye", count: 12 }, { key: "Turkey", count: 2 }, { key: "Eswatini", count: 2 }] },
+    worldMapTemplate
+  );
+  assert.match(svg, /16 finds in 2 countries/);
+  assert.match(svg, /<title>Turkey: 14<\/title>/);
+  assert.match(svg, /<title>Swaziland: 2<\/title>/);
 });
 
 test("escapes profile text in the generated SVG", () => {

@@ -1,3 +1,5 @@
+import { countryNameKey } from "@geostats/shared";
+
 type CountBucket = { key: string; count: number };
 type PercentBucket = CountBucket & { percent?: number };
 
@@ -7,22 +9,6 @@ export const PROFILE_SVG_CONTENT_SECURITY_POLICY = "default-src 'none'; sandbox;
 
 const monthLabels = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 const ratingValues = ["1", "1.5", "2", "2.5", "3", "3.5", "4", "4.5", "5"];
-const countryNameAliases: Record<string, string[]> = {
-  "United States": ["United States of America"],
-  Russia: ["Russian Federation"],
-  "South Korea": ["Republic of Korea"],
-  "North Korea": ["Democratic People's Republic of Korea"],
-  "Czech Republic": ["Czechia"],
-  Czechia: ["Czech Republic"],
-  "United Kingdom": ["United Kingdom of Great Britain and Northern Ireland"],
-  Vietnam: ["Viet Nam"],
-  Iran: ["Iran (Islamic Republic of)"],
-  Moldova: ["Republic of Moldova"],
-  Tanzania: ["United Republic of Tanzania"],
-  Syria: ["Syrian Arab Republic"],
-  Bolivia: ["Bolivia (Plurinational State of)"],
-  Venezuela: ["Venezuela (Bolivarian Republic of)"]
-};
 const continentViews: Record<string, { center: [number, number]; zoom: number; order: number }> = {
   Africa: { center: [19, 2], zoom: 2.25, order: 1 },
   Antarctica: { center: [0, -82], zoom: 1.45, order: 7 },
@@ -77,7 +63,7 @@ const countryContinentGroups: Record<string, string[]> = {
 };
 const countryContinentLookup = new Map(
   Object.entries(countryContinentGroups).flatMap(([continent, countries]) =>
-    countries.flatMap((country) => countryNamesForBoundary(country).map((name) => [name.toLowerCase(), continent] as const))
+    countries.map((country) => [countryNameKey(country), continent] as const)
   )
 );
 
@@ -145,11 +131,6 @@ function scratchColor(count: number, max: number) {
   return mixColor("#dce88d", "#1f6f3b", intensity);
 }
 
-function countryNamesForBoundary(countryName: string) {
-  const aliases = Object.hasOwn(countryNameAliases, countryName) ? countryNameAliases[countryName] : [];
-  return [countryName, ...aliases];
-}
-
 function topLocationList(buckets: CountBucket[], max: number, total: number, limit = 14) {
   const rows = buckets.slice(0, limit);
   if (!rows.length) {
@@ -168,7 +149,7 @@ function topLocationList(buckets: CountBucket[], max: number, total: number, lim
 }
 
 function continentForCountry(country: string) {
-  return countryContinentLookup.get(country.toLowerCase()) ?? "Other";
+  return countryContinentLookup.get(countryNameKey(country)) ?? "Other";
 }
 
 function gsakMapColor(count: number) {
@@ -216,15 +197,14 @@ export function renderPublicScratchMapSvg(
   const countsByBoundaryName = new Map<string, number>();
   for (const country of countries) {
     if (typeof country?.key !== "string") continue;
-    for (const name of countryNamesForBoundary(country.key)) {
-      countsByBoundaryName.set(name.toLowerCase(), statCount(country.count));
-    }
+    const key = countryNameKey(country.key);
+    countsByBoundaryName.set(key, (countsByBoundaryName.get(key) ?? 0) + statCount(country.count));
   }
 
   const coloredTemplate = worldMapTemplate.replace(
     /(<path\b[^>]*\bfill=")[^"]*("[^>]*><title>)([^<:]+):\s*\d+(<\/title><\/path>)/g,
     (_match, pathStart: string, titleStart: string, boundaryName: string, pathEnd: string) => {
-      const count = countsByBoundaryName.get(boundaryName.toLowerCase()) ?? 0;
+      const count = countsByBoundaryName.get(countryNameKey(boundaryName)) ?? 0;
       return `${pathStart}${gsakMapColor(count)}${titleStart}${escapeHtml(boundaryName)}: ${count}${pathEnd}`;
     }
   );
@@ -239,7 +219,7 @@ export function renderPublicScratchMapSvg(
   return `<svg xmlns="http://www.w3.org/2000/svg" width="750" height="455" viewBox="0 0 750 455" role="img" aria-label="${escapeHtml(username)} scratch map">
   <rect width="750" height="455" fill="#dedeee"/>
   <text x="375" y="28" text-anchor="middle" font-family="Verdana,Arial,sans-serif" font-size="20" font-weight="bold" fill="#000">${escapeHtml(username)} Scratch Map</text>
-  <text x="375" y="47" text-anchor="middle" font-family="Verdana,Arial,sans-serif" font-size="11" font-style="italic" fill="#222">${formatNumber(stats?.totalFinds)} finds in ${formatNumber(countries.length)} countries</text>
+  <text x="375" y="47" text-anchor="middle" font-family="Verdana,Arial,sans-serif" font-size="11" font-style="italic" fill="#222">${formatNumber(stats?.totalFinds)} finds in ${formatNumber(countsByBoundaryName.size)} countries</text>
   <svg x="15" y="55" width="720" height="360" viewBox="0 0 720 360">${mapContents}</svg>
   <g font-family="Verdana,Arial,sans-serif">${staticMapLegend()}</g>
 </svg>`;
