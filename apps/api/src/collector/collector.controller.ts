@@ -511,7 +511,7 @@ export function gsakMissingCacheMacro(serverUrl: string, token: string) {
   const stagingDatabase = gsakString(`Geostats-Shared-${randomBytes(8).toString("hex")}`);
   return `# MacDescription = Import missing cache metadata from GSAK to Geostats
 # MacFileName = GeostatsMissingCaches.gsk
-# MacVersion = 1.9
+# MacVersion = 1.10
 # NoVersionCheck
 
 $server = ${server}
@@ -600,8 +600,9 @@ EndIf
 # Ask Geostats for the current unresolved codes. The endpoint is scoped to the
 # admin token and returns only codes referenced by mysteries, checkers, or
 # unlinked trackable journey logs.
-$result = Sqlite("sql","drop table if exists GeostatsMissingCodes")
-$result = Sqlite("sql","create temp table GeostatsMissingCodes (GeocacheCode text primary key)")
+# Keep the requested codes in the disposable database so GSAK can reopen its
+# SQLite connection while loading cache data without losing the request list.
+$result = Sqlite("sql","create table GeostatsMissingCodes (GeocacheCode text primary key)")
 ShowStatus msg="Finding missing cache records..."
 While $missingSkip < $missingTotal
   $post = "'token'," + SqlQuote($token) + ",'kind','admin-missing-codes','skip'," + NumToStr($missingSkip) + ",'take'," + NumToStr($missingTake)
@@ -612,8 +613,16 @@ While $missingSkip < $missingTotal
     Pause Msg=$result
     Cancel
   EndIf
-  $missingTotal = Val(RegExSub($_Quote + "total" + $_Quote + ":[ ]*(\\d+)",$result,1,1))
-  $missingCodes = RegExSub($_Quote + "codes" + $_Quote + ":[ ]*" + $_Quote + "([^" + $_Quote + "]*)" + $_Quote,$result,1,1)
+  $missingCount = RegExSub($_Quote + "total" + $_Quote + ":[ ]*(\\d+)",$result,1,1)
+  $missingTotal = Val($missingCount)
+  $missingCodes = RegExSub($_Quote + "codes" + $_Quote + ":[ ]*" + $_Quote + "(GC[A-Z0-9]+(?:,GC[A-Z0-9]+)*)" + $_Quote,$result,1,1)
+  If IsEmpty($missingCount) OR ($missingSkip < $missingTotal AND IsEmpty($missingCodes))
+    Database Name=$previousDatabase StopStartupMacro=Y
+    Database Name=$stagingDatabase Action=delete
+    ShowStatus msg=""
+    MsgOk Msg="Geostats returned an invalid list of missing cache codes. Download a fresh admin connector and try again."
+    Cancel
+  EndIf
   If not(IsEmpty($missingCodes))
     $missingValues = "('" + Replace($missingCodes,",","'),('") + "')"
     $result = Sqlite("sql","insert or ignore into GeostatsMissingCodes values " + $missingValues)
@@ -628,7 +637,9 @@ While $missingSkip < $missingTotal
   $missingSkip = $missingSkip + $missingTake
 EndWhile
 
-If $missingTotal = 0
+$requestedFilter = "Code in (select GeocacheCode from GeostatsMissingCodes)"
+$requested = Val(Sqlite("sql","select count(*) from GeostatsMissingCodes"))
+If $requested = 0
   Database Name=$previousDatabase StopStartupMacro=Y
   Database Name=$stagingDatabase Action=delete
   ShowStatus msg=""
@@ -638,15 +649,22 @@ EndIf
 
 # Export only requested, non-Premium caches with uncorrected coordinates.
 ShowStatus msg="Sending missing cache metadata to Geostats..."
-$cacheFilter = "Code in (select GeocacheCode from GeostatsMissingCodes) and lower(trim(cast(IsPremium as text))) in ('0','false','no','n') and lower(trim(cast(HasCorrected as text))) in ('0','false','no','n')"
+$loaded = Val(Sqlite("sql","select count(*) from Caches where " + $requestedFilter))
+$cacheFilter = $requestedFilter + " and lower(trim(cast(IsPremium as text))) in ('0','false','no','n') and lower(trim(cast(HasCorrected as text))) in ('0','false','no','n')"
 $total = Val(Sqlite("sql","select count(*) from Caches where " + $cacheFilter))
 If $total = 0
   Database Name=$previousDatabase StopStartupMacro=Y
   Database Name=$stagingDatabase Action=delete
-  Pause Msg="GSAK found no eligible public cache metadata to share."
+  ShowStatus msg=""
+  If $loaded = 0
+    MsgOk Msg="GSAK loaded 0 of " + NumToStr($requested) + " requested caches. Check your Geocaching.com connection in GSAK and whether the listings are accessible."
+  Else
+    MsgOk Msg="GSAK loaded " + NumToStr($loaded) + " of " + NumToStr($requested) + " requested caches. None were confirmed public with uncorrected coordinates."
+  EndIf
   Cancel
 EndIf
 $offset = 0
+$imported = 0
 While $offset < $total
   $sql = "select Code as gcCode, Name as name, g_CacheType(CacheType) as cacheType, Difficulty as difficulty, Terrain as terrain, Container as size, Latitude as latitude, Longitude as longitude, Country as country, State as region, County as county, PlacedDate as hiddenDate, OwnerName as ownerName, IsPremium as isPremium, HasCorrected as hasCorrected from Caches where " + $cacheFilter + " order by Code limit " + NumToStr($cacheBatchSize) + " offset " + NumToStr($offset)
   $csv = Sqlite("sql",$sql,"Delim=*csv* Headings=Yes")
@@ -658,19 +676,21 @@ While $offset < $total
     Pause Msg=$result
     Cancel
   EndIf
-  If not(At($_Quote + "caches" + $_Quote + ":",$result) > 0)
+  $accepted = RegExSub($_Quote + "caches" + $_Quote + ":[ ]*(\\d+)",$result,1,1)
+  If IsEmpty($accepted)
     Database Name=$previousDatabase StopStartupMacro=Y
     Database Name=$stagingDatabase Action=delete
     Pause Msg="Geostats rejected the missing cache batch:" + $_NewLine + $result
     Cancel
   EndIf
+  $imported = $imported + Val($accepted)
   $offset = $offset + $cacheBatchSize
 EndWhile
 
 Database Name=$previousDatabase StopStartupMacro=Y
 Database Name=$stagingDatabase Action=delete
 ShowStatus msg=""
-MsgOk Msg="Missing cache data was imported from GSAK. Refresh the Geostats admin page to see what remains."
+MsgOk Msg="Geostats imported " + NumToStr($imported) + " of " + NumToStr($requested) + " requested caches. GSAK loaded " + NumToStr($loaded) + " and found " + NumToStr($total) + " eligible to share. Refresh the Geostats admin page to see what remains."
 `;
 }
 
