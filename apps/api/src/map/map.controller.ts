@@ -1,5 +1,5 @@
 import { BadRequestException, Body, ConflictException, Controller, Get, Post, Query, UseGuards } from "@nestjs/common";
-import { AuthUser, countryNameKey, mysteryFinalCoordinate, worldTerritory } from "@geostats/shared";
+import { AuthUser, countryNameKey, isTurkeyScratchCountry, mysteryFinalCoordinate, turkeyScratchProvince, worldTerritory } from "@geostats/shared";
 import { countableFindWhere, personalCacheMetadata, Prisma } from "@geostats/db";
 import { normalizedGcUsername } from "@geostats/stats";
 import { Type } from "class-transformer";
@@ -804,8 +804,13 @@ export class MapController {
       const longitude = Number(find.cache.longitude);
       const country = locationName(find.cache.country);
       const countryKey = countryNameKey(country);
-      const region = locationName(find.cache.region);
-      const county = locationName(find.cache.county);
+      let region = locationName(find.cache.region);
+      let county = locationName(find.cache.county);
+      if (isTurkeyScratchCountry(country)) {
+        const province = turkeyScratchProvince(region) ?? turkeyScratchProvince(county);
+        region = province?.region ?? UNKNOWN_LOCATION;
+        county = province?.province ?? UNKNOWN_LOCATION;
+      }
       const continent = continentFor(latitude, longitude, find.cache.country);
 
       increment(continents, continent);

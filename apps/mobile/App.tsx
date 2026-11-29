@@ -22,8 +22,8 @@ import { ClerkProvider, useAuth, useClerk } from "@clerk/expo";
 import { useHostedAuth } from "@clerk/expo/hosted-auth";
 import { tokenCache } from "@clerk/expo/token-cache";
 import {
-  MAX_TRAVEL_DIRECTIONS_STOPS, countryCodeOverride, countryNameKey, mysteryFinalCoordinate, moveTravelStop, normalizeAccountTravelPlan, normalizeTravelPlan,
-  splitWorldTerritories, travelPlanDirectionsUrl, travelPlanGpx, type AccountTravelPlan, type TravelPlan, WORLD_COUNTRY_GEOJSON_URL, worldTerritory
+  MAX_TRAVEL_DIRECTIONS_STOPS, countryCodeOverride, countryNameKey, isTurkeyScratchCountry, mysteryFinalCoordinate, moveTravelStop, normalizeAccountTravelPlan, normalizeTravelPlan,
+  splitWorldTerritories, TURKEY_REGION_BOUNDARY_SOURCE, type ScratchBoundarySource, travelPlanDirectionsUrl, travelPlanGpx, type AccountTravelPlan, type TravelPlan, WORLD_COUNTRY_GEOJSON_URL, worldTerritory
 } from "@geostats/shared";
 import { CACHE_IMPORT_MODES, formatImportReceipt, isSafeMysteryAttempt, isSafeMysterySnapshot, type CacheImportMode, type ImportReceipt, MAX_MYSTERY_WORKSPACES_PER_OWNER, normalizeMysteryListing, parseCoordinate, type MysteryListing, type MergeableMysteryCache, stableJsonStringify } from "@geostats/shared";
 import { pickAndUploadDocument, type UploadKind } from "./upload";
@@ -234,7 +234,7 @@ const SCRATCH_GOOGLE_MAP_STYLE: MapStyleElement[] = [
   { featureType: "water", elementType: "geometry", stylers: [{ color: "#879599" }] },
   { featureType: "water", elementType: "labels.text.fill", stylers: [{ color: "#40524a" }] }
 ];
-type ScratchBoundaryConfig = { url: string; propertyName: string; isDetail: boolean };
+type ScratchBoundaryConfig = { source: ScratchBoundarySource; propertyName: string; isDetail: boolean };
 const countryCodeCache = new Map<string, Promise<string | null>>();
 const countryFlagCodeCache = new Map<string, Promise<string | null>>();
 const boundarySupportCache = new Map<string, Promise<boolean>>();
@@ -776,8 +776,7 @@ function regionForScratch(level: ScratchLevel, boundaryData: BoundaryFeatureColl
   };
 }
 
-function geoBoundariesUrl(countryCode: string, level: Exclude<ScratchLevel, "countries">) {
-  const boundaryLevel = level === "regions" ? "ADM1" : "ADM2";
+function geoBoundariesUrl(countryCode: string, boundaryLevel: "ADM1" | "ADM2") {
   return `${GEOBOUNDARIES_BASE_URL}/${countryCode}/${boundaryLevel}/geoBoundaries-${countryCode}-${boundaryLevel}_simplified.geojson`;
 }
 
@@ -799,7 +798,9 @@ function boundaryFileExists(url: string) {
   return request;
 }
 
-function loadScratchGeoJson(url: string) {
+function loadScratchGeoJson(source: ScratchBoundarySource): Promise<BoundaryFeatureCollection> {
+  if (typeof source !== "string") return source.load();
+  const url = source;
   const cached = scratchGeoJsonCache.get(url);
   if (cached) return cached;
 
@@ -843,23 +844,28 @@ async function countryCodeForScratch(countryName: string) {
 
 async function boundaryConfigForLevel(level: ScratchLevel, selectedCountry?: string | null): Promise<ScratchBoundaryConfig> {
   if (level === "countries" || !selectedCountry) {
-    return { url: COUNTRY_GEOJSON_URL, propertyName: "name", isDetail: false };
+    return { source: COUNTRY_GEOJSON_URL, propertyName: "name", isDetail: false };
   }
   if (selectedCountry === "Sweden" && level === "regions") {
-    return { url: SWEDEN_REGION_GEOJSON_URL, propertyName: "name", isDetail: true };
+    return { source: SWEDEN_REGION_GEOJSON_URL, propertyName: "name", isDetail: true };
   }
   if (selectedCountry === "Sweden" && level === "counties") {
-    return { url: SWEDEN_COUNTY_GEOJSON_URL, propertyName: "kom_namn", isDetail: true };
+    return { source: SWEDEN_COUNTY_GEOJSON_URL, propertyName: "kom_namn", isDetail: true };
   }
 
-  const countryCode = await countryCodeForScratch(selectedCountry);
-  if (!countryCode) {
-    return { url: COUNTRY_GEOJSON_URL, propertyName: "name", isDetail: false };
+  const isTurkey = isTurkeyScratchCountry(selectedCountry);
+  if (isTurkey && level === "regions") {
+    return { source: TURKEY_REGION_BOUNDARY_SOURCE, propertyName: "name", isDetail: true };
   }
-  const url = geoBoundariesUrl(countryCode, level);
+
+  const countryCode = isTurkey ? "TUR" : await countryCodeForScratch(selectedCountry);
+  if (!countryCode) {
+    return { source: COUNTRY_GEOJSON_URL, propertyName: "name", isDetail: false };
+  }
+  const url = geoBoundariesUrl(countryCode, isTurkey || level === "regions" ? "ADM1" : "ADM2");
   return (await boundaryFileExists(url))
-    ? { url, propertyName: "shapeName", isDetail: true }
-    : { url: COUNTRY_GEOJSON_URL, propertyName: "name", isDetail: false };
+    ? { source: url, propertyName: "shapeName", isDetail: true }
+    : { source: COUNTRY_GEOJSON_URL, propertyName: "name", isDetail: false };
 }
 
 function sampledRing(ring: Position[], maxPoints = 350) {
@@ -934,8 +940,8 @@ function pointInFeature(longitude: number, latitude: number, feature: BoundaryFe
   return polygons.some((polygon) => pointInPolygon(longitude, latitude, polygon));
 }
 
-async function deriveBucketsFromBoundaries(points: CachePoint[], url: string, propertyName: string) {
-  const geoJson = await loadScratchGeoJson(url);
+async function deriveBucketsFromBoundaries(points: CachePoint[], source: ScratchBoundarySource, propertyName: string) {
+  const geoJson = await loadScratchGeoJson(source);
   const counts = new Map<string, number>();
   for (const point of validMapPoints(points)) {
     const feature = geoJson.features.find((candidate) => pointInFeature(point.longitude, point.latitude, candidate));
@@ -1845,7 +1851,7 @@ function ScratchScreen({ apiBaseUrl, token }: { apiBaseUrl: string; token: strin
   }>({
     level: "countries",
     country: null,
-    config: { url: COUNTRY_GEOJSON_URL, propertyName: "name", isDetail: false }
+    config: { source: COUNTRY_GEOJSON_URL, propertyName: "name", isDetail: false }
   });
   const countries = data.countries ?? [];
   const baseActive = countries.find((c) => c.name === selected) ?? countries[0];
@@ -1861,7 +1867,7 @@ function ScratchScreen({ apiBaseUrl, token }: { apiBaseUrl: string; token: strin
   const effectiveLevel = supportsDetail ? level : "countries";
   const config = configIsCurrent
     ? resolvedConfig.config
-    : { url: COUNTRY_GEOJSON_URL, propertyName: "name", isDetail: false };
+    : { source: COUNTRY_GEOJSON_URL, propertyName: "name", isDetail: false };
   const levelBuckets = scratchBucketsForLevel(countries, active, effectiveLevel);
   const max = Math.max(1, data.maxCountryCount ?? 1);
 
@@ -1895,7 +1901,7 @@ function ScratchScreen({ apiBaseUrl, token }: { apiBaseUrl: string; token: strin
     let mounted = true;
     setBoundaryData(null);
     setBoundaryError(null);
-    void loadScratchGeoJson(config.url)
+    void loadScratchGeoJson(config.source)
       .then((geoJson) => {
         if (mounted) setBoundaryData(geoJson);
       })
@@ -1905,13 +1911,13 @@ function ScratchScreen({ apiBaseUrl, token }: { apiBaseUrl: string; token: strin
     return () => {
       mounted = false;
     };
-  }, [config.url, configIsCurrent]);
+  }, [config.source, configIsCurrent]);
 
   useEffect(() => {
     if (!configIsCurrent || !config.isDetail || level === "countries" || points.length === 0 || !active?.name) return;
     let mounted = true;
     const bucketKey = `${active.name}:${level}`;
-    void deriveBucketsFromBoundaries(points, config.url, config.propertyName)
+    void deriveBucketsFromBoundaries(points, config.source, config.propertyName)
       .then((buckets) => {
         if (mounted) setDetailBuckets((current) => ({ ...current, [bucketKey]: buckets }));
       })
@@ -1921,7 +1927,7 @@ function ScratchScreen({ apiBaseUrl, token }: { apiBaseUrl: string; token: strin
     return () => {
       mounted = false;
     };
-  }, [active?.name, config.isDetail, config.propertyName, config.url, configIsCurrent, level, points]);
+  }, [active?.name, config.isDetail, config.propertyName, config.source, configIsCurrent, level, points]);
   return (
     <>
       <PageTitle eyebrow="Scratch-off coverage" title="Scratch Map" />
@@ -4283,11 +4289,11 @@ function BadgesPanel({ apiBaseUrl, stats, token }: { apiBaseUrl: string; stats: 
       const config = await boundaryConfigForLevel("regions", country.name);
       if (!config.isDetail) return [country.name, { completed: fallbackCompleted, total: Math.max(1, fallbackCompleted) }] as const;
       try {
-        const boundaries = await loadScratchGeoJson(config.url);
+        const boundaries = await loadScratchGeoJson(config.source);
         const total = new Set(boundaries.features
           .map((feature) => String(feature.properties?.[config.propertyName] ?? "").trim())
           .filter((name) => name && name !== "Unknown")).size;
-        const derived = await deriveBucketsFromBoundaries(points.data.points, config.url, config.propertyName);
+        const derived = await deriveBucketsFromBoundaries(points.data.points, config.source, config.propertyName);
         return [country.name, { completed: derived.length || fallbackCompleted, total: Math.max(1, total) }] as const;
       } catch {
         return [country.name, { completed: fallbackCompleted, total: Math.max(1, fallbackCompleted) }] as const;

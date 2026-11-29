@@ -69,12 +69,12 @@ function controllerWith({ finds = [], hides = [] }: { finds?: any[]; hides?: any
   };
 }
 
-test("scratch maps count alternate import names as one country", async () => {
+test("scratch maps group Turkish aliases and roll imported provinces into regions", async () => {
   const { controller } = controllerWith({
     finds: [
       { cache: { ...cache(1), country: "Türkiye", region: "Ankara" } },
       { cache: { ...cache(2), country: "Turkey", region: "Ankara" } },
-      { cache: { ...cache(3), country: "Turkey", region: "İstanbul" } }
+      { cache: { ...cache(3), country: "Turkey", region: "Istanbul", county: "Kadıköy" } }
     ]
   });
   const scratch = await controller.scratch(user);
@@ -82,7 +82,8 @@ test("scratch maps count alternate import names as one country", async () => {
   assert.equal(scratch.maxCountryCount, 3);
   assert.equal(scratch.countries.length, 1);
   assert.equal(scratch.countries[0]?.name, "Türkiye");
-  assert.deepEqual(scratch.countries[0]?.regions, [{ name: "Ankara", count: 2 }, { name: "İstanbul", count: 1 }]);
+  assert.deepEqual(scratch.countries[0]?.regions, [{ name: "Central Anatolia", count: 2 }, { name: "Marmara", count: 1 }]);
+  assert.deepEqual(scratch.countries[0]?.counties, [{ name: "Ankara", count: 2 }, { name: "İstanbul", count: 1 }]);
 });
 
 test("map point endpoints page complete histories without unbounded queries", async () => {

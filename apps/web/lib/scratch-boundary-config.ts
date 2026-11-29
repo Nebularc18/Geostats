@@ -1,4 +1,4 @@
-import { countryCodeOverride, countryNameKey, splitWorldTerritories, WORLD_COUNTRY_GEOJSON_URL, worldTerritory } from "@geostats/shared";
+import { countryCodeOverride, countryNameKey, isTurkeyScratchCountry, splitWorldTerritories, TURKEY_REGION_BOUNDARY_SOURCE, type ScratchBoundarySource, WORLD_COUNTRY_GEOJSON_URL, worldTerritory } from "@geostats/shared";
 import type { ScratchMapLevel } from "../components/scratch-map";
 
 export const COUNTRY_GEOJSON_URL = WORLD_COUNTRY_GEOJSON_URL;
@@ -11,7 +11,7 @@ export const GEOBOUNDARIES_BASE_URL =
   "https://media.githubusercontent.com/media/wmgeolab/geoBoundaries/9469f09592ced973a3448cf66b6100b741b64c0d/releaseData/gbOpen";
 
 export type ScratchBoundaryConfig = {
-  url: string;
+  source: ScratchBoundarySource;
   propertyName: string;
   center: [number, number];
   zoom: number;
@@ -27,7 +27,7 @@ const countryFlagCodeCache = new Map<string, Promise<string | null>>();
 const boundarySupportCache = new Map<string, Promise<boolean>>();
 
 const countryConfig: ScratchBoundaryConfig = {
-  url: COUNTRY_GEOJSON_URL,
+  source: COUNTRY_GEOJSON_URL,
   propertyName: "name",
   center: [11, 24],
   zoom: 1.22,
@@ -52,8 +52,7 @@ export function countryFlagCodeFromProperties(countryName: string, properties: R
   return /^[A-Z]{2}$/.test(countryCode) ? countryCode.toLowerCase() : null;
 }
 
-function geoBoundariesUrl(countryCode: string, level: Extract<ScratchMapLevel, "regions" | "counties">) {
-  const boundaryLevel = level === "regions" ? "ADM1" : "ADM2";
+function geoBoundariesUrl(countryCode: string, boundaryLevel: "ADM1" | "ADM2") {
   return `${GEOBOUNDARIES_BASE_URL}/${countryCode}/${boundaryLevel}/geoBoundaries-${countryCode}-${boundaryLevel}_simplified.geojson`;
 }
 
@@ -150,7 +149,7 @@ export async function boundaryConfigForLevel(level: ScratchMapLevel, selectedCou
 
   if (selectedCountry === "Sweden" && level === "regions") {
     return {
-      url: SWEDEN_REGION_GEOJSON_URL,
+      source: SWEDEN_REGION_GEOJSON_URL,
       propertyName: "name",
       center: [15.2, 62.1] as [number, number],
       zoom: 3.65,
@@ -160,7 +159,7 @@ export async function boundaryConfigForLevel(level: ScratchMapLevel, selectedCou
 
   if (selectedCountry === "Sweden" && level === "counties") {
     return {
-      url: SWEDEN_COUNTY_GEOJSON_URL,
+      source: SWEDEN_COUNTY_GEOJSON_URL,
       propertyName: "kom_namn",
       center: [15.2, 62.1] as [number, number],
       zoom: 3.65,
@@ -168,18 +167,27 @@ export async function boundaryConfigForLevel(level: ScratchMapLevel, selectedCou
     };
   }
 
-  const countryCode = await loadCountryCode(selectedCountry);
+  const isTurkey = isTurkeyScratchCountry(selectedCountry);
+  if (isTurkey && level === "regions") {
+    return {
+      ...countryConfig,
+      source: TURKEY_REGION_BOUNDARY_SOURCE,
+      isDetail: true
+    };
+  }
+
+  const countryCode = isTurkey ? "TUR" : await loadCountryCode(selectedCountry);
   if (!countryCode) {
     return countryConfig;
   }
 
-  const url = geoBoundariesUrl(countryCode, level);
+  const url = geoBoundariesUrl(countryCode, isTurkey || level === "regions" ? "ADM1" : "ADM2");
   if (!(await boundaryFileExists(url))) {
     return countryConfig;
   }
 
   return {
-    url,
+    source: url,
     propertyName: "shapeName",
     center: countryConfig.center,
     zoom: countryConfig.zoom,
