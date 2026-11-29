@@ -91,7 +91,7 @@ export function GsakImportPanel({ onImportActivity }: GsakImportPanelProps) {
         updateAvailable: false,
       });
       setMessage(
-        "Connector downloaded. Open GeostatsImport.gsk and let GSAK install it, then run the macro from GSAK.",
+        `Connector downloaded. Open ${data.fileName} to install it, then run the macro in GSAK.`,
       );
     } catch (error) {
       setMessage(
@@ -125,8 +125,8 @@ export function GsakImportPanel({ onImportActivity }: GsakImportPanelProps) {
               {status.scriptVersion
                 ? `Version ${status.latestScriptVersion} is available. Your last download was version ${status.scriptVersion}.`
                 : "Download the latest script to bring your GSAK connector up to date."}{" "}
-              Open GeostatsImport.gsk to install it in GSAK and replace your
-              existing macro before your next import.
+              Open the downloaded script in GSAK to replace your existing
+              macro before your next import.
             </p>
           </div>
         ) : null}

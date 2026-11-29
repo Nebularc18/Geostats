@@ -61,6 +61,7 @@ for (const installation of installations) {
 test("GSAK script update banner clears after downloading the current connector", async ({ page }) => {
   const installation = installations[0];
   const origin = `http://127.0.0.1:${installation.port}`;
+  const fileName = "Geostats-Import-Finds-Hides-and-Trackable-Journeys.gsk";
   let updated = false;
   const errors = [];
   page.on("pageerror", (error) => errors.push(error.message));
@@ -75,7 +76,7 @@ test("GSAK script update banner clears after downloading the current connector",
         scriptVersion: updated ? "1.9" : "1.8",
         latestScriptVersion: "1.9", updateAvailable: !updated,
       },
-      "/collector/gsak/setup": { fileName: "GeostatsImport.gsk", scriptVersion: "1.9", macro: "# MacVersion = 1.9" },
+      "/collector/gsak/setup": { fileName, scriptVersion: "1.9", macro: "# MacVersion = 1.9" },
     };
     if (path === "/collector/gsak/setup" && route.request().method() === "POST") updated = true;
     await route.fulfill({
@@ -94,9 +95,9 @@ test("GSAK script update banner clears after downloading the current connector",
   await expect(banner).toContainText("Your last download was version 1.8");
   const downloadPromise = page.waitForEvent("download");
   await page.getByRole("button", { name: "Download updated script" }).click();
-  expect((await downloadPromise).suggestedFilename()).toBe("GeostatsImport.gsk");
+  expect((await downloadPromise).suggestedFilename()).toBe(fileName);
   await expect(banner).toHaveCount(0);
-  await expect(page.getByText("Connector downloaded. Open GeostatsImport.gsk", { exact: false })).toBeVisible();
+  await expect(page.getByText(`Connector downloaded. Open ${fileName}`, { exact: false })).toBeVisible();
   await expect(page.getByRole("button", { name: "Download a new connector" })).toBeVisible();
   expect(errors).toEqual([]);
 });
@@ -254,7 +255,7 @@ test("GSAK download clears the banner despite an older in-flight poll and later 
       "/admin/access": { isAdmin: false },
       "/imports": { imports: [] },
       "/collector/gsak/status": { connected: true, lastImportedAt: null, scriptVersion: "1.8", latestScriptVersion: "1.9", updateAvailable: true },
-      "/collector/gsak/setup": { fileName: "GeostatsImport.gsk", macro: "# MacVersion = 1.9", scriptVersion: "1.9" },
+      "/collector/gsak/setup": { fileName: "Geostats-Import-Finds-Hides-and-Trackable-Journeys.gsk", macro: "# MacVersion = 1.9", scriptVersion: "1.9" },
     };
     await route.fulfill({
       headers: {

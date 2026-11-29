@@ -156,6 +156,7 @@ test("gsakImportBaseUrl falls back to the normal API origin", () => {
 test("GSAK macro status-checks found and owned caches before uploading bounded batches", () => {
   const macro = gsakImportMacro("https://api.geostats.example", "gst_secret");
 
+  assert.match(macro, /^# MacFileName = GeostatsImport\.gsk$/m);
   assert.match(macro, /# MacVersion = 1\.9/);
   assert.match(macro, /\$cacheBatchSize = 50/);
   assert.match(macro, /\$logBatchSize = 25/);
@@ -222,6 +223,7 @@ test("admin GSAK macro loads and uploads only unresolved cache metadata", () => 
   );
 
   assert.match(macro, /# MacDescription = Import missing cache metadata/);
+  assert.match(macro, /^# MacFileName = GeostatsMissingCaches\.gsk$/m);
   assert.match(macro, /'kind','admin-missing-codes'/);
   assert.match(macro, /GeostatsMissingCodes/);
   assert.match(macro, /GcGetCaches Settings=<macro> GcCodes=\$missingCodes/);
@@ -265,7 +267,7 @@ test("GSAK setup replaces only the dedicated scoped token", async () => {
         { id: "user-1", email: "user@example.com", username: "user" },
         { headers: {}, protocol: "https" },
       );
-      assert.equal(result.fileName, "GeostatsImport.gsk");
+      assert.equal(result.fileName, "Geostats-Import-Finds-Hides-and-Trackable-Journeys.gsk");
       assert.equal(result.scriptVersion, GSAK_IMPORT_SCRIPT_VERSION);
       assert.match(result.macro, /http:\/\/gsak\.geostats\.example/);
     },
@@ -310,7 +312,7 @@ test("admin GSAK setup keeps the normal connector token separate", async () => {
         { id: "admin-1", email: "admin@example.com", username: "admin" },
         { headers: {}, protocol: "https" },
       );
-      assert.equal(result.fileName, "GeostatsMissingCaches.gsk");
+      assert.equal(result.fileName, "Geostats-Admin-Fill-Missing-Cache-Details.gsk");
       assert.match(result.macro, /'kind','admin-missing-codes'/);
     },
   );

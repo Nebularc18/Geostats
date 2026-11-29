@@ -819,7 +819,7 @@ export default function AdminPage() {
       link.remove();
       URL.revokeObjectURL(url);
       setNotice(
-        "Admin GSAK connector downloaded. Install GeostatsMissingCaches.gsk in GSAK and run it, then refresh this page.",
+        `Admin GSAK connector downloaded. Install ${data.fileName} in GSAK and run it, then refresh this page.`,
       );
     } catch (requestError) {
       setError(

@@ -184,6 +184,7 @@ export function gsakImportMacro(serverUrl: string, token: string) {
   const server = gsakString(serverUrl);
   const credential = gsakString(token);
   return `# MacDescription = Send found, owned, and trackable journey caches from GSAK to Geostats
+# MacFileName = GeostatsImport.gsk
 # MacVersion = ${GSAK_IMPORT_SCRIPT_VERSION}
 # NoVersionCheck
 
@@ -429,6 +430,7 @@ export function gsakMissingCacheMacro(serverUrl: string, token: string) {
   const credential = gsakString(token);
   const stagingDatabase = gsakString(`Geostats-Shared-${randomBytes(8).toString("hex")}`);
   return `# MacDescription = Import missing cache metadata from GSAK to Geostats
+# MacFileName = GeostatsMissingCaches.gsk
 # MacVersion = 1.9
 # NoVersionCheck
 
@@ -1204,7 +1206,7 @@ export class CollectorController {
       });
     });
     return {
-      fileName: "GeostatsImport.gsk",
+      fileName: "Geostats-Import-Finds-Hides-and-Trackable-Journeys.gsk",
       scriptVersion: GSAK_IMPORT_SCRIPT_VERSION,
       macro: gsakImportMacro(gsakImportBaseUrl(request), token),
     };
@@ -1230,7 +1232,7 @@ export class CollectorController {
       });
     });
     return {
-      fileName: "GeostatsMissingCaches.gsk",
+      fileName: "Geostats-Admin-Fill-Missing-Cache-Details.gsk",
       macro: gsakMissingCacheMacro(gsakImportBaseUrl(request), token),
     };
   }
