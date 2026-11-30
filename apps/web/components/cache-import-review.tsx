@@ -1,12 +1,12 @@
 "use client";
 
-import { CACHE_IMPORT_MODES, formatCacheImportPreview, ImportStatus, type CacheImportMode, type CacheImportPreview } from "@geostats/shared";
+import { CACHE_IMPORT_MODES, formatCacheImportPreview, ImportStatus, type CacheImportMode, type CacheImportPreviewResult } from "@geostats/shared";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { apiFetch } from "../lib/api";
 
 type Review = {
   file: File;
-  preview?: CacheImportPreview;
+  preview?: CacheImportPreviewResult;
   error?: string;
 };
 
@@ -39,10 +39,10 @@ export function useCacheImportReview() {
     try {
       const body = new FormData();
       body.append("file", file);
-      const preview = await apiFetch<CacheImportPreview>("/imports/preview", { method: "POST", body, signal: request.signal });
+      const preview = await apiFetch<CacheImportPreviewResult>("/imports/preview", { method: "POST", body, signal: request.signal });
       if (request.signal.aborted) return;
       setReview({ file, preview });
-      setMode(preferredMode ?? preview.suggestedMode ?? "");
+      setMode("previewUnavailable" in preview ? "" : preferredMode ?? preview.suggestedMode ?? "");
     } catch (error) {
       if (!request.signal.aborted) {
         setReview({ file, error: error instanceof Error ? error.message : "Could not read this file." });

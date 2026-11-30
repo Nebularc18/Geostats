@@ -15,7 +15,7 @@ const fixture = `<gpx><wpt lat="56" lon="15"><name>GC123</name>
   <groundspeak:cache><groundspeak:name>Cache</groundspeak:name><groundspeak:owner>second</groundspeak:owner></groundspeak:cache>
 </wpt></gpx>`;
 
-test("preview admits requests by authenticated account and parses multipart files in the child process", async () => {
+test("preview isolates accounts, parses multipart files, and hands off files beyond the preview budget", async () => {
   let releaseProfile!: () => void;
   const profileReady = new Promise<void>((resolve) => { releaseProfile = resolve; });
   let profileRequested!: () => void;
@@ -51,6 +51,7 @@ test("preview admits requests by authenticated account and parses multipart file
     body.append("file", new Blob([content]), name);
     return fetch(url, { method: "POST", headers: { Authorization: `Bearer ${account}` }, body });
   };
+  const previousImportLimit = process.env.IMPORT_MAX_BYTES;
 
   try {
     const first = preview("first", "renamed.gpx");
@@ -84,7 +85,15 @@ test("preview admits requests by authenticated account and parses multipart file
     const otherAccount = await preview("second", "renamed.gpx");
     assert.equal(otherAccount.status, 200);
     await otherAccount.body?.cancel();
+
+    process.env.IMPORT_MAX_BYTES = String(32 * 1024 * 1024);
+    const largeGpx = fixture.replace("</gpx>", `${" ".repeat(15 * 1024 * 1024)}</gpx>`);
+    const largePreview = await preview("second", "large.gpx", largeGpx);
+    assert.equal(largePreview.status, 200);
+    assert.deepEqual(await largePreview.json(), { previewUnavailable: true });
   } finally {
+    if (previousImportLimit === undefined) delete process.env.IMPORT_MAX_BYTES;
+    else process.env.IMPORT_MAX_BYTES = previousImportLimit;
     releaseProfile();
     await app.close();
   }

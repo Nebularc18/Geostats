@@ -94,7 +94,7 @@ Use `.env.agent.example` only for local development. Its secrets are intentional
 
 ## Importing a GPX or ZIP
 
-On web or Android, choose a GPX or ZIP file and review the preview before importing. Geostats suggests **My Finds** or **My Hides** when the file matches your profile or contains personal find dates. Confirm the suggested type or choose one yourself. **Cache list** imports add waypoints for Travel. Import history shows the processed counts and warnings and lets you retry a failed upload.
+On web or Android, choose a GPX or ZIP file and review the preview before importing. Geostats suggests **My Finds** or **My Hides** when the file matches your profile or contains personal find dates. Confirm the suggested type or choose one yourself. If a file exceeds the preview limits, you can still choose an import type and queue it for processing. **Cache list** imports add waypoints for Travel. Import history shows the processed counts and warnings and lets you retry a failed upload.
 
 Each account can hold up to 10 pending imports and 50 source files totaling 256 MiB. Geostats removes completed source files after one day and failed source files after seven days. Import history and processed data remain available after the files expire. To retry an expired import, upload the file again.
 

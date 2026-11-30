@@ -38,7 +38,12 @@ export type CacheImportPreview = {
   skippedWaypoints: number;
 };
 
-export function formatCacheImportPreview(preview: CacheImportPreview) {
+export type CacheImportPreviewResult = CacheImportPreview | { previewUnavailable: true };
+
+export function formatCacheImportPreview(preview: CacheImportPreviewResult) {
+  if ("previewUnavailable" in preview) {
+    return "This file exceeds the preview limits. Choose an import type to continue.";
+  }
   const counts = [
     `${preview.caches} ${preview.caches === 1 ? "cache" : "caches"}`,
     `${preview.finds} verified ${preview.finds === 1 ? "find" : "finds"}`

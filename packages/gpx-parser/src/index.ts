@@ -159,6 +159,8 @@ function toDate(value: unknown): Date | null {
   return Number.isNaN(date.getTime()) ? null : date;
 }
 
+export class ImportParseLimitError extends Error {}
+
 async function readZipEntryLimited(file: JSZip.JSZipObject, maxBytes: number): Promise<Buffer> {
   const stream = file.nodeStream("nodebuffer") as Readable;
   return new Promise((resolve, reject) => {
@@ -177,7 +179,7 @@ async function readZipEntryLimited(file: JSZip.JSZipObject, maxBytes: number): P
       const buffer = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
       total += buffer.length;
       if (total > maxBytes) {
-        fail(new Error(`ZIP entry ${file.name} exceeds ${maxBytes} bytes`));
+        fail(new ImportParseLimitError(`ZIP entry ${file.name} exceeds ${maxBytes} bytes`));
         return;
       }
       chunks.push(buffer);
@@ -337,7 +339,7 @@ export function parseGpx(content: string | Buffer, source: ImportSource, options
 function parseGpxWaypoints(content: string | Buffer, source: ImportSource, options: ParseImportOptions, allowWaypointOnly: boolean): ParsedImport {
   const maxBytes = positiveLimit("IMPORT_MAX_BYTES", DEFAULT_MAX_IMPORT_BYTES);
   if (byteLength(content) > maxBytes) {
-    throw new Error(`GPX file exceeds ${maxBytes} bytes`);
+    throw new ImportParseLimitError(`GPX file exceeds ${maxBytes} bytes`);
   }
 
   const document = parser.parse(content.toString("utf8"));
@@ -347,7 +349,7 @@ function parseGpxWaypoints(content: string | Buffer, source: ImportSource, optio
   }
   const maxWaypoints = positiveLimit("IMPORT_MAX_WAYPOINTS", DEFAULT_MAX_WAYPOINTS);
   if (waypoints.length > maxWaypoints) {
-    throw new Error(`GPX file exceeds ${maxWaypoints} waypoints`);
+    throw new ImportParseLimitError(`GPX file exceeds ${maxWaypoints} waypoints`);
   }
 
   const parsedWaypoints = waypoints
@@ -376,7 +378,7 @@ export async function parseImportFile(
     const zipEntries = Object.values(zip.files);
     const maxEntries = positiveLimit("IMPORT_MAX_ZIP_ENTRIES", DEFAULT_MAX_ZIP_ENTRIES);
     if (zipEntries.length > maxEntries) {
-      throw new Error(`ZIP file contains more than ${maxEntries} entries`);
+      throw new ImportParseLimitError(`ZIP file contains more than ${maxEntries} entries`);
     }
     const gpxFiles = zipEntries.filter((file) => !file.dir && file.name.toLowerCase().endsWith(".gpx"));
     if (gpxFiles.length === 0) {
@@ -390,16 +392,16 @@ export async function parseImportFile(
     for (const file of gpxFiles) {
       const knownSize = zipUncompressedSize(file);
       if (knownSize != null && knownSize > maxEntryBytes) {
-        throw new Error(`ZIP entry ${file.name} exceeds ${maxEntryBytes} bytes`);
+        throw new ImportParseLimitError(`ZIP entry ${file.name} exceeds ${maxEntryBytes} bytes`);
       }
       if (knownSize != null && totalBytes + knownSize > maxTotalBytes) {
-        throw new Error(`ZIP GPX content exceeds ${maxTotalBytes} bytes`);
+        throw new ImportParseLimitError(`ZIP GPX content exceeds ${maxTotalBytes} bytes`);
       }
 
       const entry = await readZipEntryLimited(file, maxEntryBytes);
       totalBytes += entry.length;
       if (totalBytes > maxTotalBytes) {
-        throw new Error(`ZIP GPX content exceeds ${maxTotalBytes} bytes`);
+        throw new ImportParseLimitError(`ZIP GPX content exceeds ${maxTotalBytes} bytes`);
       }
       parsed.push(parseGpxWaypoints(entry, source, options, /(?:^|[._-])wpts\.gpx$/i.test(file.name)));
     }

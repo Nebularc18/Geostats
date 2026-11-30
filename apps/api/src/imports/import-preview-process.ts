@@ -1,7 +1,7 @@
 import { BadRequestException, ServiceUnavailableException } from "@nestjs/common";
 import { fork } from "node:child_process";
 import { join } from "node:path";
-import type { CacheImportPreview } from "@geostats/shared";
+import type { CacheImportPreviewResult } from "@geostats/shared";
 
 const PREVIEW_TIMEOUT_MS = 15_000;
 const PARSER_LIMITS = {
@@ -13,9 +13,9 @@ const PARSER_LIMITS = {
 };
 
 export type PreviewInput = { path: string; fileName: string; gcUsername?: string | null };
-export type PreviewResult = { preview: CacheImportPreview } | { error: string };
+export type PreviewResult = { preview: CacheImportPreviewResult } | { error: string };
 
-export function runImportPreview(input: PreviewInput): Promise<CacheImportPreview> {
+export function runImportPreview(input: PreviewInput): Promise<CacheImportPreviewResult> {
   const env = Object.fromEntries(Object.entries(PARSER_LIMITS).map(([name, cap]) => {
     const configured = Number(process.env[name]);
     return [name, String(configured > 0 ? Math.min(configured, cap) : cap)];
@@ -34,9 +34,12 @@ export function runImportPreview(input: PreviewInput): Promise<CacheImportPrevie
     }, PREVIEW_TIMEOUT_MS);
     child.once("message", (message: PreviewResult) => { result = message; });
     child.on("error", () => child.kill("SIGKILL"));
-    child.once("close", (code) => {
+    child.once("close", (code, signal) => {
       clearTimeout(timeout);
-      if (timedOut || code !== 0 || !result) {
+      if (timedOut || signal === "SIGABRT") {
+        // A parser deadline or heap abort must not prevent a confirmed import.
+        resolve({ previewUnavailable: true });
+      } else if (code !== 0 || !result) {
         reject(new ServiceUnavailableException("Could not finish reviewing this file. Try a smaller GPX or ZIP."));
       } else if ("error" in result) {
         reject(new BadRequestException(result.error));

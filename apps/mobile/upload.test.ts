@@ -59,34 +59,39 @@ function cacheFlowHarness(pick: () => Promise<typeof pickedZip | { canceled: tru
   return { flow, state: () => states.at(-1) };
 }
 
-test("Android previews a picked ZIP and requires a choice before confirming an ambiguous import", async () => {
-  const { flow, state } = cacheFlowHarness();
-  const requests: Array<{ path: string; body: FormData; signal?: AbortSignal }> = [];
-  async function request<T>(path: string, body: FormData, signal?: AbortSignal): Promise<T> {
-    requests.push({ path, body, signal });
-    return (path === "/imports/preview" ? cachePreview : { import: { status: "QUEUED" } }) as T;
-  }
+for (const [label, previewResult] of [
+  ["ambiguous", cachePreview],
+  ["unavailable", { previewUnavailable: true }]
+] as const) {
+  test(`Android requires a mode before confirming a ZIP with an ${label} preview`, async () => {
+    const { flow, state } = cacheFlowHarness();
+    const requests: Array<{ path: string; body: FormData; signal?: AbortSignal }> = [];
+    async function request<T>(path: string, body: FormData, signal?: AbortSignal): Promise<T> {
+      requests.push({ path, body, signal });
+      return (path === "/imports/preview" ? previewResult : { import: { status: "QUEUED" } }) as T;
+    }
 
-  await flow.choose(request);
-  assert.equal(state()?.review?.mode, null);
-  assert.equal(await flow.confirm(request), false);
-  assert.deepEqual(requests.map(({ path }) => path), ["/imports/preview"]);
-  assert.equal(requests[0]?.body.has("purpose"), false);
+    await flow.choose(request);
+    assert.equal(state()?.review?.mode, null);
+    assert.equal(await flow.confirm(request), false);
+    assert.deepEqual(requests.map(({ path }) => path), ["/imports/preview"]);
+    assert.equal(requests[0]?.body.has("purpose"), false);
 
-  flow.setMode("cache-list");
-  assert.equal(await flow.confirm(request), true);
-  assert.deepEqual(requests.map(({ path }) => path), ["/imports/preview", "/imports/upload"]);
-  assert.equal(requests[1]?.body.get("purpose"), "cache-list");
-  assert.equal(requests[1]?.signal, undefined);
-  for (const { body } of requests) {
-    const file = body.get("file") as File;
-    assert.equal(file.name, "renamed.zip");
-    assert.equal(await file.text(), "zip contents");
-  }
-  assert.equal(state()?.review, null);
-  assert.equal(state()?.message?.text, "Import queued.");
-  assert.equal(await flow.confirm(request), false);
-});
+    flow.setMode("cache-list");
+    assert.equal(await flow.confirm(request), true);
+    assert.deepEqual(requests.map(({ path }) => path), ["/imports/preview", "/imports/upload"]);
+    assert.equal(requests[1]?.body.get("purpose"), "cache-list");
+    assert.equal(requests[1]?.signal, undefined);
+    for (const { body } of requests) {
+      const file = body.get("file") as File;
+      assert.equal(file.name, "renamed.zip");
+      assert.equal(await file.text(), "zip contents");
+    }
+    assert.equal(state()?.review, null);
+    assert.equal(state()?.message?.text, "Import queued.");
+    assert.equal(await flow.confirm(request), false);
+  });
+}
 
 test("Android cancels a pending preview and discards a late response", async () => {
   const { flow, state } = cacheFlowHarness();

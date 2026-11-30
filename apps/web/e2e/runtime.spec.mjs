@@ -405,6 +405,7 @@ test("file-first review sends the chosen mode and a retry shows its receipt", as
   let status = null;
   let uploadCount = 0;
   let suggestedMode = "finds";
+  let previewUnavailable = false;
   await page.route(`${installation.apiUrl}/**`, async (route) => {
     const request = route.request();
     const path = new URL(request.url()).pathname;
@@ -418,7 +419,10 @@ test("file-first review sends the chosen mode and a retry shows its receipt", as
     if (request.method() === "POST" && path === "/imports/preview") {
       expect(request.postData()).toContain('filename="renamed.gpx"');
       expect(request.postData()).not.toContain('name="purpose"');
-      return route.fulfill({ headers, json: { suggestedMode, caches: 1, finds: suggestedMode ? 1 : 0, ownedCaches: 0, skippedWaypoints: 0 } });
+      const json = previewUnavailable
+        ? { previewUnavailable: true }
+        : { suggestedMode, caches: 1, finds: suggestedMode ? 1 : 0, ownedCaches: 0, skippedWaypoints: 0 };
+      return route.fulfill({ headers, json });
     }
     if (request.method() === "POST" && path === "/imports/upload") {
       uploadCount += 1;
@@ -443,7 +447,10 @@ test("file-first review sends the chosen mode and a retry shows its receipt", as
     await route.fulfill({ headers, json: responses[path] ?? {} });
   });
 
-  await page.goto(`${origin}/upload`);
+  await Promise.all([
+    page.waitForResponse(`${installation.apiUrl}/imports`),
+    page.goto(`${origin}/upload`)
+  ]);
   const file = { name: "renamed.gpx", mimeType: "application/gpx+xml", buffer: Buffer.from("<gpx/>") };
   await page.evaluate(() => {
     const data = new DataTransfer();
@@ -461,7 +468,10 @@ test("file-first review sends the chosen mode and a retry shows its receipt", as
   await expect(page.getByRole("button", { name: "Queue import" })).toBeDisabled();
   await page.getByRole("button", { name: "Cancel", exact: true }).click();
   expect(uploadCount).toBe(0);
+  previewUnavailable = true;
   await page.getByLabel("GPX or ZIP file").setInputFiles(file);
+  await expect(page.getByText("This file exceeds the preview limits.", { exact: false })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Queue import" })).toBeDisabled();
   await page.getByLabel("What does the file contain?").selectOption("hides");
   await page.getByRole("button", { name: "Queue import" }).click();
   await expect(page.getByText("The import could not queue.", { exact: false })).toBeVisible();

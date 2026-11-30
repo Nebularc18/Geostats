@@ -1,5 +1,5 @@
 import { readFile } from "node:fs/promises";
-import { previewCacheImport } from "@geostats/gpx-parser";
+import { ImportParseLimitError, previewCacheImport } from "@geostats/gpx-parser";
 import type { PreviewInput, PreviewResult } from "./import-preview-process";
 
 process.once("message", async ({ path, fileName, gcUsername }: PreviewInput) => {
@@ -8,7 +8,9 @@ process.once("message", async ({ path, fileName, gcUsername }: PreviewInput) => 
     const content = await readFile(path);
     result = { preview: await previewCacheImport(fileName, content, gcUsername) };
   } catch (error) {
-    result = { error: error instanceof Error ? error.message : "Could not read this GPX or ZIP file" };
+    result = error instanceof ImportParseLimitError
+      ? { preview: { previewUnavailable: true } }
+      : { error: error instanceof Error ? error.message : "Could not read this GPX or ZIP file" };
   }
 
   process.send!(result, (error: Error | null) => {

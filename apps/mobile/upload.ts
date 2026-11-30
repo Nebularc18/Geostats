@@ -1,4 +1,4 @@
-import type { CacheImportMode, CacheImportPreview } from "@geostats/shared";
+import type { CacheImportMode, CacheImportPreviewResult } from "@geostats/shared";
 
 export type UploadKind = "cache" | "csv" | "trackable";
 
@@ -54,7 +54,7 @@ function cacheImportForm(asset: Pick<UploadAsset, "name">, file: Blob, mode?: Ca
 }
 
 export type CacheImportState = {
-  review: { asset: UploadAsset; preview: CacheImportPreview; mode: CacheImportMode | null } | null;
+  review: { asset: UploadAsset; preview: CacheImportPreviewResult; mode: CacheImportMode | null } | null;
   busy: "picking" | "reading" | "uploading" | null;
   message: { text: string; isError?: boolean } | null;
 };
@@ -98,8 +98,11 @@ export function createCacheImportFlow(
         if (!asset || !/\.(gpx|zip)$/i.test(asset.name)) throw new Error("Choose a GPX or ZIP file.");
         update({ busy: "reading" });
         const body = cacheImportForm(asset, createFile(asset.uri));
-        const preview = await request<CacheImportPreview>("/imports/preview", body, current.signal);
-        if (!current.signal.aborted) update({ review: { asset, preview, mode: preview.suggestedMode } });
+        const preview = await request<CacheImportPreviewResult>("/imports/preview", body, current.signal);
+        if (!current.signal.aborted) {
+          const mode = "previewUnavailable" in preview ? null : preview.suggestedMode;
+          update({ review: { asset, preview, mode } });
+        }
       } catch (error) {
         if (!current.signal.aborted) update({ message: { text: error instanceof Error ? error.message : "Could not read this file.", isError: true } });
       } finally {

@@ -1,7 +1,8 @@
 import {
   BadRequestException, CallHandler, ExecutionContext, HttpException, HttpStatus, Injectable, Logger,
-  NestInterceptor, ServiceUnavailableException, UnauthorizedException
+  NestInterceptor, PayloadTooLargeException, ServiceUnavailableException, UnauthorizedException
 } from "@nestjs/common";
+import type { CacheImportPreviewResult } from "@geostats/shared";
 import { createWriteStream } from "node:fs";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -79,6 +80,11 @@ export class ImportPreviewInterceptor implements NestInterceptor {
       request[previewDirectory] = await mkdtemp(join(tmpdir(), "geostats-import-preview-"));
       if (request.aborted) throw new BadRequestException("Preview upload was interrupted");
       return await lastValueFrom(next.handle());
+    } catch (error) {
+      if (error instanceof PayloadTooLargeException && uploadMaxBytes() > MAX_PREVIEW_BYTES) {
+        return { previewUnavailable: true } satisfies CacheImportPreviewResult;
+      }
+      throw error;
     } finally {
       clearTimeout(uploadDeadline);
       const directory = request[previewDirectory];
