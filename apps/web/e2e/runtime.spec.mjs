@@ -397,12 +397,14 @@ test("signed-in Travel migrates a browser trip, saves stop order, and downloads 
   expect(errors).toEqual([]);
 });
 
-test("renamed upload sends the chosen mode and a retry shows its receipt", async ({ page }) => {
+test("file-first review sends the chosen mode and a retry shows its receipt", async ({ page }) => {
   const installation = installations[0];
   const origin = `http://127.0.0.1:${installation.port}`;
   const errors = [];
   page.on("pageerror", (error) => errors.push(error.message));
   let status = null;
+  let uploadCount = 0;
+  let suggestedMode = "finds";
   await page.route(`${installation.apiUrl}/**`, async (route) => {
     const request = route.request();
     const path = new URL(request.url()).pathname;
@@ -413,7 +415,13 @@ test("renamed upload sends the chosen mode and a retry shows its receipt", async
       "access-control-allow-headers": "content-type"
     };
     if (request.method() === "OPTIONS") return route.fulfill({ status: 204, headers });
+    if (request.method() === "POST" && path === "/imports/preview") {
+      expect(request.postData()).toContain('filename="renamed.gpx"');
+      expect(request.postData()).not.toContain('name="purpose"');
+      return route.fulfill({ headers, json: { suggestedMode, caches: 1, finds: suggestedMode ? 1 : 0, ownedCaches: 0, skippedWaypoints: 0 } });
+    }
     if (request.method() === "POST" && path === "/imports/upload") {
+      uploadCount += 1;
       expect(request.postData()).toMatch(/name="purpose"\r\n\r\nhides/);
       status = "FAILED";
       return route.fulfill({ headers, json: { import: { id: "import-1", status } } });
@@ -436,12 +444,28 @@ test("renamed upload sends the chosen mode and a retry shows its receipt", async
   });
 
   await page.goto(`${origin}/upload`);
-  await page.getByLabel("GPX or ZIP file").setInputFiles({
-    name: "renamed.gpx", mimeType: "application/gpx+xml", buffer: Buffer.from("<gpx/>")
+  const file = { name: "renamed.gpx", mimeType: "application/gpx+xml", buffer: Buffer.from("<gpx/>") };
+  await page.evaluate(() => {
+    const data = new DataTransfer();
+    data.items.add(new File(["<gpx/>"], "renamed.gpx", { type: "application/gpx+xml" }));
+    document.body.dispatchEvent(new DragEvent("drop", { bubbles: true, cancelable: true, dataTransfer: data }));
   });
+  const dialog = page.getByRole("dialog", { name: "Review GPX or ZIP" });
+  await expect(dialog.getByLabel("What does the file contain?")).toHaveValue("finds");
+  await dialog.getByRole("button", { name: "Cancel", exact: true }).click();
+  expect(uploadCount).toBe(0);
+  suggestedMode = null;
+
+  await page.getByLabel("GPX or ZIP file").setInputFiles(file);
+  await expect(page.getByText("1 cache · 0 verified finds · 0 you own")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Queue import" })).toBeDisabled();
+  await page.getByRole("button", { name: "Cancel", exact: true }).click();
+  expect(uploadCount).toBe(0);
+  await page.getByLabel("GPX or ZIP file").setInputFiles(file);
   await page.getByLabel("What does the file contain?").selectOption("hides");
   await page.getByRole("button", { name: "Queue import" }).click();
   await expect(page.getByText("The import could not queue.", { exact: false })).toBeVisible();
+  expect(uploadCount).toBe(1);
   await page.getByRole("link", { name: "View import history" }).click();
   await page.getByRole("button", { name: "Retry", exact: true }).click();
   await expect(page.getByText("1 cache · 0 finds · 1 hide", { exact: true })).toBeVisible();
@@ -587,7 +611,8 @@ test("dropping a GPX file opens the import dialog over the map cache drawer", as
       "/map/caches": { ...empty, points: [point], totalCount: 1 },
       "/map/hides": empty,
       "/map/mysteries": empty,
-      "/stats/cache/GCDROP": { gcCode: point.gcCode, cache: point, friendsWhoFound: [], trackables: [] }
+      "/stats/cache/GCDROP": { gcCode: point.gcCode, cache: point, friendsWhoFound: [], trackables: [] },
+      "/imports/preview": { suggestedMode: "finds", caches: 1, finds: 1, ownedCaches: 0, skippedWaypoints: 0 }
     };
     return route.fulfill({
       headers: { "access-control-allow-origin": origin, "access-control-allow-credentials": "true" },
@@ -611,9 +636,9 @@ test("dropping a GPX file opens the import dialog over the map cache drawer", as
     files.items.add(new File(["<gpx/>"], "my-finds.gpx", { type: "application/gpx+xml" }));
     element.dispatchEvent(new DragEvent("drop", { bubbles: true, cancelable: true, dataTransfer: files }));
   });
-  const prompt = page.getByRole("dialog", { name: "Quick GPX / ZIP Import" });
+  const prompt = page.getByRole("dialog", { name: "Review GPX or ZIP" });
   await expect(prompt.getByText("my-finds.gpx")).toBeVisible();
-  const purpose = prompt.getByRole("combobox", { name: "Import as" });
+  const purpose = prompt.getByRole("combobox", { name: "What does the file contain?" });
   await expect(purpose).toBeFocused();
   await purpose.selectOption("hides");
   await page.keyboard.press("Escape");

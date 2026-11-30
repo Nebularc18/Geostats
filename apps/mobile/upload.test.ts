@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { pickAndUploadDocument, type UploadKind } from "./upload";
+import { cacheImportForm, pickAndUploadDocument, type UploadKind } from "./upload";
 
 function uploadHarness(kind: UploadKind, overrides: Record<string, unknown> = {}) {
   const messages: string[] = [];
@@ -48,6 +48,20 @@ test("GPX uploads use a cached document and the imports multipart endpoint", asy
   assert.equal(await file.text(), "file contents");
   assert.deepEqual(harness.messages, ["Uploading import...", "Import queued."]);
   assert.equal(harness.refreshes(), 1);
+});
+
+test("cache import sends a selected ZIP for preview before adding a confirmed purpose", async () => {
+  const asset = { name: "renamed.zip" };
+  const file = new Blob(["zip contents"], { type: "application/zip" });
+  const preview = cacheImportForm(asset, file);
+  assert.equal(preview.has("purpose"), false);
+  const upload = cacheImportForm(asset, file, "finds");
+  assert.equal(upload.get("purpose"), "finds");
+  for (const body of [preview, upload]) {
+    const attached = body.get("file") as File;
+    assert.equal(attached.name, asset.name);
+    assert.equal(await attached.text(), "zip contents");
+  }
 });
 
 test("trackable uploads explain missing cache records", async () => {

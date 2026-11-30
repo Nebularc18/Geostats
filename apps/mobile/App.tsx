@@ -25,8 +25,8 @@ import {
   MAX_TRAVEL_DIRECTIONS_STOPS, countryCodeOverride, countryNameKey, isTurkeyScratchCountry, mysteryFinalCoordinate, moveTravelStop, normalizeAccountTravelPlan, normalizeTravelPlan,
   splitWorldTerritories, TURKEY_REGION_BOUNDARY_SOURCE, type ScratchBoundarySource, travelPlanDirectionsUrl, travelPlanGpx, type AccountTravelPlan, type TravelPlan, WORLD_COUNTRY_GEOJSON_URL, worldTerritory
 } from "@geostats/shared";
-import { CACHE_IMPORT_MODES, formatImportReceipt, isSafeMysteryAttempt, isSafeMysterySnapshot, type CacheImportMode, type ImportReceipt, MAX_MYSTERY_WORKSPACES_PER_OWNER, normalizeMysteryListing, parseCoordinate, type MysteryListing, type MergeableMysteryCache, stableJsonStringify } from "@geostats/shared";
-import { pickAndUploadDocument, type UploadKind } from "./upload";
+import { CACHE_IMPORT_MODES, formatCacheImportPreview, formatImportReceipt, isSafeMysteryAttempt, isSafeMysterySnapshot, type CacheImportMode, type CacheImportPreview, type ImportReceipt, MAX_MYSTERY_WORKSPACES_PER_OWNER, normalizeMysteryListing, parseCoordinate, type MysteryListing, type MergeableMysteryCache, stableJsonStringify } from "@geostats/shared";
+import { cacheImportForm, cacheImportPickerOptions, pickAndUploadDocument } from "./upload";
 import { MAX_MYSTERY_GPX_BYTES, mysteryAiPrompt, mysteryCodeFromText, parseMysteryGpx, selectMysteryImports } from "./mystery-tools";
 import { groupTrackableJourneyPoints, hasNativeMapSupport, scratchMapGeometryBudget, SCRATCH_WORLD_REGION, selectNativeMapPoints } from "./mobile-map";
 import { formatShortDt, ftfRowToListPoint, ftfRowToMapPoint, hasDtData } from "./ftf-points";
@@ -381,7 +381,7 @@ async function apiFetch<T>(baseUrl: string, path: string, token: string | null, 
     throw new ApiError(body.message ?? "Request failed", response.status, body.code);
   }
   const method = (options.method ?? "GET").toUpperCase();
-  if (token && !["GET", "HEAD", "OPTIONS"].includes(method)) invalidateStatsSummary(baseUrl, token);
+  if (token && path !== "/imports/preview" && !["GET", "HEAD", "OPTIONS"].includes(method)) invalidateStatsSummary(baseUrl, token);
   return response.json() as Promise<T>;
 }
 
@@ -1650,7 +1650,7 @@ function ScreenSwitch({ incomingMysteryShare, onIncomingShareHandled, apiBaseUrl
   if (screen === "mysteries") return <MysteriesScreen incomingShare={incomingMysteryShare} onIncomingShareHandled={onIncomingShareHandled} apiBaseUrl={apiBaseUrl} token={token} userId={userId} onRequestScrollTop={onRequestScrollTop} />;
   if (screen === "challenges") return <ChallengesScreen apiBaseUrl={apiBaseUrl} token={token} />;
   if (screen === "travel") return <TravelScreen key={`${apiBaseUrl}:${userId}`} apiBaseUrl={apiBaseUrl} token={token} userId={userId} />;
-  if (screen === "upload") return <UploadScreen apiBaseUrl={apiBaseUrl} token={token} />;
+  if (screen === "upload") return <UploadScreen key={JSON.stringify([apiBaseUrl, userId])} apiBaseUrl={apiBaseUrl} token={token} />;
   if (screen === "imports") return <ImportsScreen apiBaseUrl={apiBaseUrl} token={token} />;
   return <ProfileScreen apiBaseUrl={apiBaseUrl} token={token} onLogout={onLogout} />;
 }
@@ -2331,9 +2331,18 @@ function TrackablesScreen({ apiBaseUrl, token }: { apiBaseUrl: string; token: st
 }
 
 function UploadScreen({ apiBaseUrl, token }: { apiBaseUrl: string; token: string }) {
-  const [message, setMessage] = useState<string | null>(null);
-  const [uploading, setUploading] = useState(false);
+  const [review, setReview] = useState<{ asset: DocumentPicker.DocumentPickerAsset; preview: CacheImportPreview } | null>(null);
+  const [mode, setMode] = useState<CacheImportMode | null>(null);
+  const [busy, setBusy] = useState<"picking" | "reading" | "uploading" | null>(null);
+  const [message, setMessage] = useState<{ text: string; isError?: boolean } | null>(null);
+  const operation = useRef<AbortController | null>(null);
   const imports = useImports(apiBaseUrl, token);
+
+  useEffect(() => () => {
+    operation.current?.abort();
+    operation.current = null;
+  }, []);
+
   useEffect(() => {
     if (!hasActiveImports(imports.data.imports)) return;
     const interval = setInterval(() => {
@@ -2341,29 +2350,95 @@ function UploadScreen({ apiBaseUrl, token }: { apiBaseUrl: string; token: string
     }, 3000);
     return () => clearInterval(interval);
   }, [imports.data.imports]);
-  async function pickAndUpload(kind: UploadKind, mode?: CacheImportMode) {
-    if (uploading) return;
-    setUploading(true);
+
+  async function chooseFile() {
+    if (operation.current) return;
+    const request = new AbortController();
+    operation.current = request;
+    setBusy("picking");
     try {
-      await pickAndUploadDocument(kind, {
-        pick: (options) => DocumentPicker.getDocumentAsync(options),
-        createFile: (uri) => new File(uri),
-        request: (path, body) => apiFetch(apiBaseUrl, path, token, { method: "POST", body }),
-        refresh: imports.refresh,
-        onMessage: setMessage,
-        mode
-      });
+      const picked = await DocumentPicker.getDocumentAsync(cacheImportPickerOptions);
+      if (picked.canceled || request.signal.aborted) return;
+      const asset = picked.assets[0];
+      setReview(null);
+      setMode(null);
+      setMessage(null);
+      if (!asset || !/\.(gpx|zip)$/i.test(asset.name)) throw new Error("Choose a GPX or ZIP file.");
+      setBusy("reading");
+      const body = cacheImportForm(asset, new File(asset.uri));
+      const preview = await apiFetch<CacheImportPreview>(apiBaseUrl, "/imports/preview", token, { method: "POST", body, signal: request.signal });
+      if (request.signal.aborted) return;
+      setReview({ asset, preview });
+      setMode(preview.suggestedMode);
+    } catch (error) {
+      if (!request.signal.aborted) setMessage({ text: error instanceof Error ? error.message : "Could not read this file.", isError: true });
     } finally {
-      setUploading(false);
+      if (operation.current === request) {
+        operation.current = null;
+        setBusy(null);
+      }
     }
   }
+
+  function cancelReview() {
+    operation.current?.abort();
+    operation.current = null;
+    setBusy(null);
+    setReview(null);
+    setMode(null);
+    setMessage(null);
+  }
+
+  async function confirmImport() {
+    if (!review || !mode || operation.current) return;
+    const request = new AbortController();
+    operation.current = request;
+    setBusy("uploading");
+    setMessage(null);
+    try {
+      const body = cacheImportForm(review.asset, new File(review.asset.uri), mode);
+      const { import: job } = await apiFetch<{ import: { status: string } }>(apiBaseUrl, "/imports/upload", token, { method: "POST", body });
+      if (request.signal.aborted) return;
+      setReview(null);
+      setMode(null);
+      setMessage(job.status === "FAILED"
+        ? { text: "The import could not queue. Retry it from history.", isError: true }
+        : { text: "Import queued." });
+      void imports.refresh().catch(() => undefined);
+    } catch (error) {
+      if (!request.signal.aborted) setMessage({ text: error instanceof Error ? error.message : "Upload failed.", isError: true });
+    } finally {
+      if (operation.current === request) {
+        operation.current = null;
+        setBusy(null);
+      }
+    }
+  }
+
   return (
     <>
       <PageTitle eyebrow="Import pipeline" title="Upload cache data" />
-      <Panel title="GPX or ZIP" subtitle={uploading ? "Uploading…" : "Choose what the file contains."}>
-        {CACHE_IMPORT_MODES.map(({ value, label }) => <SecondaryButton key={value} label={`Import ${label}`} disabled={uploading} onPress={() => void pickAndUpload("cache", value)} />)}
+      <Panel title="Import a GPX or ZIP">
+        <SecondaryButton label={review ? "Choose another file" : "Choose file"} disabled={busy !== null} onPress={() => void chooseFile()} />
+        {busy === "reading" ? <>
+          <Text style={styles.muted} accessibilityLiveRegion="polite">Reading file…</Text>
+          <SecondaryButton label="Cancel" onPress={cancelReview} />
+        </> : null}
+        {review ? <>
+          <Text style={styles.rowTitle}>{review.asset.name}</Text>
+          <Text style={styles.muted} accessibilityLiveRegion="polite">{formatCacheImportPreview(review.preview)}</Text>
+          <Text style={styles.fieldLabel}>What does the file contain?</Text>
+          <Segmented
+            values={CACHE_IMPORT_MODES.map(({ label }) => label)}
+            active={CACHE_IMPORT_MODES.find(({ value }) => value === mode)?.label ?? ""}
+            disabled={busy !== null}
+            onPress={(label) => setMode(CACHE_IMPORT_MODES.find((option) => option.label === label)?.value ?? null)}
+          />
+          <PrimaryButton label={busy === "uploading" ? "Uploading…" : "Queue import"} disabled={busy !== null || !mode} onPress={() => void confirmImport()} />
+          <SecondaryButton label="Cancel" disabled={busy !== null} onPress={cancelReview} />
+        </> : null}
+        {message ? <Text style={message.isError ? styles.danger : styles.note} accessibilityLiveRegion="polite">{message.text}</Text> : null}
       </Panel>
-      {message ? <Text style={styles.note}>{message}</Text> : null}
       <Panel title="Latest imports"><ImportRows imports={imports.data.imports.slice(0, 8)} /></Panel>
       <LoadState loading={imports.loading} error={imports.error} />
     </>

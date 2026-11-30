@@ -44,6 +44,15 @@ const uploadSpecs: Record<UploadKind, { types: string[]; path: string; uploading
 
 const acceptedCsvMimeTypes = new Set(["text/csv", "application/csv", "text/plain"]);
 
+export const cacheImportPickerOptions = { type: uploadSpecs.cache.types, copyToCacheDirectory: true } as const;
+
+export function cacheImportForm(asset: Pick<UploadAsset, "name">, file: Blob, mode?: CacheImportMode) {
+  const form = new FormData();
+  if (mode) form.append("purpose", mode);
+  form.append("file", file, asset.name);
+  return form;
+}
+
 function trackableImportMessage(response: unknown): string | null {
   if (!response || typeof response !== "object") return null;
   const summary = (response as { import?: { unresolvedCaches?: unknown; estimatedLogs?: unknown; inferredTrackables?: unknown } }).import;
@@ -79,9 +88,9 @@ export async function pickAndUploadDocument(kind: UploadKind, dependencies: Uplo
     const asset = result.assets[0];
     if (!asset) throw new Error("The selected file could not be opened");
 
-    const form = new FormData();
-    if (kind === "cache" && dependencies.mode) form.set("purpose", dependencies.mode);
-    form.append("file", fileForUpload(kind, asset, dependencies.createFile(asset.uri)), asset.name);
+    const file = dependencies.createFile(asset.uri);
+    const form = kind === "cache" ? cacheImportForm(asset, file, dependencies.mode) : new FormData();
+    if (kind !== "cache") form.append("file", fileForUpload(kind, asset, file), asset.name);
     dependencies.onMessage(spec.uploading);
     const response = await dependencies.request(spec.path, form);
     const job = response as { import?: { status?: string } } | null;

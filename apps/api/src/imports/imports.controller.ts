@@ -3,6 +3,7 @@ import {
   Body,
   Controller,
   Get,
+  HttpCode,
   NotFoundException,
   Param,
   Post,
@@ -12,7 +13,9 @@ import {
   UseInterceptors
 } from "@nestjs/common";
 import { FileInterceptor } from "@nestjs/platform-express";
+import { Throttle } from "@nestjs/throttler";
 import { randomUUID } from "node:crypto";
+import { previewCacheImport } from "@geostats/gpx-parser";
 import { AuthUser, CACHE_IMPORT_MODES, ImportFileType, ImportSource, ImportStatus } from "@geostats/shared";
 import { AuthGuard } from "../auth/auth.guard";
 import { CurrentUser } from "../auth/current-user.decorator";
@@ -42,6 +45,24 @@ export class ImportsController {
     private readonly storage: StorageService,
     private readonly queue: ImportQueueService
   ) {}
+
+  @Post("preview")
+  @HttpCode(200)
+  @Throttle({ default: { limit: 12, ttl: 60_000 } })
+  @UseInterceptors(FileInterceptor("file", { limits: { fileSize: uploadMaxBytes() } }))
+  async preview(@CurrentUser() user: AuthUser, @UploadedFile() file?: Express.Multer.File) {
+    if (!file?.buffer.length) throw new BadRequestException("Choose a GPX or ZIP file");
+    this.detectFileType(file.originalname);
+    const profile = await this.prisma.geocachingProfile.findUnique({
+      where: { userId: user.id },
+      select: { gcUsername: true }
+    });
+    try {
+      return await previewCacheImport(file.originalname, file.buffer, profile?.gcUsername);
+    } catch (error) {
+      throw new BadRequestException(error instanceof Error ? error.message : "Could not read this GPX or ZIP file");
+    }
+  }
 
   @Post("upload")
   @UseInterceptors(

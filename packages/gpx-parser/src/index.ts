@@ -1,7 +1,7 @@
 import { XMLParser } from "fast-xml-parser";
 import JSZip from "jszip";
 import { Readable } from "node:stream";
-import { parseCsvRows, ImportSource, parseCoordinate } from "@geostats/shared";
+import { parseCsvRows, ImportSource, parseCoordinate, type CacheImportPreview } from "@geostats/shared";
 
 export interface ParsedCache {
   gcCode: string;
@@ -417,6 +417,29 @@ export async function parseImportFile(
   }
 
   return parseGpx(content, source, options);
+}
+
+export async function previewCacheImport(fileName: string, content: Buffer, gcUsername?: string | null): Promise<CacheImportPreview> {
+  const parsed = await parseImportFile(fileName, content, ImportSource.MY_FINDS_GPX, {
+    gcUsername,
+    requireVerifiedFind: true
+  });
+  const username = normalizeUsername(gcUsername);
+  const cacheCodes = new Set(parsed.caches.map(({ gcCode }) => gcCode.toUpperCase()));
+  const foundCodes = new Set(parsed.finds.map(({ cache }) => cache.gcCode.toUpperCase()));
+  const ownedCodes = new Set(parsed.caches.flatMap(({ gcCode, ownerName }) =>
+    username && normalizeUsername(ownerName) === username ? [gcCode.toUpperCase()] : []
+  ));
+
+  const allFound = foundCodes.size === cacheCodes.size;
+  const allOwned = ownedCodes.size === cacheCodes.size;
+  return {
+    suggestedMode: allFound && !allOwned ? "finds" : allOwned && !foundCodes.size ? "hides" : null,
+    caches: cacheCodes.size,
+    finds: parsed.finds.length,
+    ownedCaches: username ? ownedCodes.size : null,
+    skippedWaypoints: parsed.skippedWaypoints
+  };
 }
 
 const TRACKABLE_CODE_PATTERN = /\bTB[A-Z0-9]{2,80}\b/i;
