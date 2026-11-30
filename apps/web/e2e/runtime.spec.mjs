@@ -470,7 +470,7 @@ test("file-first review sends the chosen mode and a retry shows its receipt", as
   expect(uploadCount).toBe(0);
   previewUnavailable = true;
   await page.getByLabel("GPX or ZIP file").setInputFiles(file);
-  await expect(page.getByText("This file exceeds the preview limits.", { exact: false })).toBeVisible();
+  await expect(page.getByText("A preview is unavailable. Choose an import type to continue.")).toBeVisible();
   await expect(page.getByRole("button", { name: "Queue import" })).toBeDisabled();
   await page.getByLabel("What does the file contain?").selectOption("hides");
   await page.getByRole("button", { name: "Queue import" }).click();

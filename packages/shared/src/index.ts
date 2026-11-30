@@ -42,7 +42,7 @@ export type CacheImportPreviewResult = CacheImportPreview | { previewUnavailable
 
 export function formatCacheImportPreview(preview: CacheImportPreviewResult) {
   if ("previewUnavailable" in preview) {
-    return "This file exceeds the preview limits. Choose an import type to continue.";
+    return "A preview is unavailable. Choose an import type to continue.";
   }
   const counts = [
     `${preview.caches} ${preview.caches === 1 ? "cache" : "caches"}`,

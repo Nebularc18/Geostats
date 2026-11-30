@@ -1,6 +1,6 @@
 import {
   BadRequestException, CallHandler, ExecutionContext, HttpException, HttpStatus, Injectable, Logger,
-  NestInterceptor, PayloadTooLargeException, ServiceUnavailableException, UnauthorizedException
+  NestInterceptor, PayloadTooLargeException, UnauthorizedException
 } from "@nestjs/common";
 import type { CacheImportPreviewResult } from "@geostats/shared";
 import { createWriteStream } from "node:fs";
@@ -68,7 +68,8 @@ export class ImportPreviewInterceptor implements NestInterceptor {
       throw new HttpException("You already have a preview in progress.", HttpStatus.TOO_MANY_REQUESTS);
     }
     if (this.active.size >= MAX_ACTIVE_PREVIEWS) {
-      throw new ServiceUnavailableException("Import previews are busy. Try again shortly.");
+      // Preserve the import path without admitting another upload or parser.
+      return { previewUnavailable: true } satisfies CacheImportPreviewResult;
     }
     this.countAttempt(userId);
     this.active.add(userId);

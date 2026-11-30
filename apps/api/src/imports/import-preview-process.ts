@@ -1,4 +1,4 @@
-import { BadRequestException, ServiceUnavailableException } from "@nestjs/common";
+import { BadRequestException } from "@nestjs/common";
 import { fork } from "node:child_process";
 import { join } from "node:path";
 import type { CacheImportPreviewResult } from "@geostats/shared";
@@ -34,13 +34,11 @@ export function runImportPreview(input: PreviewInput): Promise<CacheImportPrevie
     }, PREVIEW_TIMEOUT_MS);
     child.once("message", (message: PreviewResult) => { result = message; });
     child.on("error", () => child.kill("SIGKILL"));
-    child.once("close", (code, signal) => {
+    child.once("close", (code) => {
       clearTimeout(timeout);
-      if (timedOut || signal === "SIGABRT") {
-        // A parser deadline or heap abort must not prevent a confirmed import.
+      if (timedOut || code !== 0 || !result) {
+        // A parser failure must not prevent a confirmed import.
         resolve({ previewUnavailable: true });
-      } else if (code !== 0 || !result) {
-        reject(new ServiceUnavailableException("Could not finish reviewing this file. Try a smaller GPX or ZIP."));
       } else if ("error" in result) {
         reject(new BadRequestException(result.error));
       } else {
