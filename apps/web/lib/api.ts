@@ -263,7 +263,7 @@ export async function apiFetch<T>(path: string, options: RequestInit = {}): Prom
       statsSummarySessionEpoch += 1;
       statsSummaryAccountKey = null;
       clearStatsSummaryCache(true);
-    } else {
+    } else if (normalizedPath !== "/imports/preview") {
       invalidateStatsSummaryCache();
     }
   }

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { pickAndUploadDocument, type UploadKind } from "./upload";
+import { createCacheImportFlow, pickAndUploadDocument, type CacheImportState, type UploadKind } from "./upload";
 
 function uploadHarness(kind: UploadKind, overrides: Record<string, unknown> = {}) {
   const messages: string[] = [];
@@ -48,6 +48,95 @@ test("GPX uploads use a cached document and the imports multipart endpoint", asy
   assert.equal(await file.text(), "file contents");
   assert.deepEqual(harness.messages, ["Uploading import...", "Import queued."]);
   assert.equal(harness.refreshes(), 1);
+});
+
+const cachePreview = { suggestedMode: null, caches: 1, finds: 0, ownedCaches: 0, skippedWaypoints: 0 };
+const pickedZip = { canceled: false as const, assets: [{ name: "renamed.zip", uri: "file:///renamed.zip" }] };
+
+function cacheFlowHarness(pick: () => Promise<typeof pickedZip | { canceled: true }> = async () => pickedZip) {
+  const states: CacheImportState[] = [];
+  const flow = createCacheImportFlow({ pick, createFile: () => new Blob(["zip contents"]) }, (state) => states.push(state));
+  return { flow, state: () => states.at(-1) };
+}
+
+for (const [label, previewResult] of [
+  ["ambiguous", cachePreview],
+  ["unavailable", { previewUnavailable: true }]
+] as const) {
+  test(`Android requires a mode before confirming a ZIP with an ${label} preview`, async () => {
+    const { flow, state } = cacheFlowHarness();
+    const requests: Array<{ path: string; body: FormData; signal?: AbortSignal }> = [];
+    async function request<T>(path: string, body: FormData, signal?: AbortSignal): Promise<T> {
+      requests.push({ path, body, signal });
+      return (path === "/imports/preview" ? previewResult : { import: { status: "QUEUED" } }) as T;
+    }
+
+    await flow.choose(request);
+    assert.equal(state()?.review?.mode, null);
+    assert.equal(await flow.confirm(request), false);
+    assert.deepEqual(requests.map(({ path }) => path), ["/imports/preview"]);
+    assert.equal(requests[0]?.body.has("purpose"), false);
+
+    flow.setMode("cache-list");
+    assert.equal(await flow.confirm(request), true);
+    assert.deepEqual(requests.map(({ path }) => path), ["/imports/preview", "/imports/upload"]);
+    assert.equal(requests[1]?.body.get("purpose"), "cache-list");
+    assert.equal(requests[1]?.signal, undefined);
+    for (const { body } of requests) {
+      const file = body.get("file") as File;
+      assert.equal(file.name, "renamed.zip");
+      assert.equal(await file.text(), "zip contents");
+    }
+    assert.equal(state()?.review, null);
+    assert.equal(state()?.message?.text, "Import queued.");
+    assert.equal(await flow.confirm(request), false);
+  });
+}
+
+test("Android cancels a pending preview and discards a late response", async () => {
+  const { flow, state } = cacheFlowHarness();
+  let startPreview!: (signal: AbortSignal) => void;
+  const started = new Promise<AbortSignal>((resolve) => { startPreview = resolve; });
+  let completePreview!: (value: typeof cachePreview) => void;
+  const pending = new Promise<typeof cachePreview>((resolve) => { completePreview = resolve; });
+  async function request<T>(path: string, _body: FormData, signal?: AbortSignal): Promise<T> {
+    assert.equal(path, "/imports/preview");
+    assert.ok(signal);
+    startPreview(signal);
+    return (await pending) as T;
+  }
+
+  const choosing = flow.choose(request);
+  const signal = await started;
+  assert.equal(state()?.busy, "reading");
+  flow.cancel();
+  assert.equal(signal.aborted, true);
+  completePreview(cachePreview);
+  await choosing;
+  assert.equal(state()?.review, null);
+  assert.equal(state()?.busy, null);
+  assert.equal(await flow.confirm(request), false);
+});
+
+test("Android can cancel a proposed import or dismiss the document picker without queueing", async () => {
+  let dismiss = false;
+  const { flow, state } = cacheFlowHarness(async () => dismiss ? { canceled: true } : pickedZip);
+  let calls = 0;
+  async function request<T>(path: string): Promise<T> {
+    calls += 1;
+    assert.equal(path, "/imports/preview");
+    return { ...cachePreview, suggestedMode: "finds" } as T;
+  }
+
+  await flow.choose(request);
+  assert.equal(state()?.review?.mode, "finds");
+  dismiss = true;
+  await flow.choose(request);
+  assert.equal(state()?.review?.mode, "finds");
+  flow.cancel();
+  assert.equal(await flow.confirm(request), false);
+  assert.equal(state()?.review, null);
+  assert.equal(calls, 1);
 });
 
 test("trackable uploads explain missing cache records", async () => {

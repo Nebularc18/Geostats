@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import JSZip from "jszip";
 import { ImportSource } from "@geostats/shared";
-import { detectFtfLog, parseGpx, parseImportFile, parseTrackableCsv, parseTrackableImportFile } from "./index";
+import { detectFtfLog, parseGpx, parseImportFile, parseTrackableCsv, parseTrackableImportFile, previewCacheImport } from "./index";
 
 const gpx = `<?xml version="1.0" encoding="UTF-8"?>
 <gpx version="1.0">
@@ -74,6 +74,22 @@ const cgeoGpx = `<?xml version="1.0" encoding="UTF-8"?>
     </gsak:wptExtension>
   </wpt>
 </gpx>`;
+
+test("a renamed Pocket Query ZIP suggests My Finds when the logs match the profile", async () => {
+  const matchingGpx = gpx.replace("<groundspeak:type>Found it</groundspeak:type>", "<groundspeak:type>Found it</groundspeak:type><groundspeak:finder>MyName</groundspeak:finder>");
+  const content = await new JSZip().file("12345.gpx", matchingGpx).generateAsync({ type: "nodebuffer" });
+  assert.deepEqual(await previewCacheImport("renamed.zip", content, "myname"), {
+    suggestedMode: "finds", caches: 1, finds: 1, ownedCaches: 0, skippedWaypoints: 0
+  });
+});
+
+test("preview uses owner matches and leaves unnamed or mixed-purpose files open for review", async () => {
+  const content = Buffer.from(gpx);
+  assert.equal((await previewCacheImport("renamed.gpx", content, "cache owner")).suggestedMode, "hides");
+  assert.equal((await previewCacheImport("my-finds.gpx", content, "someone else")).suggestedMode, null);
+  assert.equal((await previewCacheImport("mixed.gpx", Buffer.from(cgeoGpx), "Darnell_SE")).suggestedMode, null);
+  assert.equal((await previewCacheImport("personal.gpx", Buffer.from(cgeoGpx))).suggestedMode, "finds");
+});
 
 test("parseGpx extracts caches and found logs", () => {
   const parsed = parseGpx(gpx, ImportSource.MY_FINDS_GPX);

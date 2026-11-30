@@ -1,17 +1,18 @@
 "use client";
 
 import Link from "next/link";
-import { CACHE_IMPORT_MODES, ImportStatus, formatImportReceipt } from "@geostats/shared";
+import { ImportStatus, formatImportReceipt } from "@geostats/shared";
 import { FormEvent, useCallback, useEffect, useState } from "react";
-import { Database, Download, FileUp, Route, Shield, UploadCloud } from "lucide-react";
+import { Database, Download, FileUp, Shield, UploadCloud } from "lucide-react";
 import { AppShell } from "../../components/app-shell";
+import { CacheImportReview, useCacheImportReview } from "../../components/cache-import-review";
 import { apiFetch } from "../../lib/api";
 import { hasActiveImports, type ImportListItem, type ImportsResponse } from "../../lib/imports";
 
 export default function UploadPage() {
-  const [mode, setMode] = useState("");
-  const [message, setMessage] = useState<string | null>(null);
-  const [travelMessage, setTravelMessage] = useState<string | null>(null);
+  const review = useCacheImportReview();
+  const [result, setResult] = useState<{ text: string; isError: boolean } | null>(null);
+  const [historyError, setHistoryError] = useState(false);
   const [csvMessage, setCsvMessage] = useState<string | null>(null);
   const [imports, setImports] = useState<ImportListItem[]>([]);
   const [gsakStatus, setGsakStatus] = useState<{ connected: boolean; lastImportedAt: string | null } | null>(null);
@@ -24,61 +25,31 @@ export default function UploadPage() {
   const refresh = useCallback(async () => {
     const data = await apiFetch<ImportsResponse>("/imports");
     setImports(data.imports);
+    setHistoryError(false);
     return data.imports;
   }, []);
 
   useEffect(() => {
-    void refresh().catch(() => setMessage("Could not load recent imports."));
-    void apiFetch<{ connected: boolean; lastImportedAt: string | null }>("/collector/gsak/status").then(setGsakStatus);
-    void apiFetch<{ isAdmin: boolean }>("/admin/access")
-      .then((data) => setIsAdmin(Boolean(data.isAdmin)))
-      .catch(() => setIsAdmin(false));
+    const loadImports = () => void refresh().catch(() => setHistoryError(true));
+    loadImports();
+    window.addEventListener("geostats:imports-updated", loadImports);
+    return () => window.removeEventListener("geostats:imports-updated", loadImports);
   }, [refresh]);
 
   useEffect(() => {
-    if (!hasActiveImports(imports)) {
-      return;
-    }
+    void apiFetch<{ connected: boolean; lastImportedAt: string | null }>("/collector/gsak/status").then(setGsakStatus).catch(() => undefined);
+    void apiFetch<{ isAdmin: boolean }>("/admin/access")
+      .then((data) => setIsAdmin(Boolean(data.isAdmin)))
+      .catch(() => setIsAdmin(false));
+  }, []);
 
+  useEffect(() => {
+    if (!hasActiveImports(imports)) return;
     const interval = window.setInterval(() => {
-      void refresh().catch(() => setMessage("Could not load recent imports."));
+      void refresh().catch(() => setHistoryError(true));
     }, 3000);
-
     return () => window.clearInterval(interval);
   }, [imports, refresh]);
-
-  async function submit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    const formElement = event.currentTarget;
-    const form = new FormData(formElement);
-    setMessage("Uploading...");
-    try {
-      const { import: job } = await apiFetch<{ import: { status: ImportStatus } }>("/imports/upload", { method: "POST", body: form });
-      setMessage(job.status === ImportStatus.FAILED ? "The import could not queue. Retry it from history." : "Import queued.");
-      formElement.reset();
-      window.dispatchEvent(new CustomEvent("geostats:imports-updated"));
-      await refresh();
-    } catch (error) {
-      setMessage(error instanceof Error ? error.message : "Upload failed");
-    }
-  }
-
-  async function submitTravelCaches(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    const formElement = event.currentTarget;
-    const form = new FormData(formElement);
-    form.set("purpose", "travel");
-    setTravelMessage("Uploading cache list…");
-    try {
-      const { import: job } = await apiFetch<{ import: { status: ImportStatus } }>("/imports/upload", { method: "POST", body: form });
-      setTravelMessage(job.status === ImportStatus.FAILED ? "The import could not queue. Retry it from history." : "Import queued. The caches will appear in Travel when processing finishes.");
-      formElement.reset();
-      window.dispatchEvent(new CustomEvent("geostats:imports-updated"));
-      await refresh();
-    } catch (error) {
-      setTravelMessage(error instanceof Error ? error.message : "Cache list upload failed");
-    }
-  }
 
   async function submitOwnerLogsCsv(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -149,48 +120,25 @@ export default function UploadPage() {
         </div>
       </header>
       <section className="upload-zone upload-purpose-zone" id="travel-cache-import">
-        <Route size={42} />
-        <div className="upload-zone-copy">
-          <h2>Cache lists for Travel</h2>
-          <p className="muted">Upload a Geocaching or GSAK cache GPX or ZIP. This also fills in cache coordinates needed by a trackable journey.</p>
-        </div>
-        <form onSubmit={submitTravelCaches} className="form">
-          <label>
-            Pocket Query file
-            <input name="file" type="file" accept=".gpx,.zip,application/gpx+xml,application/zip" required />
-          </label>
-          <button className="primary-button" type="submit">Import cache list</button>
-        </form>
-        {travelMessage ? <p className="muted" role="status">{travelMessage}</p> : null}
-      </section>
-      <section className="upload-zone">
         <UploadCloud size={42} />
         <div className="upload-zone-copy">
-          <h2>Your finds and hides</h2>
-          <p className="muted">Upload a My Finds GPX, My Hides GPX, or an existing ZIP import.</p>
+          <h2>Import a GPX or ZIP</h2>
+          <p className="muted">Import finds, hides, or a cache list for Travel and the Unfound Map.</p>
         </div>
-        <form onSubmit={submit} className="form">
-          <label>
-            GPX or ZIP file
-            <input name="file" type="file" accept=".gpx,.zip,application/gpx+xml,application/zip" required onChange={(event) => {
-              const name = event.target.files?.[0]?.name ?? "";
-              if (/my[ _-]hides/i.test(name)) setMode("hides");
-              else if (/my[ _-]finds/i.test(name)) setMode("finds");
-              else setMode("");
-            }} />
-          </label>
-          <label>
-            What does the file contain?
-            <select name="purpose" value={mode} required onChange={(event) => setMode(event.target.value)}>
-              <option value="">Choose an import type</option>
-              {CACHE_IMPORT_MODES.map(({ value, label }) => <option key={value} value={value}>{label}</option>)}
-            </select>
-          </label>
-          <button className="primary-button" type="submit">
-            Queue import
-          </button>
-        </form>
-        {message ? <p className="muted">{message}</p> : null}
+        <label className="form">
+          GPX or ZIP file
+          <input type="file" accept=".gpx,.zip,application/gpx+xml,application/zip" disabled={review.uploading} onChange={(event) => {
+            const file = event.target.files?.[0];
+            event.target.value = "";
+            if (!file) return;
+            setResult(null);
+            const url = new URL(window.location.href);
+            const fromTravel = url.hash === "#travel-cache-import" || url.searchParams.get("purpose") === "travel";
+            void review.selectFile(file, fromTravel ? "cache-list" : undefined);
+          }} />
+        </label>
+        <CacheImportReview state={review} onComplete={setResult} />
+        {result ? <p className={result.isError ? "error" : "muted"} role={result.isError ? "alert" : "status"}>{result.text}</p> : null}
       </section>
       <section className="upload-zone">
         <Database size={42} />
@@ -255,6 +203,7 @@ export default function UploadPage() {
       <section className="panel">
         <h2>Latest imports</h2>
         <Link href="/imports">View import history</Link>
+        {historyError ? <p className="error" role="alert">Could not load recent imports.</p> : null}
         <div className="table-list">
           {imports.map((item) => (
             <div key={item.id} className="table-row">

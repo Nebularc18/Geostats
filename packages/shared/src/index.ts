@@ -30,6 +30,29 @@ export const CACHE_IMPORT_MODES = [
 
 export type CacheImportMode = (typeof CACHE_IMPORT_MODES)[number]["value"];
 
+export type CacheImportPreview = {
+  suggestedMode: CacheImportMode | null;
+  caches: number;
+  finds: number;
+  ownedCaches: number | null;
+  skippedWaypoints: number;
+};
+
+export type CacheImportPreviewResult = CacheImportPreview | { previewUnavailable: true };
+
+export function formatCacheImportPreview(preview: CacheImportPreviewResult) {
+  if ("previewUnavailable" in preview) {
+    return "A preview is unavailable. Choose an import type to continue.";
+  }
+  const counts = [
+    `${preview.caches} ${preview.caches === 1 ? "cache" : "caches"}`,
+    `${preview.finds} verified ${preview.finds === 1 ? "find" : "finds"}`
+  ];
+  if (preview.ownedCaches !== null) counts.push(`${preview.ownedCaches} you own`);
+  if (preview.skippedWaypoints > 0) counts.push(`${preview.skippedWaypoints} unsupported waypoints skipped`);
+  return counts.join(" · ");
+}
+
 export type ImportReceipt = {
   caches: number;
   finds: number;

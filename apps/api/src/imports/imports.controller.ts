@@ -3,6 +3,7 @@ import {
   Body,
   Controller,
   Get,
+  HttpCode,
   NotFoundException,
   Param,
   Post,
@@ -12,6 +13,7 @@ import {
   UseInterceptors
 } from "@nestjs/common";
 import { FileInterceptor } from "@nestjs/platform-express";
+import { SkipThrottle } from "@nestjs/throttler";
 import { randomUUID } from "node:crypto";
 import { AuthUser, CACHE_IMPORT_MODES, ImportFileType, ImportSource, ImportStatus } from "@geostats/shared";
 import { AuthGuard } from "../auth/auth.guard";
@@ -19,6 +21,8 @@ import { CurrentUser } from "../auth/current-user.decorator";
 import { PrismaService } from "../common/prisma.service";
 import { ImportQueueRejectedError, ImportQueueService } from "../queue/import-queue.service";
 import { StorageService } from "../storage/storage.service";
+import { ImportPreviewInterceptor, previewUploadOptions } from "./import-preview.interceptor";
+import { runImportPreview } from "./import-preview-process";
 import { ABANDONED_UPLOAD_RETENTION_MS, activeStoredCacheImport, claimFailedImportRetry, failedImportRetryCutoff, reserveImportStorage, storedCacheImport, uploadMaxBytes } from "./import-storage";
 
 export function importSourceFor(fileName: string, fileType: ImportFileType, purpose?: string) {
@@ -42,6 +46,20 @@ export class ImportsController {
     private readonly storage: StorageService,
     private readonly queue: ImportQueueService
   ) {}
+
+  @Post("preview")
+  @HttpCode(200)
+  @SkipThrottle()
+  @UseInterceptors(ImportPreviewInterceptor, FileInterceptor("file", previewUploadOptions))
+  async preview(@CurrentUser() user: AuthUser, @UploadedFile() file?: Express.Multer.File) {
+    if (!file?.size) throw new BadRequestException("Choose a GPX or ZIP file");
+    this.detectFileType(file.originalname);
+    const profile = await this.prisma.geocachingProfile.findUnique({
+      where: { userId: user.id },
+      select: { gcUsername: true }
+    });
+    return runImportPreview({ path: file.path, fileName: file.originalname, gcUsername: profile?.gcUsername });
+  }
 
   @Post("upload")
   @UseInterceptors(
