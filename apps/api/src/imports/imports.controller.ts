@@ -13,15 +13,16 @@ import {
   UseInterceptors
 } from "@nestjs/common";
 import { FileInterceptor } from "@nestjs/platform-express";
-import { Throttle } from "@nestjs/throttler";
+import { SkipThrottle } from "@nestjs/throttler";
 import { randomUUID } from "node:crypto";
-import { previewCacheImport } from "@geostats/gpx-parser";
 import { AuthUser, CACHE_IMPORT_MODES, ImportFileType, ImportSource, ImportStatus } from "@geostats/shared";
 import { AuthGuard } from "../auth/auth.guard";
 import { CurrentUser } from "../auth/current-user.decorator";
 import { PrismaService } from "../common/prisma.service";
 import { ImportQueueRejectedError, ImportQueueService } from "../queue/import-queue.service";
 import { StorageService } from "../storage/storage.service";
+import { ImportPreviewInterceptor, previewUploadOptions } from "./import-preview.interceptor";
+import { runImportPreview } from "./import-preview-process";
 import { ABANDONED_UPLOAD_RETENTION_MS, activeStoredCacheImport, claimFailedImportRetry, failedImportRetryCutoff, reserveImportStorage, storedCacheImport, uploadMaxBytes } from "./import-storage";
 
 export function importSourceFor(fileName: string, fileType: ImportFileType, purpose?: string) {
@@ -48,20 +49,16 @@ export class ImportsController {
 
   @Post("preview")
   @HttpCode(200)
-  @Throttle({ default: { limit: 12, ttl: 60_000 } })
-  @UseInterceptors(FileInterceptor("file", { limits: { fileSize: uploadMaxBytes() } }))
+  @SkipThrottle()
+  @UseInterceptors(ImportPreviewInterceptor, FileInterceptor("file", previewUploadOptions))
   async preview(@CurrentUser() user: AuthUser, @UploadedFile() file?: Express.Multer.File) {
-    if (!file?.buffer.length) throw new BadRequestException("Choose a GPX or ZIP file");
+    if (!file?.size) throw new BadRequestException("Choose a GPX or ZIP file");
     this.detectFileType(file.originalname);
     const profile = await this.prisma.geocachingProfile.findUnique({
       where: { userId: user.id },
       select: { gcUsername: true }
     });
-    try {
-      return await previewCacheImport(file.originalname, file.buffer, profile?.gcUsername);
-    } catch (error) {
-      throw new BadRequestException(error instanceof Error ? error.message : "Could not read this GPX or ZIP file");
-    }
+    return runImportPreview({ path: file.path, fileName: file.originalname, gcUsername: profile?.gcUsername });
   }
 
   @Post("upload")
