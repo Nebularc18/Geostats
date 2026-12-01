@@ -75,14 +75,24 @@ const COLLECTOR_CSV_MIME_TYPES = new Set([
   "text/plain",
 ]);
 // Bump this whenever the user-facing GSAK macro changes.
-export const GSAK_IMPORT_SCRIPT_VERSION = "1.12";
-const GSAK_IMPORT_MACRO_FILENAME = "Geostats-Import-Finds-Hides-and-Trackable-Journeys.gsk";
+export const GSAK_IMPORT_SCRIPT_VERSION = "1.13";
+// Use a new name so launch links cannot run older macros that ignore launch parameters.
+const GSAK_IMPORT_MACRO_NAME = "Geostats-Import";
+const GSAK_IMPORT_MACRO_FILENAME = `${GSAK_IMPORT_MACRO_NAME}.gsk`;
 const GSAK_IMPORT_SCOPE = "GSAK_IMPORT";
 const GSAK_ADMIN_IMPORT_SCOPE = "GSAK_ADMIN_IMPORT";
 const GSAK_ADMIN_MACRO_FILENAME = "Geostats-Admin-Fill-Missing-Cache-Details.gsk";
 
 function tokenHash(token: string) {
   return createHash("sha256").update(token, "utf8").digest("hex");
+}
+
+function gsakLaunchParameter(connectorTokenHash: string) {
+  return tokenHash(`gsak-launch:${connectorTokenHash}`);
+}
+
+function gsakLaunchUrl(connectorTokenHash: string) {
+  return `gsak://%FF/macro/${GSAK_IMPORT_MACRO_NAME}?${gsakLaunchParameter(connectorTokenHash)}`;
 }
 
 function newToken() {
@@ -185,11 +195,15 @@ function gsakString(value: string) {
 export function gsakImportMacro(serverUrl: string, token: string) {
   const server = gsakString(serverUrl);
   const credential = gsakString(token);
-  const connectorId = gsakString(tokenHash(token));
+  const connectorId = tokenHash(token);
   return `# MacDescription = Send found, owned, and trackable journey caches from GSAK to Geostats
 # MacFileName = ${GSAK_IMPORT_MACRO_FILENAME}
 # MacVersion = ${GSAK_IMPORT_SCRIPT_VERSION}
 # NoVersionCheck
+
+If $_RunMode = "URI;" AND $_MacroParms <> ${gsakString(gsakLaunchParameter(connectorId))}
+  Cancel Msg="This macro does not match the Geostats connector that was requested. Install the connector downloaded from your Geostats account."
+EndIf
 
 $server = ${server}
 $token = ${credential}
@@ -209,7 +223,7 @@ EndIf
 
 # Use the previous run's start date so finds made while it was active
 # are included in the next sync.
-$syncConnector = ${connectorId}
+$syncConnector = ${gsakString(connectorId)}
 $syncDatabase = $_CurrentDataPath
 $syncStarted = Sqlite("sql","select date('now','localtime')")
 $lastSyncConnector = ""
@@ -221,7 +235,7 @@ $afterDate = ""
 If $lastSyncConnector = $syncConnector AND $lastSyncUser = $currentUser AND $lastSyncDatabase = $syncDatabase
   $afterDate = Sqlite("sql","select ifnull(date(" + SqlQuote($lastSyncStarted) + ",'-7 days'),'') where " + SqlQuote($lastSyncStarted) + " <= " + SqlQuote($syncStarted))
 EndIf
-If not(IsEmpty($afterDate))
+If not(IsEmpty($afterDate)) AND $_RunMode <> "URI;"
   Choose Msg="How should Geostats sync your finds?" Opt1="Quick sync (recent finds)" Opt2="Full sync (includes older and edited finds)" Delay=10
   If $Result <> 1 AND $Result <> 2
     Cancel
@@ -503,6 +517,9 @@ $lastSyncUser = $currentUser
 $lastSyncDatabase = $syncDatabase
 $lastSyncStarted = $syncStarted
 MacSettings Type=S File=GeostatsImportSync.xml Vars=lastSyncConnector,lastSyncUser,lastSyncDatabase,lastSyncStarted
+If $_RunMode = "URI;"
+  Exit
+EndIf
 MsgOk Msg="GSAK data was sent to Geostats successfully."
 `;
 }
@@ -1294,6 +1311,8 @@ export class CollectorController {
   @UseGuards(AuthGuard)
   async setupGsak(@CurrentUser() user: AuthUser, @Req() request: any) {
     const token = newToken();
+    const connectorTokenHash = tokenHash(token);
+    const macro = gsakImportMacro(gsakImportBaseUrl(request), token);
     await this.prisma.$transaction(async (tx) => {
       await tx.collectorToken.deleteMany({
         where: { userId: user.id, scope: GSAK_IMPORT_SCOPE },
@@ -1305,7 +1324,7 @@ export class CollectorController {
           scope: GSAK_IMPORT_SCOPE,
           scriptVersion: GSAK_IMPORT_SCRIPT_VERSION,
           tokenPrefix: token.slice(0, 12),
-          tokenHash: tokenHash(token),
+          tokenHash: connectorTokenHash,
           tokenCiphertext: encryptToken(token),
         },
       });
@@ -1313,7 +1332,8 @@ export class CollectorController {
     return {
       fileName: GSAK_IMPORT_MACRO_FILENAME,
       scriptVersion: GSAK_IMPORT_SCRIPT_VERSION,
-      macro: gsakImportMacro(gsakImportBaseUrl(request), token),
+      macro,
+      launchUrl: gsakLaunchUrl(connectorTokenHash),
     };
   }
 
@@ -1343,12 +1363,13 @@ export class CollectorController {
   }
 
   @Get("gsak/status")
+  @Header("Cache-Control", "private, no-store")
   @UseGuards(AuthGuard)
   async gsakStatus(@CurrentUser() user: AuthUser) {
     const token = await this.prisma.collectorToken.findFirst({
       where: { userId: user.id, scope: GSAK_IMPORT_SCOPE },
       orderBy: { createdAt: "desc" },
-      select: { createdAt: true, scriptVersion: true },
+      select: { createdAt: true, scriptVersion: true, tokenHash: true },
     });
     const latestImport = token
       ? await this.prisma.import.findFirst({
@@ -1369,6 +1390,10 @@ export class CollectorController {
       updateAvailable: Boolean(
         token && token.scriptVersion !== GSAK_IMPORT_SCRIPT_VERSION,
       ),
+      launchUrl:
+        token?.scriptVersion === GSAK_IMPORT_SCRIPT_VERSION
+          ? gsakLaunchUrl(token.tokenHash)
+          : null,
       createdAt: token?.createdAt ?? null,
       lastImportedAt: latestImport?.createdAt ?? null,
     };
