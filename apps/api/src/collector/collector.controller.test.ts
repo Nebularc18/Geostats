@@ -163,6 +163,7 @@ test("GSAK macro syncs recent finds after a successful full import", () => {
     /If \$lastSyncConnector = \$syncConnector AND \$lastSyncUser = \$currentUser AND \$lastSyncDatabase = \$syncDatabase/,
   );
   assert.match(macro, /'-7 days'/);
+  assert.match(macro, /If not\(IsEmpty\(\$afterDate\)\) AND \$_RunMode <> "URI;"\s+Choose/);
   assert.match(macro, /Opt1="Quick sync .*" Opt2="Full sync .*" Delay=10/);
   assert.match(macro, /If \$Result = 2\s+\$afterDate = ""/);
   assert.match(macro, /\$apiLogFilter = "&afterDate=" \+ \$afterDate/);
@@ -230,6 +231,7 @@ test("GSAK macro syncs recent finds after a successful full import", () => {
   assert.match(macro, /Geostats rejected the placed-cache log batch/);
   assert.match(macro, /Geostats rejected the account-log batch/);
   assert.match(macro, /Geostats did not complete the import/);
+  assert.match(macro, /MacSettings Type=S[^\n]*\nIf \$_RunMode = "URI;"\n  Exit\nEndIf\nMsgOk/);
 });
 
 test("GSAK macro checks owned log IDs before sending new logs", () => {
@@ -281,7 +283,7 @@ test("admin GSAK macro loads and uploads only unresolved cache metadata", () => 
   assert.doesNotMatch(macro, /'kind','complete'/);
 });
 
-test("GSAK setup replaces only the dedicated scoped token", async () => {
+test("GSAK setup replaces the scoped token and returns a matching launch link", async () => {
   const actions: any[] = [];
   const tx = {
     collectorToken: {
@@ -291,6 +293,8 @@ test("GSAK setup replaces only the dedicated scoped token", async () => {
   };
   const prisma = {
     $transaction: async (run: (client: any) => Promise<unknown>) => run(tx),
+    collectorToken: { findFirst: async () => actions[1][1].data },
+    import: { findFirst: async () => null },
   };
   const controller = new CollectorController(prisma as any, {} as any);
 
@@ -301,14 +305,19 @@ test("GSAK setup replaces only the dedicated scoped token", async () => {
       COLLECTOR_TOKEN_ENCRYPTION_KEY: "test-key",
     },
     async () => {
-      const result = await controller.setupGsak(
-        { id: "user-1", email: "user@example.com", username: "user" },
-        { headers: {}, protocol: "https" },
-      );
-      assert.equal(result.fileName, "Geostats-Import-Finds-Hides-and-Trackable-Journeys.gsk");
+      const user = { id: "user-1", email: "user@example.com", username: "user" };
+      const result = await controller.setupGsak(user, { headers: {}, protocol: "https" });
+      assert.equal(result.fileName, "Geostats-Import.gsk");
       assert.ok(result.macro.split("\n").includes("# MacFileName = " + result.fileName));
       assert.equal(result.scriptVersion, GSAK_IMPORT_SCRIPT_VERSION);
       assert.match(result.macro, /http:\/\/gsak\.geostats\.example/);
+      const [macroUrl, launchParameter] = result.launchUrl.split("?");
+      assert.equal(macroUrl, "gsak://%FF/macro/Geostats-Import");
+      assert.match(launchParameter, /^[0-9a-f]{64}$/);
+      assert.notEqual(launchParameter, actions[1][1].data.tokenHash);
+      assert.ok(result.macro.includes(`If $_RunMode = "URI;" AND $_MacroParms <> "${launchParameter}"\n  Cancel`));
+      assert.ok(result.macro.indexOf("$_MacroParms") < result.macro.indexOf("GcUpdateUserInfo"));
+      assert.equal((await controller.gsakStatus(user)).launchUrl, result.launchUrl);
     },
   );
 
@@ -436,7 +445,7 @@ test("GSAK status advances only after a completed import exists", async () => {
         assert.deepEqual(input, {
           where: { userId: "user-1", scope: "GSAK_IMPORT" },
           orderBy: { createdAt: "desc" },
-          select: { createdAt: true, scriptVersion: true },
+          select: { createdAt: true, scriptVersion: true, tokenHash: true },
         });
         return { createdAt: tokenCreatedAt, lastUsedAt: tokenLastUsedAt };
       },
@@ -471,6 +480,7 @@ test("GSAK status advances only after a completed import exists", async () => {
     scriptVersion: null,
     latestScriptVersion: GSAK_IMPORT_SCRIPT_VERSION,
     updateAvailable: true,
+    launchUrl: null,
     createdAt: tokenCreatedAt,
     lastImportedAt: importCreatedAt,
   });
@@ -1205,7 +1215,7 @@ test("GSAK update status compares the downloaded script with the current release
     [{ createdAt: new Date(), scriptVersion: null }, true],
     [{ createdAt: new Date(), scriptVersion: "1.8" }, true],
     [
-      { createdAt: new Date(), scriptVersion: GSAK_IMPORT_SCRIPT_VERSION },
+      { createdAt: new Date(), scriptVersion: GSAK_IMPORT_SCRIPT_VERSION, tokenHash: "example-hash" },
       false,
     ],
   ] as const) {
@@ -1223,5 +1233,6 @@ test("GSAK update status compares the downloaded script with the current release
     assert.equal(status.updateAvailable, expectedUpdate);
     assert.equal(status.scriptVersion, token?.scriptVersion ?? null);
     assert.equal(status.latestScriptVersion, GSAK_IMPORT_SCRIPT_VERSION);
+    assert.equal(Boolean(status.launchUrl), Boolean(token && !expectedUpdate));
   }
 });
