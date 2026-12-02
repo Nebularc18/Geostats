@@ -3,6 +3,12 @@
 import { useAuth, useClerk } from "@clerk/nextjs";
 import { useEffect, useState, type FormEvent } from "react";
 import { ApiError, apiFetch, setStatsSummaryAccount } from "../lib/api";
+import {
+  cachedSessionMatches,
+  clearCachedClerkSession,
+  readCachedClerkSession,
+  writeCachedClerkSession
+} from "../lib/clerk-session-cache";
 
 type GateState = "waiting" | "ready" | "error";
 type PendingMigration = { sessionId: string; submit: (password: string) => void };
@@ -37,6 +43,7 @@ export function ClerkSessionGate({ children }: { children: React.ReactNode }) {
     setMigrationBusy(false);
     if (!isSignedIn || !clerkUserId || !clerkSessionId) {
       let active = true;
+      clearCachedClerkSession(window.sessionStorage);
       setStatsSummaryAccount(null);
       setState("waiting");
       setErrorMessage(null);
@@ -64,6 +71,7 @@ export function ClerkSessionGate({ children }: { children: React.ReactNode }) {
     }
 
     const activeSessionId = clerkSessionId;
+    const activeClerkUserId = clerkUserId;
     let active = true;
     let migrationInFlight = false;
     const isCurrent = () => active && clerk.session?.id === activeSessionId;
@@ -87,6 +95,24 @@ export function ClerkSessionGate({ children }: { children: React.ReactNode }) {
       try {
         if (!isCurrent()) return;
         if (migrationPassword === undefined) {
+          const cached = readCachedClerkSession(window.sessionStorage);
+          if (cachedSessionMatches(cached, activeSessionId, activeClerkUserId)) {
+            try {
+              const existing = await apiFetch<{ user?: { id?: unknown } }>("/auth/me");
+              if (!isCurrent()) return;
+              if (typeof existing.user?.id === "string" && existing.user.id === cached.localUserId) {
+                setStatsSummaryAccount(cached.localUserId);
+                setPendingMigration(null);
+                setSyncedSessionId(activeSessionId);
+                setState("ready");
+                return;
+              }
+            } catch {
+              // Existing session cookie expired or was revoked; fall back to full exchange.
+            }
+            clearCachedClerkSession(window.sessionStorage);
+            if (!isCurrent()) return;
+          }
           await apiFetch("/auth/logout", { method: "POST" });
         }
         const currentSession = clerk.session;
@@ -105,7 +131,13 @@ export function ClerkSessionGate({ children }: { children: React.ReactNode }) {
           })
         });
         if (isCurrent()) {
-          setStatsSummaryAccount(typeof exchanged.user?.id === "string" ? exchanged.user.id : clerkUserId);
+          const localUserId = typeof exchanged.user?.id === "string" ? exchanged.user.id : activeClerkUserId;
+          writeCachedClerkSession(window.sessionStorage, {
+            sessionId: activeSessionId,
+            clerkUserId: activeClerkUserId,
+            localUserId
+          });
+          setStatsSummaryAccount(localUserId);
           setPendingMigration(null);
           setSyncedSessionId(activeSessionId);
           setState("ready");

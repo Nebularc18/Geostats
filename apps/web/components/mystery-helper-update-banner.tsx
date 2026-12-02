@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { ExternalLink } from "lucide-react";
 import { helperUpdateAvailable } from "../lib/mystery-sync-policy";
+import { recordMysteryHelperScope } from "../lib/mystery-helper-navigation";
 import { MYSTERY_USERSCRIPT_VERSION } from "../lib/mystery-userscript";
 
 export function MysteryHelperUpdateBanner() {
@@ -14,7 +15,9 @@ export function MysteryHelperUpdateBanner() {
       const version = root.getAttribute("data-geostats-helper-version");
       // Helpers released before version reporting still advertise note support.
       const legacyHelper = root.hasAttribute("data-geostats-note-batch-support");
-      setInstalledVersion(version || (legacyHelper ? "unknown" : null));
+      const detectedVersion = version || (legacyHelper ? "unknown" : null);
+      recordMysteryHelperScope(detectedVersion, window.localStorage);
+      setInstalledVersion(detectedVersion);
     };
     const observer = new MutationObserver(readVersion);
     observer.observe(root, {

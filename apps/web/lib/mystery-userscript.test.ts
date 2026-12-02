@@ -3,14 +3,20 @@ import test from "node:test";
 import { runInNewContext } from "node:vm";
 import { MYSTERY_USERSCRIPT_VERSION, userscript } from "./mystery-userscript.ts";
 
-function runGeostatsScript(initialStorage: Record<string, string> = {}, acceptedReceiptToken?: string) {
+function runGeostatsScript(
+  initialStorage: Record<string, string> = {},
+  acceptedReceiptToken?: string,
+  pathname = "/mysteries"
+) {
   const attributes = new Map<string, string>();
   const storage = new Map(Object.entries(initialStorage));
   const listeners = new Map<string, () => void>();
   const events: string[] = [];
   const receipts: string[] = [];
+  const location = { origin: "https://geostats.example", pathname };
+  let intervalCallback: (() => void) | null = null;
   runInNewContext(userscript("https://geostats.example"), {
-    location: { origin: "https://geostats.example" },
+    location,
     document: {
       documentElement: {
         getAttribute: (key: string) => attributes.get(key),
@@ -28,7 +34,12 @@ function runGeostatsScript(initialStorage: Record<string, string> = {}, accepted
         }
       },
     },
-    window: { setInterval: () => 0 },
+    window: {
+      setInterval: (callback: () => void) => {
+        intervalCallback = callback;
+        return 0;
+      }
+    },
     Event,
     GM_getValue: (key: string, fallback: string) =>
       storage.get(key) ?? fallback,
@@ -41,6 +52,10 @@ function runGeostatsScript(initialStorage: Record<string, string> = {}, accepted
     attributes,
     events,
     receipts,
+    navigate(nextPathname: string) {
+      location.pathname = nextPathname;
+      intervalCallback?.();
+    },
     request(name: string, payload: unknown) {
       attributes.set(`data-${name}`, JSON.stringify(payload));
       const listener = listeners.get(name);
@@ -318,6 +333,25 @@ test("coordinate-only completion does not take over an active note batch", () =>
 
 
 test("the installed helper reports the same version as its Tampermonkey metadata", () => {
+  const source = userscript("https://geostats.example");
   assert.equal(runGeostatsScript().attributes.get("data-geostats-helper-version"), MYSTERY_USERSCRIPT_VERSION);
-  assert.ok(userscript("https://geostats.example").includes(`// @version      ${MYSTERY_USERSCRIPT_VERSION}`));
+  assert.ok(source.includes(`// @version      ${MYSTERY_USERSCRIPT_VERSION}`));
+  assert.ok(source.includes("// @match        https://geostats.example/*"));
+  assert.ok(source.includes("// @include      https://geostats.example/*"));
+});
+
+test("origin-scoped helper holds sync receipts until the user navigates to /mysteries", () => {
+  const receipt = JSON.stringify({
+    cacheId: "cache-1",
+    attemptId: "attempt-1",
+    receiptToken: "token-1",
+    syncedAt: new Date().toISOString()
+  });
+  const script = runGeostatsScript({ "geostats-coordinate-sync-receipt:token-1": receipt }, "token-1", "/dashboard");
+  assert.equal(script.receipts.length, 0);
+  assert.equal(script.storage.has("geostats-coordinate-sync-receipt:token-1"), true);
+
+  script.navigate("/mysteries");
+  assert.deepEqual(script.receipts, [receipt]);
+  assert.equal(script.storage.has("geostats-coordinate-sync-receipt:token-1"), false);
 });
