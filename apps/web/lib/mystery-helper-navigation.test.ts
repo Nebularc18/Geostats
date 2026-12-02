@@ -5,6 +5,7 @@ import {
   MYSTERY_LEGACY_HELPER_STORAGE_KEY,
   ORIGIN_SCOPED_HELPER_VERSION,
   recordMysteryHelperScope,
+  recordNoLegacyHelperOnMysteries,
   shouldUseDocumentNavigationForMysteries
 } from "./mystery-helper-navigation.ts";
 
@@ -25,26 +26,39 @@ function fakeRoot(attrs: Record<string, string> = {}) {
   };
 }
 
-test("soft navigation is used when no helper is installed", () => {
-  assert.equal(shouldUseDocumentNavigationForMysteries(fakeRoot(), memoryStorage()), false);
+test("first visit without an attached helper probes once, then stays on soft navigation when none is installed", () => {
+  const storage = memoryStorage();
+  const root = fakeRoot();
+  assert.equal(shouldUseDocumentNavigationForMysteries(root, storage), true);
+
+  recordNoLegacyHelperOnMysteries(root, storage);
+  assert.equal(storage.getItem(MYSTERY_LEGACY_HELPER_STORAGE_KEY), "0");
+  assert.equal(shouldUseDocumentNavigationForMysteries(root, storage), false);
 });
 
-test("recording a legacy helper enables document navigation fallback until updated", () => {
+test("recording a legacy helper keeps document navigation enabled until updated", () => {
   const storage = memoryStorage();
   recordMysteryHelperScope("2.12.0", storage);
   assert.equal(storage.getItem(MYSTERY_LEGACY_HELPER_STORAGE_KEY), "1");
   assert.equal(shouldUseDocumentNavigationForMysteries(fakeRoot(), storage), true);
 
+  // Confirming no helper does not overwrite when a legacy helper is attached.
+  recordNoLegacyHelperOnMysteries(fakeRoot({ "data-geostats-helper-version": "2.12.0" }), storage);
+  assert.equal(storage.getItem(MYSTERY_LEGACY_HELPER_STORAGE_KEY), "1");
+
   recordMysteryHelperScope(ORIGIN_SCOPED_HELPER_VERSION, storage);
-  assert.equal(storage.getItem(MYSTERY_LEGACY_HELPER_STORAGE_KEY), null);
+  assert.equal(storage.getItem(MYSTERY_LEGACY_HELPER_STORAGE_KEY), "0");
   assert.equal(shouldUseDocumentNavigationForMysteries(fakeRoot(), storage), false);
 });
 
-test("an attached helper always uses soft navigation even if a legacy flag was stored", () => {
-  const storage = memoryStorage({ [MYSTERY_LEGACY_HELPER_STORAGE_KEY]: "1" });
+test("an attached helper always uses soft navigation even on first visit or with a legacy flag", () => {
   const root = fakeRoot({ "data-geostats-helper-version": ORIGIN_SCOPED_HELPER_VERSION });
   assert.equal(hasAttachedMysteryHelper(root), true);
-  assert.equal(shouldUseDocumentNavigationForMysteries(root, storage), false);
+  assert.equal(shouldUseDocumentNavigationForMysteries(root, memoryStorage()), false);
+  assert.equal(
+    shouldUseDocumentNavigationForMysteries(root, memoryStorage({ [MYSTERY_LEGACY_HELPER_STORAGE_KEY]: "1" })),
+    false
+  );
 });
 
 test("pre-version unknown helpers are treated as legacy", () => {

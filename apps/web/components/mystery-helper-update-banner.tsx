@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import { ExternalLink } from "lucide-react";
 import { helperUpdateAvailable } from "../lib/mystery-sync-policy";
-import { recordMysteryHelperScope } from "../lib/mystery-helper-navigation";
+import { recordMysteryHelperScope, recordNoLegacyHelperOnMysteries } from "../lib/mystery-helper-navigation";
 import { MYSTERY_USERSCRIPT_VERSION } from "../lib/mystery-userscript";
 
 export function MysteryHelperUpdateBanner() {
@@ -25,7 +25,23 @@ export function MysteryHelperUpdateBanner() {
       attributeFilter: ["data-geostats-helper-version", "data-geostats-note-batch-support"],
     });
     readVersion();
-    return () => observer.disconnect();
+    const confirmNoLegacyHelper = () => {
+      recordNoLegacyHelperOnMysteries(root, window.localStorage);
+    };
+    let settleTimer: number | undefined;
+    const scheduleConfirm = () => {
+      settleTimer = window.setTimeout(confirmNoLegacyHelper, 0);
+    };
+    if (document.readyState === "complete") {
+      scheduleConfirm();
+    } else {
+      window.addEventListener("load", scheduleConfirm, { once: true });
+    }
+    return () => {
+      observer.disconnect();
+      window.removeEventListener("load", scheduleConfirm);
+      if (settleTimer !== undefined) window.clearTimeout(settleTimer);
+    };
   }, []);
 
   if (!helperUpdateAvailable(installedVersion, MYSTERY_USERSCRIPT_VERSION)) return null;

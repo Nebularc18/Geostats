@@ -3,12 +3,8 @@
 import { useAuth, useClerk } from "@clerk/nextjs";
 import { useEffect, useState, type FormEvent } from "react";
 import { ApiError, apiFetch, setStatsSummaryAccount } from "../lib/api";
-import {
-  cachedSessionMatches,
-  clearCachedClerkSession,
-  readCachedClerkSession,
-  writeCachedClerkSession
-} from "../lib/clerk-session-cache";
+import { clearCachedClerkSession } from "../lib/clerk-session-cache";
+import { syncClerkSession } from "../lib/clerk-session-sync";
 
 type GateState = "waiting" | "ready" | "error";
 type PendingMigration = { sessionId: string; submit: (password: string) => void };
@@ -93,51 +89,31 @@ export function ClerkSessionGate({ children }: { children: React.ReactNode }) {
 
     async function synchronizeSession(migrationPassword?: string) {
       try {
-        if (!isCurrent()) return;
-        if (migrationPassword === undefined) {
-          const cached = readCachedClerkSession(window.sessionStorage);
-          if (cachedSessionMatches(cached, activeSessionId, activeClerkUserId)) {
-            try {
-              const existing = await apiFetch<{ user?: { id?: unknown } }>("/auth/me");
-              if (!isCurrent()) return;
-              if (typeof existing.user?.id === "string" && existing.user.id === cached.localUserId) {
-                setStatsSummaryAccount(cached.localUserId);
-                setPendingMigration(null);
-                setSyncedSessionId(activeSessionId);
-                setState("ready");
-                return;
-              }
-            } catch {
-              // Existing session cookie expired or was revoked; fall back to full exchange.
-            }
-            clearCachedClerkSession(window.sessionStorage);
-            if (!isCurrent()) return;
-          }
-          await apiFetch("/auth/logout", { method: "POST" });
-        }
-        const currentSession = clerk.session;
-        if (!active || currentSession?.id !== activeSessionId) return;
-        const token = await currentSession.getToken();
-        if (!token) {
-          throw new Error("Clerk did not return a session token");
-        }
-        if (!isCurrent()) return;
-        const exchanged = await apiFetch<{ user?: { id?: unknown } }>("/auth/clerk/exchange", {
-          method: "POST",
-          headers: { Authorization: `Bearer ${token}` },
-          ...(migrationPassword === undefined ? {} : {
-            body: JSON.stringify({ migrationPassword }),
-            redirect: "error"
-          })
+        const result = await syncClerkSession({
+          activeSessionId,
+          activeClerkUserId,
+          migrationPassword,
+          storage: window.sessionStorage,
+          isCurrent,
+          fetchMe: () => apiFetch<{ user?: { id?: unknown } }>("/auth/me"),
+          logout: () => apiFetch("/auth/logout", { method: "POST" }),
+          getToken: async () => {
+            const currentSession = clerk.session;
+            if (!active || currentSession?.id !== activeSessionId) return null;
+            return currentSession.getToken();
+          },
+          exchange: (token, password) =>
+            apiFetch<{ user?: { id?: unknown } }>("/auth/clerk/exchange", {
+              method: "POST",
+              headers: { Authorization: `Bearer ${token}` },
+              ...(password === undefined ? {} : {
+                body: JSON.stringify({ migrationPassword: password }),
+                redirect: "error"
+              })
+            })
         });
-        if (isCurrent()) {
-          const localUserId = typeof exchanged.user?.id === "string" ? exchanged.user.id : activeClerkUserId;
-          writeCachedClerkSession(window.sessionStorage, {
-            sessionId: activeSessionId,
-            clerkUserId: activeClerkUserId,
-            localUserId
-          });
-          setStatsSummaryAccount(localUserId);
+        if (result.status !== "stale" && isCurrent()) {
+          setStatsSummaryAccount(result.localUserId);
           setPendingMigration(null);
           setSyncedSessionId(activeSessionId);
           setState("ready");
