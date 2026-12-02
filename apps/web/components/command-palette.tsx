@@ -6,6 +6,7 @@ import { ArrowRight, BookOpen, Compass, Flag, Footprints, Globe2, Goal, Home, Ke
 import { formatCoordinateDd, formatCoordinateDdm, formatCoordinateDms, parseAnyCoordinate, rot13 } from "@geostats/shared";
 import { apiFetch } from "../lib/api";
 import { Modal } from "./ui/modal";
+import { shouldUseDocumentNavigationForMysteries } from "../lib/mystery-helper-navigation";
 
 type SearchFind = {
   id: string;
@@ -99,7 +100,7 @@ export function CommandPalette({ open, onClose }: { open: boolean; onClose: () =
 
   function go(href: string) {
     onClose();
-    if (href === "/mysteries") {
+    if (href === "/mysteries" && shouldUseDocumentNavigationForMysteries(document.documentElement, window.localStorage)) {
       window.location.href = href;
       return;
     }

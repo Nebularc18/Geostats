@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useState, type MouseEvent } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import {
@@ -24,6 +24,8 @@ import { ClerkSignOutButton } from "./clerk-sign-out-button";
 import { CommandPalette } from "./command-palette";
 import { GlobalDropImport } from "./global-drop-import";
 import { getPublicRuntimeConfig, isClerkEnabled } from "../lib/runtime-config";
+import { clearCachedClerkSession } from "../lib/clerk-session-cache";
+import { shouldUseDocumentNavigationForMysteries } from "../lib/mystery-helper-navigation";
 
 type SubTab = { href: string; label: string; adminOnly?: boolean };
 type Workspace = {
@@ -106,6 +108,24 @@ function workspaceForPath(pathname: string): Workspace | null {
     }
   }
   return null;
+}
+
+function maybeNavigateMysteriesDocument(event: MouseEvent<HTMLAnchorElement>, href: string) {
+  if (
+    href !== "/mysteries" ||
+    event.defaultPrevented ||
+    event.button !== 0 ||
+    event.metaKey ||
+    event.ctrlKey ||
+    event.shiftKey ||
+    event.altKey
+  ) {
+    return;
+  }
+  if (shouldUseDocumentNavigationForMysteries(document.documentElement, window.localStorage)) {
+    event.preventDefault();
+    window.location.assign(href);
+  }
 }
 
 let hasCompletedProfileCheck = false;
@@ -309,6 +329,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   }, [pathname, router]);
 
   async function clearLocalSession() {
+    clearCachedClerkSession(window.sessionStorage);
     invalidateStatsSummaryCache();
     setStatsSummaryAccount(null);
     if (DEV_OFFLINE) return;
@@ -379,7 +400,6 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           <p className="nav-group-label">{!sidebarCollapsed ? "Workspaces" : ""}</p>
           {workspaces.map((workspace) => {
             const Icon = workspace.icon;
-            const NavigationLink = workspace.href === "/mysteries" ? "a" : Link;
             const active = activeWorkspace?.id === workspace.id;
             const subTabs = workspace.tabs?.filter((tab) => !tab.adminOnly || adminAccess) ?? [];
             const hasSubTabs = subTabs.length > 1;
@@ -387,23 +407,24 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             return (
               <div key={workspace.id} className="sidebar-workspace-item">
                 <div className="sidebar-workspace-row">
-                  <NavigationLink
+                  <Link
                     className={active ? "active" : ""}
                     href={workspace.href}
                     aria-label={workspace.label}
                     aria-current={pathname === workspace.href ? "page" : undefined}
                     title={sidebarCollapsed ? workspace.label : undefined}
-                    onClick={() => {
+                    onClick={(event) => {
                       if (hasSubTabs) {
                         setExpandedWorkspaceId((current) =>
                           active && current === workspace.id ? null : workspace.id
                         );
                       }
+                      maybeNavigateMysteriesDocument(event, workspace.href);
                     }}
                   >
                     <Icon size={18} aria-hidden="true" />
                     <span className="nav-label">{workspace.label}</span>
-                  </NavigationLink>
+                  </Link>
                   {!sidebarCollapsed && hasSubTabs ? (
                     <button
                       type="button"
@@ -419,17 +440,17 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                 {isExpanded ? (
                   <div className="sidebar-submenu" role="group" aria-label={`${workspace.label} pages`}>
                     {subTabs.map((tab) => {
-                      const TabLink = tab.href === "/mysteries" ? "a" : Link;
                       const isTabActive = pathname === tab.href || pathname.startsWith(`${tab.href}/`);
                       return (
-                        <TabLink
+                        <Link
                           key={tab.href}
                           href={tab.href}
                           className={isTabActive ? "active" : ""}
                           aria-current={isTabActive ? "page" : undefined}
+                          onClick={(event) => maybeNavigateMysteriesDocument(event, tab.href)}
                         >
                           {tab.label}
-                        </TabLink>
+                        </Link>
                       );
                     })}
                   </div>
@@ -484,17 +505,17 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         {visibleTabs.length > 1 ? (
           <div className="ds-subnav" role="navigation" aria-label={`${activeWorkspace?.label} sections`}>
             {visibleTabs.map((tab) => {
-              const TabLink = tab.href === "/mysteries" ? "a" : Link;
               const isTabActive = pathname === tab.href || pathname.startsWith(`${tab.href}/`);
               return (
-                <TabLink
+                <Link
                   key={tab.href}
                   href={tab.href}
                   className={isTabActive ? "active" : ""}
                   aria-current={isTabActive ? "page" : undefined}
+                  onClick={(event) => maybeNavigateMysteriesDocument(event, tab.href)}
                 >
                   {tab.label}
-                </TabLink>
+                </Link>
               );
             })}
           </div>

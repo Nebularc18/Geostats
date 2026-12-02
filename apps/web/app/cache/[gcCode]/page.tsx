@@ -9,6 +9,7 @@ import { AppShell } from "../../../components/app-shell";
 import { type UnifiedCacheDetail } from "../../../components/ui/cache-drawer";
 import { apiFetch } from "../../../lib/api";
 import { copyText } from "../../../lib/copy-text";
+import { shouldUseDocumentNavigationForMysteries } from "../../../lib/mystery-helper-navigation";
 
 export default function CacheDetailPage() {
   const params = useParams<{ gcCode: string }>();
@@ -144,7 +145,26 @@ function CacheDetailContent({ gcCode }: { gcCode: string }) {
               <section className="panel">
                 <div className="panel-heading">
                   <h2><Puzzle size={16} style={{ verticalAlign: "-2px", marginRight: 6 }} />Mystery workspace</h2>
-                  <a className="secondary-button" href={`/mysteries?cache=${encodeURIComponent(detail.mystery.clientId)}`}>Open solver</a>
+                  <Link
+                    className="secondary-button"
+                    href={`/mysteries?cache=${encodeURIComponent(detail.mystery.clientId)}`}
+                    onClick={(event) => {
+                      if (
+                        !event.defaultPrevented &&
+                        event.button === 0 &&
+                        !event.metaKey &&
+                        !event.ctrlKey &&
+                        !event.shiftKey &&
+                        !event.altKey &&
+                        shouldUseDocumentNavigationForMysteries(document.documentElement, window.localStorage)
+                      ) {
+                        event.preventDefault();
+                        window.location.assign(`/mysteries?cache=${encodeURIComponent(detail.mystery!.clientId)}`);
+                      }
+                    }}
+                  >
+                    Open solver
+                  </Link>
                 </div>
                 <p className="muted">Status: <strong>{detail.mystery.status}</strong> · {detail.mystery.attemptsCount} recorded attempts</p>
                 {detail.mystery.notes ? <p style={{ whiteSpace: "pre-wrap" }}>{detail.mystery.notes}</p> : null}

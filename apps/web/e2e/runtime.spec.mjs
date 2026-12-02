@@ -295,7 +295,7 @@ test("GSAK download clears the banner despite an older in-flight poll and later 
 });
 
 
-test("the Field sidebar link opens Mysteries in a new document so the legacy helper can run", async ({ page }) => {
+test("the Field sidebar link detects an unrecorded legacy helper on first visit and soft-navigates once verified", async ({ page }) => {
   const installation = installations[0];
   const origin = `http://127.0.0.1:${installation.port}`;
   await page.route(`${installation.apiUrl}/**`, async (route) => {
@@ -314,9 +314,10 @@ test("the Field sidebar link opens Mysteries in a new document so the legacy hel
       json: responses[path] ?? {},
     });
   });
-  // Simulate Tampermonkey's document-scoped URL matching for an existing helper.
+
+  // First visit with an installed legacy /mysteries*-only helper and no pre-seeded storage flag.
   await page.addInitScript(() => {
-    if (location.pathname.startsWith("/mysteries")) {
+    if (location.pathname.startsWith("/mysteries") && !localStorage.getItem("test:disable-legacy-helper")) {
       document.addEventListener("DOMContentLoaded", () => {
         document.documentElement.setAttribute("data-geostats-note-batch-support", "1");
       });
@@ -328,6 +329,23 @@ test("the Field sidebar link opens Mysteries in a new document so the legacy hel
   await page.getByRole("navigation", { name: "Primary", exact: true }).getByRole("link", { name: "Field", exact: true }).click();
   await navigation;
   await expect(page.getByRole("status", { name: "Geocaching helper update" })).toBeVisible();
+
+  // After removing the legacy helper and verifying soft navigation, Field stays on a client transition.
+  await page.evaluate(() => {
+    localStorage.setItem("test:disable-legacy-helper", "1");
+    localStorage.setItem("geostats:mystery-helper:requires-document-nav", "0");
+  });
+  await page.goto(`${origin}/imports`);
+  await expect(page.getByRole("heading", { name: "Import history" })).toBeVisible();
+  let hardNavigated = false;
+  const onRequest = (request) => {
+    if (request.isNavigationRequest() && request.url() === `${origin}/mysteries`) hardNavigated = true;
+  };
+  page.on("request", onRequest);
+  await page.getByRole("navigation", { name: "Primary", exact: true }).getByRole("link", { name: "Field", exact: true }).click();
+  await expect(page).toHaveURL(`${origin}/mysteries`);
+  expect(hardNavigated).toBe(false);
+  page.off("request", onRequest);
 });
 
 test("signed-in Travel migrates a browser trip, saves stop order, and downloads GPX", async ({ page }) => {

@@ -5,7 +5,7 @@ import { locationFromCachePageMetadata } from "./mystery-area.ts";
 import { locationFromPageSources } from "./mystery-page-location.ts";
 import { personalCacheNoteEditorFromPage, personalCacheNoteFromPage } from "./mystery-personal-note.ts";
 
-export const MYSTERY_USERSCRIPT_VERSION = "2.12.0";
+export const MYSTERY_USERSCRIPT_VERSION = "2.13.0";
 
 export function userscript(appOrigin: string) {
   return `// ==UserScript==
@@ -15,8 +15,8 @@ export function userscript(appOrigin: string) {
 // @description  Import mystery caches and sync corrected coordinates and personal cache notes with Geostats.
 // @match        https://www.geocaching.com/geocache/*
 // @match        https://www.geocaching.com/seek/cache_details.aspx*
-// @match        ${appOrigin}/mysteries*
-// @include      ${appOrigin}/mysteries*
+// @match        ${appOrigin}/*
+// @include      ${appOrigin}/*
 // @icon         ${appOrigin}/geostats-icon.svg
 // @downloadURL  ${appOrigin}/mysteries/tampermonkey.user.js
 // @updateURL    ${appOrigin}/mysteries/tampermonkey.user.js
@@ -133,6 +133,7 @@ export function userscript(appOrigin: string) {
       }
     });
     const deliverSyncReceipt = () => {
+      if (location.pathname && !location.pathname.startsWith("/mysteries")) return;
       const keys = GM_listValues().filter((key) => key === SYNC_RECEIPT_KEY || key.startsWith(SYNC_RECEIPT_PREFIX) || key.startsWith(NOTE_SYNC_RECEIPT_PREFIX));
       keys.forEach((key) => {
         const receipt = GM_getValue(key, "");
