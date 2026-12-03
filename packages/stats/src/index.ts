@@ -411,6 +411,13 @@ export interface HideMaintenanceItem {
   daysSinceLastFind: number | null;
 }
 
+export interface CountryBadgeSummary {
+  name: string;
+  completedRegions: number;
+  totalRegions: number | null;
+  flagCode: string | null;
+}
+
 export interface StatsSnapshot {
   statsVersion: number;
   totalFinds: number;
@@ -443,6 +450,7 @@ export interface StatsSnapshot {
   countries: CountBucket[];
   regions: CountBucket[];
   counties: CountBucket[];
+  countryBadges?: CountryBadgeSummary[];
   milestones: Milestone[];
   milestoneStats: MilestoneStats;
   streaks: StreakStats;

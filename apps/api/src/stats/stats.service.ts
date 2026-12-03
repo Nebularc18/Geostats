@@ -1,8 +1,9 @@
-import { BadRequestException, Injectable, NotFoundException } from "@nestjs/common";
+import { BadRequestException, Injectable, NotFoundException, Optional } from "@nestjs/common";
 import { calculateUserStats, countableFindWhere, personalCacheMetadata, Prisma } from "@geostats/db";
 import { mysteryFinalCoordinate, validCoordinatePair } from "@geostats/shared";
 import { hideLogs, normalizedGcUsername, STATS_VERSION } from "@geostats/stats";
 import { PrismaService } from "../common/prisma.service";
+import { CountryBadgesService } from "./country-badges.service";
 import { countryExtremes, CountryExtremeEntry } from "./country-extremes";
 import { swedenRegionExtremes } from "./sweden-region-extremes";
 import { friendComparisonStats } from "./friend-comparison";
@@ -11,6 +12,7 @@ import { MAX_ELEVATION_METERS, MAX_ELEVATION_TEXT_LENGTH, MIN_ELEVATION_METERS }
 const DEFAULT_FTF_FIND_LIMIT = 100;
 const MAX_FTF_FIND_LIMIT = 200;
 const MAX_FTF_LOG_TEXT_LENGTH = 1_000;
+const COUNTRY_BADGES_SUMMARY_WAIT_MS = 250;
 // PostgreSQL's POSIX space class does not include every code point removed by
 // JavaScript trim(), so include the remaining ECMAScript whitespace characters
 // explicitly when matching legacy profile values.
@@ -171,11 +173,125 @@ export function elevationExtremeSql(direction: "ASC" | "DESC", region: string | 
 
 @Injectable()
 export class StatsService {
-  private readonly recalculationsByUser = new Map<string, Promise<any>>();
+  private readonly recalculationsByUser = new Map<string, Promise<{ id: string | null; stats: any }>>();
+  private readonly countryBadgeEnrichmentsBySnapshot = new Map<string, Promise<any>>();
 
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    @Optional() private readonly countryBadges: CountryBadgesService = new CountryBadgesService()
+  ) {}
+
+  async summaryForUser(userId: string) {
+    const { id: snapshotId, stats } = await this.snapshotRecordForUser(userId);
+    if (Array.isArray(stats?.countryBadges)) {
+      return stats;
+    }
+
+    const enrichment = this.startCountryBadgeEnrichment(userId, snapshotId, stats);
+    let timeoutHandle: ReturnType<typeof setTimeout> | undefined;
+    try {
+      const quickResult = await Promise.race([
+        enrichment,
+        new Promise<null>((resolve) => {
+          timeoutHandle = setTimeout(() => resolve(null), COUNTRY_BADGES_SUMMARY_WAIT_MS);
+        })
+      ]);
+      return quickResult ?? stats;
+    } catch {
+      return stats;
+    } finally {
+      if (timeoutHandle) {
+        clearTimeout(timeoutHandle);
+      }
+    }
+  }
+
+  async countryBadgesForUser(userId: string) {
+    const { id: snapshotId, stats } = await this.snapshotRecordForUser(userId);
+    if (Array.isArray(stats?.countryBadges)) {
+      return { countryBadges: stats.countryBadges };
+    }
+    const enriched = await this.startCountryBadgeEnrichment(userId, snapshotId, stats);
+    return { countryBadges: Array.isArray(enriched?.countryBadges) ? enriched.countryBadges : [] };
+  }
+
+  private startCountryBadgeEnrichment(userId: string, snapshotId: string | null, stats: any) {
+    const key = snapshotId ? `${userId}:${snapshotId}` : `${userId}:ephemeral`;
+    const inFlight = this.countryBadgeEnrichmentsBySnapshot.get(key);
+    if (inFlight) {
+      return inFlight;
+    }
+
+    const enrichment = this.enrichSnapshotWithCountryBadges(userId, snapshotId, stats)
+      .finally(() => {
+        if (this.countryBadgeEnrichmentsBySnapshot.get(key) === enrichment) {
+          this.countryBadgeEnrichmentsBySnapshot.delete(key);
+        }
+      });
+    // Prevent unhandled rejection if summaryForUser returns early while enrichment continues.
+    void enrichment.catch(() => undefined);
+    this.countryBadgeEnrichmentsBySnapshot.set(key, enrichment);
+    return enrichment;
+  }
+
+  private async enrichSnapshotWithCountryBadges(userId: string, snapshotId: string | null, stats: any) {
+    const profile = await this.prisma.geocachingProfile.findUnique({
+      where: { userId },
+      select: { gcUsername: true }
+    });
+
+    const gcUsername = normalizedGcUsername(profile);
+    const finds = await this.prisma.find.findMany({
+      where: countableFindWhere(userId, gcUsername),
+      select: {
+        cache: {
+          select: {
+            country: true,
+            region: true,
+            county: true,
+            latitude: true,
+            longitude: true,
+            ownerName: true,
+            metadataTrusted: true,
+            userData: { where: { userId }, take: 1, select: { raw: true } },
+            corrections: { where: { userId }, take: 1, select: { latitude: true, longitude: true } }
+          }
+        }
+      }
+    });
+
+    const inputs = finds
+      .map((find) => {
+        const metadata = { ...find.cache, ...personalCacheMetadata(find.cache, find.cache.userData?.[0]?.raw) };
+        return {
+          ownerName: metadata.ownerName,
+          country: metadata.country,
+          region: metadata.region,
+          county: metadata.county,
+          latitude: Number(find.cache.corrections?.[0]?.latitude ?? metadata.latitude),
+          longitude: Number(find.cache.corrections?.[0]?.longitude ?? metadata.longitude)
+        };
+      })
+      .filter((find) => !gcUsername || find.ownerName?.trim().toLowerCase() !== gcUsername);
+
+    const { badges, complete } = await this.countryBadges.computeForFinds(inputs);
+    const enriched = { ...stats, countryBadges: badges };
+
+    if (complete && snapshotId) {
+      await this.prisma.statSnapshot.updateMany({
+        where: { id: snapshotId, userId },
+        data: { statsJson: enriched as Prisma.InputJsonValue }
+      });
+    }
+
+    return enriched;
+  }
 
   async snapshotForUser(userId: string) {
+    return (await this.snapshotRecordForUser(userId)).stats;
+  }
+
+  private async snapshotRecordForUser(userId: string): Promise<{ id: string | null; stats: any }> {
     const profile = await this.prisma.geocachingProfile.findUnique({
       where: { userId }
     });
@@ -189,13 +305,15 @@ export class StatsService {
       const maintenanceNeedsRefresh = stats.hideStats?.activeHides > 0 &&
         latest.generatedAt.toISOString().slice(0, 10) !== new Date().toISOString().slice(0, 10);
       if (stats.statsVersion === STATS_VERSION && !needsHomeDistance && !maintenanceNeedsRefresh) {
-        return stats;
+        return { id: latest.id ?? null, stats };
       }
 
-      return this.recalculateSnapshotForUser(userId, profile);
+      const rebuilt = await this.recalculateSnapshotForUser(userId, profile);
+      return rebuilt && typeof rebuilt === "object" && "stats" in rebuilt ? rebuilt : { id: null, stats: rebuilt };
     }
 
-    return this.recalculateSnapshotForUser(userId, profile);
+    const rebuilt = await this.recalculateSnapshotForUser(userId, profile);
+    return rebuilt && typeof rebuilt === "object" && "stats" in rebuilt ? rebuilt : { id: null, stats: rebuilt };
   }
 
   async profileSnapshotForUser(userId: string) {
@@ -815,13 +933,14 @@ export class StatsService {
 
   async replaceSnapshotForUser(userId: string, stats: unknown, prisma: PrismaClientLike = this.prisma) {
     await prisma.statSnapshot.deleteMany({ where: { userId } });
-    await prisma.statSnapshot.create({
+    const created = await prisma.statSnapshot.create({
       data: {
         userId,
         statsJson: stats as Prisma.InputJsonValue,
         serverGenerated: true
       }
     });
+    return created?.id ?? null;
   }
 
   private async recalculateSnapshotForUser(
@@ -831,7 +950,7 @@ export class StatsService {
       homeLatitude: unknown;
       homeLongitude: unknown;
     } | null
-  ) {
+  ): Promise<{ id: string | null; stats: any }> {
     const inFlight = this.recalculationsByUser.get(userId);
     if (inFlight) {
       return inFlight;
@@ -839,8 +958,8 @@ export class StatsService {
 
     const recalculation = calculateUserStats(this.prisma, userId, profile)
       .then(async (stats) => {
-        await this.prisma.$transaction((tx) => this.replaceSnapshotForUser(userId, stats, tx));
-        return stats;
+        const id = await this.prisma.$transaction((tx) => this.replaceSnapshotForUser(userId, stats, tx));
+        return { id, stats };
       })
       .finally(() => {
         this.recalculationsByUser.delete(userId);

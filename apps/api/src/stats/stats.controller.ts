@@ -18,8 +18,13 @@ export class StatsController {
 
   @Get("summary")
   async summary(@CurrentUser() user: AuthUser) {
-    const stats = await this.stats.snapshotForUser(user.id);
+    const stats = await this.stats.summaryForUser(user.id);
     return { stats };
+  }
+
+  @Get("country-badges")
+  async countryBadges(@CurrentUser() user: AuthUser) {
+    return this.stats.countryBadgesForUser(user.id);
   }
 
   @Get("html")
