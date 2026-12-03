@@ -194,7 +194,6 @@ export class StatsService {
         enrichment,
         new Promise<null>((resolve) => {
           timeoutHandle = setTimeout(() => resolve(null), COUNTRY_BADGES_SUMMARY_WAIT_MS);
-          timeoutHandle.unref?.();
         })
       ]);
       return quickResult ?? stats;
