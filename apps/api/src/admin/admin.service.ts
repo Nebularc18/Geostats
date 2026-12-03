@@ -480,6 +480,16 @@ export class AdminService {
           },
           data: { cacheId: cache.id },
         });
+        await tx.statSnapshot.deleteMany({
+          where: {
+            user: {
+              OR: [
+                { finds: { some: { cacheId: cache.id } } },
+                { hides: { some: { cacheId: cache.id } } },
+              ],
+            },
+          },
+        });
         return { cache, linkedTrackableLogs: linked.count };
       });
 

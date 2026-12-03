@@ -226,5 +226,80 @@ test("StatsService.summaryForUser enriches and persists missing countryBadges on
     { name: "Sweden", completedRegions: 1, totalRegions: 2, flagCode: "se" }
   ]);
   assert.equal(persistedUpdates.length, 1);
-  assert.deepEqual(persistedUpdates[0]?.where, { id: "snap-1" });
+  assert.deepEqual(persistedUpdates[0]?.where, { id: "snap-1", userId: "user-1" });
+});
+
+test("StatsService.summaryForUser keys enrichment by snapshot ID and does not block on slow boundary fetches", async () => {
+  let releaseBoundary!: () => void;
+  const boundaryGate = new Promise<void>((resolve) => {
+    releaseBoundary = resolve;
+  });
+  let currentSnapshot = { id: "snap-old", generatedAt: new Date(), statsJson: { statsVersion: STATS_VERSION, totalFinds: 1 } };
+  const persistedUpdates: Array<{ where: unknown; data: any }> = [];
+
+  const prisma = {
+    geocachingProfile: { findUnique: async () => ({ gcUsername: "Alice", homeLatitude: null, homeLongitude: null }) },
+    statSnapshot: {
+      findFirst: async () => currentSnapshot,
+      updateMany: async (args: { where: unknown; data: any }) => {
+        persistedUpdates.push(args);
+        return { count: 1 };
+      }
+    },
+    find: {
+      findMany: async () => [
+        {
+          cache: {
+            country: "Sweden",
+            region: "Blekinge",
+            county: null,
+            latitude: 56.2,
+            longitude: 15.1,
+            ownerName: "Bob",
+            metadataTrusted: true,
+            userData: [],
+            corrections: []
+          }
+        }
+      ]
+    }
+  };
+
+  const countryBadges = CountryBadgesService.withFetch(async (input) => {
+    await boundaryGate;
+    const url = String(input);
+    if (url.includes("countries.geojson")) {
+      return jsonResponse({
+        features: [{ properties: { name: "Sweden", "ISO3166-1-Alpha-2": "SE", "ISO3166-1-Alpha-3": "SWE" } }]
+      });
+    }
+    return jsonResponse({
+      features: [
+        { properties: { name: "Blekinge" }, geometry: squarePolygon(14, 56, 16, 57) }
+      ]
+    });
+  });
+
+  const service = new StatsService(prisma as any, countryBadges);
+  // Slow boundary fetch does not block summaryForUser beyond the short grace window.
+  const firstSummary = await service.summaryForUser("user-1");
+  assert.equal(firstSummary.totalFinds, 1);
+  assert.equal(firstSummary.countryBadges, undefined);
+
+  // An import replaces the snapshot while the old enrichment is still in flight.
+  currentSnapshot = { id: "snap-new", generatedAt: new Date(), statsJson: { statsVersion: STATS_VERSION, totalFinds: 2 } };
+  const postImportBadgesPromise = service.countryBadgesForUser("user-1");
+
+  releaseBoundary();
+  const postImportBadges = await postImportBadgesPromise;
+  assert.deepEqual(postImportBadges.countryBadges, [
+    { name: "Sweden", completedRegions: 1, totalRegions: 1, flagCode: "se" }
+  ]);
+  // The old enrichment only ever targeted snap-old, never snap-new.
+  assert.ok(persistedUpdates.some((entry) =>
+    (entry.where as any).id === "snap-old" && entry.data.statsJson.totalFinds === 1
+  ));
+  assert.ok(persistedUpdates.some((entry) =>
+    (entry.where as any).id === "snap-new" && entry.data.statsJson.totalFinds === 2
+  ));
 });

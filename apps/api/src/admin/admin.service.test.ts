@@ -99,6 +99,7 @@ test("adding shared cache metadata requires public listing confirmation", async 
 test("addCache validates metadata, creates the cache, and links orphaned trackable logs", async () => {
   let createInput: any;
   let updateInput: any;
+  let snapshotInvalidation: any;
   let activityInput: any;
   const tx = {
     cache: {
@@ -113,6 +114,12 @@ test("addCache validates metadata, creates the cache, and links orphaned trackab
       updateMany: async (input: any) => {
         updateInput = input;
         return { count: 3 };
+      },
+    },
+    statSnapshot: {
+      deleteMany: async (input: any) => {
+        snapshotInvalidation = input;
+        return { count: 1 };
       },
     },
   };
@@ -164,6 +171,16 @@ test("addCache validates metadata, creates the cache, and links orphaned trackab
     longitude: 15.5869,
   });
   assert.equal(result.linkedTrackableLogs, 3);
+  assert.deepEqual(snapshotInvalidation, {
+    where: {
+      user: {
+        OR: [
+          { finds: { some: { cacheId: "cache-new" } } },
+          { hides: { some: { cacheId: "cache-new" } } },
+        ],
+      },
+    },
+  });
   assert.deepEqual(activityInput.data, {
     adminId: "admin-1",
     action: "CACHE_ADDED",

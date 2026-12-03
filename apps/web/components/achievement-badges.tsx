@@ -579,6 +579,8 @@ export function AchievementBadges({
   variant?: "sidebar" | "dashboard";
 }) {
   const [stats, setStats] = useState<StatsSummary | null>(providedStats);
+  const [fetchedCountryBadges, setFetchedCountryBadges] = useState<ServerCountryBadge[] | null>(null);
+  const [countryBadgesFetching, setCountryBadgesFetching] = useState(false);
   const [failedCountryFlags, setFailedCountryFlags] = useState<Set<string>>(() => new Set());
   const [discoveredTrackables, setDiscoveredTrackables] = useState<number | null>(null);
   const [error, setError] = useState(false);
@@ -614,6 +616,33 @@ export function AchievementBadges({
   }, [providedStats]);
 
   useEffect(() => {
+    if (!stats || Array.isArray(stats.countryBadges) || stats.totalFinds == null) {
+      setFetchedCountryBadges(null);
+      setCountryBadgesFetching(false);
+      return;
+    }
+
+    let active = true;
+    setCountryBadgesFetching(true);
+    void apiFetch<{ countryBadges?: ServerCountryBadge[] }>("/stats/country-badges")
+      .then((data) => {
+        if (active) {
+          setFetchedCountryBadges(Array.isArray(data.countryBadges) ? data.countryBadges : []);
+          setCountryBadgesFetching(false);
+        }
+      })
+      .catch(() => {
+        if (active) {
+          setFetchedCountryBadges([]);
+          setCountryBadgesFetching(false);
+        }
+      });
+    return () => {
+      active = false;
+    };
+  }, [stats]);
+
+  useEffect(() => {
     let active = true;
     void apiFetch<{ summary?: { byState?: { DISCOVERED?: number } } }>("/trackables")
       .then((data) => {
@@ -627,15 +656,16 @@ export function AchievementBadges({
     };
   }, []);
 
-  const countryBadgesLoading = stats === null;
+  const resolvedCountryBadges = Array.isArray(stats?.countryBadges) ? stats.countryBadges : fetchedCountryBadges;
+  const countryBadgesLoading = stats === null || (countryBadgesFetching && resolvedCountryBadges === null);
   const badgeStats = useMemo(
     () => (stats ? { ...stats, trackableCount: discoveredTrackables ?? stats.trackableCount ?? null } : stats),
     [discoveredTrackables, stats]
   );
   const badges = useMemo(() => buildBadges(badgeStats), [badgeStats]);
   const countryBadges = useMemo(
-    () => buildCountryBadges(stats?.countryBadges),
-    [stats?.countryBadges]
+    () => buildCountryBadges(resolvedCountryBadges ?? undefined),
+    [resolvedCountryBadges]
   );
   const sortedBadges = useMemo(
     () => sortByMode(badges, sortMode, (badge) => badge.name, sortReversed),

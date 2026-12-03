@@ -22,6 +22,11 @@ export class StatsController {
     return { stats };
   }
 
+  @Get("country-badges")
+  async countryBadges(@CurrentUser() user: AuthUser) {
+    return this.stats.countryBadgesForUser(user.id);
+  }
+
   @Get("html")
   @Header("Content-Type", "text/html; charset=utf-8")
   @Header("Content-Security-Policy", PUBLIC_PROFILE_CONTENT_SECURITY_POLICY)
