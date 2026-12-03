@@ -46,20 +46,18 @@ import {
   Zap,
   type LucideIcon
 } from "lucide-react";
-import type { CacheMapPoint } from "./cache-map";
 import { BadgeEmblem } from "./badge-emblem";
 import { apiFetch, getStatsSummary } from "../lib/api";
-import { boundaryNames, deriveBucketsFromBoundaries } from "../lib/scratch-boundaries";
-import {
-  boundaryConfigForLevel,
-  filterKnownLocationBuckets,
-  isUnknownLocationName,
-  loadCountryFlagCode
-} from "../lib/scratch-boundary-config";
 
 type CountBucket = { key: string; count: number };
 type PercentBucket = CountBucket & { percent: number };
 type DifficultyTerrainCell = { difficulty: number; terrain: number; count: number };
+type ServerCountryBadge = {
+  name: string;
+  completedRegions: number;
+  totalRegions: number | null;
+  flagCode: string | null;
+};
 type StatsSummary = {
   totalFinds?: number;
   trackableCount?: number | null;
@@ -67,6 +65,7 @@ type StatsSummary = {
   sizes?: CountBucket[];
   countries?: CountBucket[];
   regions?: CountBucket[];
+  countryBadges?: ServerCountryBadge[];
   findsByYear?: CountBucket[];
   foundDateMatrix?: CountBucket[];
   hiddenMonthMatrix?: CountBucket[];
@@ -102,69 +101,16 @@ type CountryBadge = {
   current: number;
   completedRegions: number;
   totalRegions: number | null;
+  flagCode: string | null;
   thresholds: number[];
 };
 
 type BadgeSortMode = "level" | "alpha";
-type ScratchLocationBucket = { name: string; count: number };
-type ScratchCountryBucket = ScratchLocationBucket & {
-  continent: string;
-  regions: ScratchLocationBucket[];
-  counties: ScratchLocationBucket[];
-};
-type ScratchMapData = {
-  countries: ScratchCountryBucket[];
-};
 const isDevelopment = process.env.NODE_ENV === "development";
 const tiers = ["Bronze", "Silver", "Gold", "Platinum", "Ruby", "Sapphire", "Emerald", "Diamond"];
 const tierClasses = ["bronze", "silver", "gold", "platinum", "ruby", "sapphire", "emerald", "diamond"];
 const countryRegionPercentThresholds = [1, 15, 20, 30, 40, 50, 75, 100];
 const countryRegionCountThresholds = [1, 5, 10, 25, 50, 100, 200, 500];
-function demoCountry(
-  name: string,
-  continent: string,
-  completedRegions: number,
-  options: { cacheCount?: number; regionNames?: string[] } = {}
-): ScratchCountryBucket {
-  const cacheCount = options.cacheCount ?? completedRegions;
-  return {
-    name,
-    continent,
-    count: cacheCount,
-    regions: Array.from({ length: completedRegions }, (_, index) => ({
-      name: options.regionNames?.[index] ?? `${name} region ${index + 1}`,
-      count: index === 0 ? Math.max(1, cacheCount - completedRegions + 1) : 1
-    })),
-    counties: []
-  };
-}
-
-const developmentCountryBadges = [
-  demoCountry("Sweden", "Europe", 1, { cacheCount: 3, regionNames: ["Blekinge"] }),
-  demoCountry("Iceland", "Europe", 2, {
-    cacheCount: 2,
-    regionNames: ["Capital Region", "Southern Region"]
-  }),
-  demoCountry("Norway", "Europe", 2),
-  demoCountry("Denmark", "Europe", 1),
-  demoCountry("Greece", "Europe", 3),
-  demoCountry("Portugal", "Europe", 8),
-  demoCountry("Finland", "Europe", 10),
-  demoCountry("Netherlands", "Europe", 9),
-  demoCountry("Luxembourg", "Europe", 3)
-];
-
-const developmentCountryRegionTotals = new Map<string, number>([
-  ["Sweden", 21],
-  ["Iceland", 8],
-  ["Norway", 11],
-  ["Denmark", 5],
-  ["Greece", 8],
-  ["Portugal", 20],
-  ["Finland", 19],
-  ["Netherlands", 12],
-  ["Luxembourg", 3]
-]);
 
 const cacheTypeAliases: Record<string, string[]> = {
   traditional: ["traditional cache"],
@@ -562,39 +508,22 @@ function remainingLabel(badge: BadgeDefinition, index: number) {
   return String(Math.ceil(remaining));
 }
 
-function countCompletedRegions(country: ScratchCountryBucket) {
-  return country.regions.filter((region) => !isUnknownLocationName(region.name) && region.count > 0).length;
-}
-
-function buildCountryBadges(countries: ScratchCountryBucket[], totalRegionCounts: Map<string, number>): CountryBadge[] {
-  return countries
-    .filter((country) => !isUnknownLocationName(country.name) && countCompletedRegions(country) > 0)
-    .map((country) => {
-      const completedRegions = countCompletedRegions(country);
-      const totalRegions = totalRegionCounts.get(country.name) ?? null;
-      const current = totalRegions && totalRegions > 0 ? (completedRegions / totalRegions) * 100 : completedRegions;
+function buildCountryBadges(entries: ServerCountryBadge[] | undefined): CountryBadge[] {
+  return (entries ?? [])
+    .filter((entry) => entry.completedRegions > 0)
+    .map((entry) => {
+      const totalRegions = entry.totalRegions && entry.totalRegions > 0 ? entry.totalRegions : null;
+      const current = totalRegions ? (entry.completedRegions / totalRegions) * 100 : entry.completedRegions;
       return {
-        name: country.name,
+        name: entry.name,
         current,
-        completedRegions,
+        completedRegions: entry.completedRegions,
         totalRegions,
-        thresholds: totalRegions && totalRegions > 0 ? countryRegionPercentThresholds : countryRegionCountThresholds
+        flagCode: entry.flagCode,
+        thresholds: totalRegions ? countryRegionPercentThresholds : countryRegionCountThresholds
       };
     })
     .sort((a, b) => b.current - a.current || a.name.localeCompare(b.name));
-}
-
-function withDerivedRegions(
-  countries: ScratchCountryBucket[],
-  derivedRegions: Map<string, ScratchLocationBucket[]>
-) {
-  return countries.map((country) => {
-    const regions = derivedRegions.get(country.name);
-    return {
-      ...country,
-      regions: regions && regions.length > 0 ? regions : filterKnownLocationBuckets(country.regions)
-    };
-  });
 }
 
 function sortByMode<T extends { current: number | null; thresholds: number[]; lowerIsBetter?: boolean }>(
@@ -650,11 +579,7 @@ export function AchievementBadges({
   variant?: "sidebar" | "dashboard";
 }) {
   const [stats, setStats] = useState<StatsSummary | null>(providedStats);
-  const [scratchCountries, setScratchCountries] = useState<ScratchCountryBucket[]>([]);
-  const [countryRegionTotals, setCountryRegionTotals] = useState<Map<string, number>>(() => new Map());
-  const [countryFlagCodes, setCountryFlagCodes] = useState<Map<string, string>>(() => new Map());
   const [failedCountryFlags, setFailedCountryFlags] = useState<Set<string>>(() => new Set());
-  const [countryBadgesLoading, setCountryBadgesLoading] = useState(true);
   const [discoveredTrackables, setDiscoveredTrackables] = useState<number | null>(null);
   const [error, setError] = useState(false);
   const [sortMode, setSortMode] = useState<BadgeSortMode>("level");
@@ -702,105 +627,15 @@ export function AchievementBadges({
     };
   }, []);
 
-  useEffect(() => {
-    let active = true;
-    void apiFetch<ScratchMapData>("/map/scratch")
-      .then(async (data) => {
-        const detailCountries = await Promise.all(
-          data.countries
-            .filter((country) => !isUnknownLocationName(country.name))
-            .map(async (country) => {
-              const config = await boundaryConfigForLevel("regions", country.name);
-              return config.isDetail ? { name: country.name, source: config.source, propertyName: config.propertyName } : null;
-            })
-        );
-        const supportedDetailCountries = detailCountries.filter((country): country is NonNullable<typeof country> => Boolean(country));
-
-        if (supportedDetailCountries.length === 0) {
-          if (active) {
-            setScratchCountries(data.countries);
-            setCountryRegionTotals(new Map());
-            setCountryBadgesLoading(false);
-          }
-          return;
-        }
-
-        try {
-          const pointsData = await apiFetch<{ points: CacheMapPoint[] }>("/map/caches");
-          const results = await Promise.allSettled(
-            supportedDetailCountries.map(async (country) => {
-              const [regions, names] = await Promise.all([
-                deriveBucketsFromBoundaries(pointsData.points, country.source, country.propertyName),
-                boundaryNames(country.source, country.propertyName)
-              ]);
-              return { country: country.name, regions, total: names.length };
-            })
-          );
-          if (active) {
-            const resolved = results.flatMap((result) => result.status === "fulfilled" ? [result.value] : []);
-            setScratchCountries(withDerivedRegions(
-              data.countries,
-              new Map(resolved.map(({ country, regions }) => [country, regions]))
-            ));
-            setCountryRegionTotals(new Map(resolved.map(({ country, total }) => [country, total])));
-            setCountryBadgesLoading(false);
-          }
-        } catch {
-          if (active) {
-            setScratchCountries(data.countries);
-            setCountryRegionTotals(new Map());
-            setCountryBadgesLoading(false);
-          }
-        }
-      })
-      .catch(() => {
-        if (active) {
-          if (isDevelopment) {
-            setScratchCountries(developmentCountryBadges);
-            setCountryRegionTotals(new Map(developmentCountryRegionTotals));
-          } else {
-            setScratchCountries([]);
-          }
-          setCountryBadgesLoading(false);
-        }
-      });
-    return () => {
-      active = false;
-    };
-  }, []);
-
-  useEffect(() => {
-    let active = true;
-    const countries = scratchCountries.filter((country) => !isUnknownLocationName(country.name));
-    if (countries.length === 0) {
-      setCountryFlagCodes(new Map());
-      return () => {
-        active = false;
-      };
-    }
-
-    void Promise.all(
-      countries.map(async (country) => [country.name, await loadCountryFlagCode(country.name)] as const)
-    ).then((entries) => {
-      if (!active) {
-        return;
-      }
-      setCountryFlagCodes(new Map(entries.filter((entry): entry is [string, string] => Boolean(entry[1]))));
-    });
-
-    return () => {
-      active = false;
-    };
-  }, [scratchCountries]);
-
+  const countryBadgesLoading = stats === null;
   const badgeStats = useMemo(
     () => (stats ? { ...stats, trackableCount: discoveredTrackables ?? stats.trackableCount ?? null } : stats),
     [discoveredTrackables, stats]
   );
   const badges = useMemo(() => buildBadges(badgeStats), [badgeStats]);
   const countryBadges = useMemo(
-    () => buildCountryBadges(scratchCountries, countryRegionTotals),
-    [countryRegionTotals, scratchCountries]
+    () => buildCountryBadges(stats?.countryBadges),
+    [stats?.countryBadges]
   );
   const sortedBadges = useMemo(
     () => sortByMode(badges, sortMode, (badge) => badge.name, sortReversed),
@@ -875,7 +710,7 @@ export function AchievementBadges({
               const regionCompletion = badge.totalRegions
                 ? Math.min(1, badge.completedRegions / badge.totalRegions)
                 : Math.max(0, index + 1) / tiers.length;
-              const flagCode = countryFlagCodes.get(badge.name);
+              const flagCode = badge.flagCode;
               return (
                 <article
                   key={badge.name}

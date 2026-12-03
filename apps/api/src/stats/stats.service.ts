@@ -1,8 +1,9 @@
-import { BadRequestException, Injectable, NotFoundException } from "@nestjs/common";
+import { BadRequestException, Injectable, NotFoundException, Optional } from "@nestjs/common";
 import { calculateUserStats, countableFindWhere, personalCacheMetadata, Prisma } from "@geostats/db";
 import { mysteryFinalCoordinate, validCoordinatePair } from "@geostats/shared";
 import { hideLogs, normalizedGcUsername, STATS_VERSION } from "@geostats/stats";
 import { PrismaService } from "../common/prisma.service";
+import { CountryBadgesService } from "./country-badges.service";
 import { countryExtremes, CountryExtremeEntry } from "./country-extremes";
 import { swedenRegionExtremes } from "./sweden-region-extremes";
 import { friendComparisonStats } from "./friend-comparison";
@@ -172,8 +173,93 @@ export function elevationExtremeSql(direction: "ASC" | "DESC", region: string | 
 @Injectable()
 export class StatsService {
   private readonly recalculationsByUser = new Map<string, Promise<any>>();
+  private readonly countryBadgeEnrichmentsByUser = new Map<string, Promise<any>>();
 
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    @Optional() private readonly countryBadges: CountryBadgesService = new CountryBadgesService()
+  ) {}
+
+  async summaryForUser(userId: string) {
+    const stats = await this.snapshotForUser(userId);
+    if (Array.isArray(stats?.countryBadges)) {
+      return stats;
+    }
+
+    const inFlight = this.countryBadgeEnrichmentsByUser.get(userId);
+    if (inFlight) {
+      return inFlight;
+    }
+
+    const enrichment = this.enrichSnapshotWithCountryBadges(userId, stats)
+      .finally(() => {
+        if (this.countryBadgeEnrichmentsByUser.get(userId) === enrichment) {
+          this.countryBadgeEnrichmentsByUser.delete(userId);
+        }
+      });
+    this.countryBadgeEnrichmentsByUser.set(userId, enrichment);
+    return enrichment;
+  }
+
+  private async enrichSnapshotWithCountryBadges(userId: string, stats: any) {
+    const [profile, latest] = await Promise.all([
+      this.prisma.geocachingProfile.findUnique({
+        where: { userId },
+        select: { gcUsername: true }
+      }),
+      this.prisma.statSnapshot.findFirst({
+        where: { userId, serverGenerated: true },
+        orderBy: { generatedAt: "desc" },
+        select: { id: true }
+      })
+    ]);
+
+    const gcUsername = normalizedGcUsername(profile);
+    const finds = await this.prisma.find.findMany({
+      where: countableFindWhere(userId, gcUsername),
+      select: {
+        cache: {
+          select: {
+            country: true,
+            region: true,
+            county: true,
+            latitude: true,
+            longitude: true,
+            ownerName: true,
+            metadataTrusted: true,
+            userData: { where: { userId }, take: 1, select: { raw: true } },
+            corrections: { where: { userId }, take: 1, select: { latitude: true, longitude: true } }
+          }
+        }
+      }
+    });
+
+    const inputs = finds
+      .map((find) => {
+        const metadata = { ...find.cache, ...personalCacheMetadata(find.cache, find.cache.userData?.[0]?.raw) };
+        return {
+          ownerName: metadata.ownerName,
+          country: metadata.country,
+          region: metadata.region,
+          county: metadata.county,
+          latitude: Number(find.cache.corrections?.[0]?.latitude ?? metadata.latitude),
+          longitude: Number(find.cache.corrections?.[0]?.longitude ?? metadata.longitude)
+        };
+      })
+      .filter((find) => !gcUsername || find.ownerName?.trim().toLowerCase() !== gcUsername);
+
+    const { badges, complete } = await this.countryBadges.computeForFinds(inputs);
+    const enriched = { ...stats, countryBadges: badges };
+
+    if (complete && latest?.id) {
+      await this.prisma.statSnapshot.updateMany({
+        where: { id: latest.id },
+        data: { statsJson: enriched as Prisma.InputJsonValue }
+      });
+    }
+
+    return enriched;
+  }
 
   async snapshotForUser(userId: string) {
     const profile = await this.prisma.geocachingProfile.findUnique({

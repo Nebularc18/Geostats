@@ -26,6 +26,17 @@ const developmentGpxStats = {
     { key: "Capital Region", count: 1 },
     { key: "Southern Region", count: 1 }
   ],
+  countryBadges: [
+    { name: "Luxembourg", completedRegions: 3, totalRegions: 3, flagCode: "lu" },
+    { name: "Netherlands", completedRegions: 9, totalRegions: 12, flagCode: "nl" },
+    { name: "Finland", completedRegions: 10, totalRegions: 19, flagCode: "fi" },
+    { name: "Portugal", completedRegions: 8, totalRegions: 20, flagCode: "pt" },
+    { name: "Greece", completedRegions: 3, totalRegions: 8, flagCode: "gr" },
+    { name: "Iceland", completedRegions: 2, totalRegions: 8, flagCode: "is" },
+    { name: "Denmark", completedRegions: 1, totalRegions: 5, flagCode: "dk" },
+    { name: "Norway", completedRegions: 2, totalRegions: 11, flagCode: "no" },
+    { name: "Sweden", completedRegions: 1, totalRegions: 21, flagCode: "se" }
+  ],
   findsByMonth: [
     { key: "2025-11", count: 2 },
     { key: "2026-03", count: 1 },
