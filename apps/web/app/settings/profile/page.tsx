@@ -1,7 +1,7 @@
 "use client";
 
 import { ChangeEvent, FormEvent, useEffect, useMemo, useState } from "react";
-import { FileDown, KeyRound, Trash2, UploadCloud } from "lucide-react";
+import { Copy, ExternalLink, FileDown, Globe, KeyRound, Trash2, UploadCloud } from "lucide-react";
 import { AppShell } from "../../../components/app-shell";
 import { API_URL, apiFetch } from "../../../lib/api";
 import { defaultFtfTerms, defaultTimeZone, parseOptionalNumber, supportedTimeZones } from "../../../lib/profile";
@@ -92,13 +92,104 @@ export default function ProfilePage() {
   const [portabilityMessage, setPortabilityMessage] = useState<string | null>(null);
   const [deleteConfirmation, setDeleteConfirmation] = useState("");
   const [deletingAccount, setDeletingAccount] = useState(false);
+  const [worldTravelerStatus, setWorldTravelerStatus] = useState<{
+    connected: boolean;
+    feedUrl: string;
+    token: { id: string; name: string; tokenPrefix: string; createdAt: string; lastUsedAt: string | null } | null;
+    countryCount: number;
+    countries: string[];
+    revision: string;
+  } | null>(null);
+  const [worldTravelerCredentials, setWorldTravelerCredentials] = useState<{
+    token: string;
+    feedUrl: string;
+    deepLink: string;
+  } | null>(null);
+  const [worldTravelerBusy, setWorldTravelerBusy] = useState(false);
+  const [worldTravelerCopied, setWorldTravelerCopied] = useState<"feedUrl" | "token" | "deepLink" | null>(null);
+  const [worldTravelerMessage, setWorldTravelerMessage] = useState<string | null>(null);
   const selectedTimeZone = profile?.timeZone || defaultTimeZone;
   const timeZoneOptions = useMemo(() => supportedTimeZones(selectedTimeZone), [selectedTimeZone]);
 
   useEffect(() => {
     void apiFetch<{ profile: any }>("/profile").then((data) => setProfile(data.profile));
     void refreshTokens();
+    void refreshWorldTravelerStatus();
   }, []);
+
+  async function refreshWorldTravelerStatus() {
+    try {
+      const data = await apiFetch<NonNullable<typeof worldTravelerStatus>>("/integrations/world-traveler/status");
+      setWorldTravelerStatus(data);
+    } catch {
+      // Leave panel in loading/fallback state if unavailable.
+    }
+  }
+
+  async function rotateWorldTravelerToken() {
+    setWorldTravelerBusy(true);
+    setWorldTravelerMessage(null);
+    setWorldTravelerCopied(null);
+    try {
+      const data = await apiFetch<{
+        token: string;
+        feedUrl: string;
+        deepLink: string;
+        tokenMeta: NonNullable<NonNullable<typeof worldTravelerStatus>["token"]>;
+      }>("/integrations/world-traveler/token", { method: "POST" });
+      setWorldTravelerCredentials({
+        token: data.token,
+        feedUrl: data.feedUrl,
+        deepLink: data.deepLink
+      });
+      setWorldTravelerStatus((current) =>
+        current
+          ? { ...current, connected: true, feedUrl: data.feedUrl, token: data.tokenMeta }
+          : {
+              connected: true,
+              feedUrl: data.feedUrl,
+              token: data.tokenMeta,
+              countryCount: 0,
+              countries: [],
+              revision: ""
+            }
+      );
+      await refreshWorldTravelerStatus();
+      setWorldTravelerMessage("Read-only token generated. Copy it into World Traveler now — it is only shown once.");
+    } catch (error) {
+      setWorldTravelerMessage(error instanceof Error ? error.message : "Could not generate World Traveler token.");
+    } finally {
+      setWorldTravelerBusy(false);
+    }
+  }
+
+  async function revokeWorldTravelerToken() {
+    setWorldTravelerBusy(true);
+    setWorldTravelerMessage(null);
+    setWorldTravelerCopied(null);
+    try {
+      await apiFetch<{ ok: true }>("/integrations/world-traveler/token", { method: "DELETE" });
+      setWorldTravelerCredentials(null);
+      setWorldTravelerStatus((current) =>
+        current ? { ...current, connected: false, token: null } : current
+      );
+      setWorldTravelerMessage("World Traveler sync disconnected.");
+    } catch (error) {
+      setWorldTravelerMessage(error instanceof Error ? error.message : "Could not disconnect World Traveler.");
+    } finally {
+      setWorldTravelerBusy(false);
+    }
+  }
+
+  async function copyWorldTravelerValue(kind: "feedUrl" | "token" | "deepLink", value: string) {
+    try {
+      await navigator.clipboard.writeText(value);
+      setWorldTravelerCopied(kind);
+    } catch {
+      setWorldTravelerCopied(null);
+      setWorldTravelerMessage("Could not copy to clipboard. Select the text and copy it manually.");
+    }
+  }
 
   async function refreshTokens() {
     const data = await apiFetch<{ tokens: any[] }>("/collector/tokens");
@@ -370,6 +461,93 @@ export default function ProfilePage() {
             {deletingAccount ? "Deleting account…" : "Permanently delete account"}
           </button>
         </form>
+      </section>
+      <section className="panel narrow">
+        <h2>World Traveler sync</h2>
+        <p className="muted">
+          Expose a read-only feed of countries where you have found caches so World Traveler can automatically mark unmarked countries as visited. Existing visited and wishlisted countries are never overwritten, and updates only transfer when a new country is found.
+        </p>
+        {worldTravelerStatus ? (
+          <p className="muted">
+            Status: <strong>{worldTravelerStatus.connected ? "Connected" : "Not connected"}</strong>
+            {" · "}
+            {worldTravelerStatus.countryCount.toLocaleString()}{" "}
+            {worldTravelerStatus.countryCount === 1 ? "country" : "countries"} ready
+            {worldTravelerStatus.token?.tokenPrefix ? ` · Token ${worldTravelerStatus.token.tokenPrefix}…` : ""}
+            {worldTravelerStatus.token?.lastUsedAt
+              ? ` · Last synced ${new Date(worldTravelerStatus.token.lastUsedAt).toLocaleString()}`
+              : ""}
+          </p>
+        ) : null}
+        <div style={{ display: "flex", gap: "0.75rem", flexWrap: "wrap" }}>
+          <button
+            className="primary-button"
+            type="button"
+            disabled={worldTravelerBusy}
+            onClick={() => void rotateWorldTravelerToken()}
+          >
+            <Globe size={18} />
+            {worldTravelerStatus?.connected ? "Rotate read-only token" : "Connect World Traveler"}
+          </button>
+          {worldTravelerStatus?.connected ? (
+            <button
+              className="secondary-button"
+              type="button"
+              disabled={worldTravelerBusy}
+              onClick={() => void revokeWorldTravelerToken()}
+            >
+              <Trash2 size={18} />
+              Disconnect
+            </button>
+          ) : null}
+        </div>
+        {worldTravelerCredentials ? (
+          <div className="collector-token-commands" style={{ marginTop: "1rem" }}>
+            <div className="collector-token-command-card">
+              <div className="collector-command-title">
+                <span>Feed URL</span>
+                <button
+                  className="ghost-button collector-command-action"
+                  type="button"
+                  onClick={() => void copyWorldTravelerValue("feedUrl", worldTravelerCredentials.feedUrl)}
+                >
+                  <Copy size={16} />
+                  {worldTravelerCopied === "feedUrl" ? "Copied" : "Copy"}
+                </button>
+              </div>
+              <textarea readOnly rows={2} value={worldTravelerCredentials.feedUrl} />
+            </div>
+            <div className="collector-token-command-card">
+              <div className="collector-command-title">
+                <span>Read-only token (shown once)</span>
+                <button
+                  className="ghost-button collector-command-action"
+                  type="button"
+                  onClick={() => void copyWorldTravelerValue("token", worldTravelerCredentials.token)}
+                >
+                  <Copy size={16} />
+                  {worldTravelerCopied === "token" ? "Copied" : "Copy"}
+                </button>
+              </div>
+              <textarea readOnly rows={2} value={worldTravelerCredentials.token} />
+            </div>
+            <div style={{ display: "flex", gap: "0.75rem", flexWrap: "wrap" }}>
+              <a className="secondary-button" href={worldTravelerCredentials.deepLink}>
+                <ExternalLink size={16} />
+                Open in World Traveler
+              </a>
+              <button
+                className="ghost-button"
+                type="button"
+                onClick={() => void copyWorldTravelerValue("deepLink", worldTravelerCredentials.deepLink)}
+              >
+                <Copy size={16} />
+                {worldTravelerCopied === "deepLink" ? "Copied setup link" : "Copy setup link"}
+              </button>
+            </div>
+          </div>
+        ) : null}
+        {worldTravelerMessage ? <p className="muted" style={{ marginTop: "0.75rem" }}>{worldTravelerMessage}</p> : null}
       </section>
       <section className="panel narrow">
         <h2>Computer access tokens</h2>
