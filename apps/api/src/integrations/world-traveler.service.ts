@@ -70,14 +70,45 @@ export class WorldTravelerService {
   constructor(private readonly prisma: PrismaService) {}
 
   async getVisitedCountries(userId: string): Promise<{ countries: string[]; revision: string }> {
-    const rows = await this.prisma.cache.findMany({
-      where: {
-        country: { not: null },
-        finds: { some: { userId } },
-      },
-      select: { country: true },
-      distinct: ["country"],
-    });
+    // Group effective country names in PostgreSQL (honoring private UserCacheData metadata
+    // when Cache.metadata_trusted is false) so 304 checks never load every find row.
+    const rows = await this.prisma.$queryRaw<Array<{ country: string | null }>>`
+      SELECT DISTINCT
+        CASE
+          WHEN c.metadata_trusted THEN c.country
+          WHEN ucd.raw IS NULL THEN c.country
+          WHEN ucd.raw ? 'geostatsMetadata' AND (ucd.raw->'geostatsMetadata') ? 'country' THEN
+            NULLIF(BTRIM(COALESCE(
+              ucd.raw->'geostatsMetadata'->'country'->>'text',
+              ucd.raw->'geostatsMetadata'->>'country'
+            )), '')
+          ELSE COALESCE(
+            NULLIF(BTRIM(COALESCE(
+              ucd.raw->'groundspeak:cache'->'groundspeak:country'->>'text',
+              ucd.raw->'groundspeak:cache'->>'groundspeak:country',
+              ucd.raw->'groundspeak:cache'->'country'->>'text',
+              ucd.raw->'groundspeak:cache'->>'country',
+              ucd.raw->'cache'->'groundspeak:country'->>'text',
+              ucd.raw->'cache'->>'groundspeak:country',
+              ucd.raw->'cache'->'country'->>'text',
+              ucd.raw->'cache'->>'country',
+              ucd.raw->'extensions'->'groundspeak:cache'->'groundspeak:country'->>'text',
+              ucd.raw->'extensions'->'groundspeak:cache'->>'groundspeak:country',
+              ucd.raw->'extensions'->'groundspeak:cache'->'country'->>'text',
+              ucd.raw->'extensions'->'groundspeak:cache'->>'country',
+              ucd.raw->'extensions'->'cache'->'groundspeak:country'->>'text',
+              ucd.raw->'extensions'->'cache'->>'groundspeak:country',
+              ucd.raw->'extensions'->'cache'->'country'->>'text',
+              ucd.raw->'extensions'->'cache'->>'country'
+            )), ''),
+            c.country
+          )
+        END AS country
+      FROM finds f
+      JOIN caches c ON c.id = f.cache_id
+      LEFT JOIN user_cache_data ucd ON ucd.cache_id = c.id AND ucd.user_id = f.user_id
+      WHERE f.user_id = ${userId}
+    `;
 
     const codes = new Set<string>();
     for (const row of rows) {
@@ -132,8 +163,11 @@ export class WorldTravelerService {
   async rotateToken(userId: string, baseUrl: string) {
     const token = generateReadOnlyToken();
     const feedUrl = `${baseUrl}/integrations/world-traveler/visited-countries`;
+    const lockKey = `${WORLD_TRAVELER_READ_SCOPE}:${userId}`;
 
     const created = await this.prisma.$transaction(async (tx) => {
+      // Serialize concurrent rotations/revocations per user so an older token cannot survive.
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${lockKey}))`;
       await tx.collectorToken.deleteMany({
         where: { userId, scope: WORLD_TRAVELER_READ_SCOPE },
       });
@@ -165,8 +199,12 @@ export class WorldTravelerService {
   }
 
   async revokeToken(userId: string) {
-    await this.prisma.collectorToken.deleteMany({
-      where: { userId, scope: WORLD_TRAVELER_READ_SCOPE },
+    const lockKey = `${WORLD_TRAVELER_READ_SCOPE}:${userId}`;
+    await this.prisma.$transaction(async (tx) => {
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${lockKey}))`;
+      await tx.collectorToken.deleteMany({
+        where: { userId, scope: WORLD_TRAVELER_READ_SCOPE },
+      });
     });
     return { ok: true };
   }

@@ -145,8 +145,16 @@ export default function ProfilePage() {
       setWorldTravelerStatus((current) =>
         current
           ? { ...current, connected: true, feedUrl: data.feedUrl, token: data.tokenMeta }
-          : current
+          : {
+              connected: true,
+              feedUrl: data.feedUrl,
+              token: data.tokenMeta,
+              countryCount: 0,
+              countries: [],
+              revision: ""
+            }
       );
+      void refreshWorldTravelerStatus();
       setWorldTravelerMessage("Read-only token generated. Copy it into World Traveler now — it is only shown once.");
     } catch (error) {
       setWorldTravelerMessage(error instanceof Error ? error.message : "Could not generate World Traveler token.");

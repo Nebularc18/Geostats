@@ -82,7 +82,9 @@ const IGNORED_INTL_REGION_CODES = new Set([
 ]);
 
 const EXPLICIT_ALPHA2_BY_KEY = new Map<string, string>([
+  ["aland islands", "AX"],
   ["antigua and barbuda", "AG"],
+  ["bonaire, sint eustatius and saba", "BQ"],
   ["bosnia and herzegovina", "BA"],
   ["brunei", "BN"],
   ["brunei darussalam", "BN"],
@@ -94,26 +96,34 @@ const EXPLICIT_ALPHA2_BY_KEY = new Map<string, string>([
   ["congo, democratic republic of the", "CD"],
   ["congo, republic of the", "CG"],
   ["cote d'ivoire", "CI"],
+  ["curacao", "CW"],
   ["czechia", "CZ"],
   ["democratic republic of the congo", "CD"],
   ["dr congo", "CD"],
   ["eswatini", "SZ"],
+  ["french southern and antarctic territories", "TF"],
   ["holy see", "VA"],
+  ["hong kong", "HK"],
   ["laos", "LA"],
   ["lao people's democratic republic", "LA"],
+  ["macao", "MO"],
   ["micronesia", "FM"],
   ["myanmar", "MM"],
   ["north korea", "KP"],
   ["north macedonia", "MK"],
   ["palestine", "PS"],
   ["palestinian territories", "PS"],
-  ["state of palestine", "PS"],
+  ["pitcairn", "PN"],
   ["russia", "RU"],
+  ["saint barthelemy", "BL"],
   ["saint kitts and nevis", "KN"],
   ["saint lucia", "LC"],
   ["saint vincent and the grenadines", "VC"],
   ["sao tome and principe", "ST"],
+  ["south georgia and the south sandwich islands", "GS"],
   ["south korea", "KR"],
+  ["state of palestine", "PS"],
+  ["svalbard and jan mayen islands", "SJ"],
   ["syria", "SY"],
   ["tanzania", "TZ"],
   ["timor-leste", "TL"],
@@ -122,9 +132,12 @@ const EXPLICIT_ALPHA2_BY_KEY = new Map<string, string>([
   ["uk", "GB"],
   ["united kingdom", "GB"],
   ["united states", "US"],
+  ["us minor outlying islands", "UM"],
+  ["us virgin islands", "VI"],
   ["usa", "US"],
   ["vatican city state", "VA"],
-  ["vietnam", "VN"]
+  ["vietnam", "VN"],
+  ["wallis and futuna islands", "WF"]
 ]);
 
 let cachedAlpha2ByKey: Map<string, string> | null = null;
@@ -133,11 +146,14 @@ let cachedValidAlpha2Codes: Set<string> | null = null;
 function expandIntlAliases(normalized: string): string[] {
   const variants = new Set([normalized]);
   if (normalized.includes(" & ")) {
-    variants.add(normalized.replace(/ & /g, " and "));
+    variants.add(countryNameKey(normalized.replace(/ & /g, " and ")));
   }
   for (const variant of [...variants]) {
     if (variant.startsWith("st. ")) {
-      variants.add(`saint ${variant.slice(4)}`);
+      variants.add(countryNameKey(`saint ${variant.slice(4)}`));
+    }
+    if (variant.startsWith("u.s. ")) {
+      variants.add(countryNameKey(`us ${variant.slice(5)}`));
     }
   }
   return [...variants];

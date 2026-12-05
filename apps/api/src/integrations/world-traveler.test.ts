@@ -48,17 +48,16 @@ function createMockResponse() {
 
 test("WorldTravelerService resolves, deduplicates, and sorts visited countries with a stable revision", async () => {
   const prisma = {
-    cache: {
-      findMany: async () => [
-        { country: "Sweden" },
-        { country: "Türkiye" },
-        { country: "Turkey" },
-        { country: "Vatican City State" },
-        { country: "Unknown" },
-        { country: "   " },
-        { country: "Norway" },
-      ],
-    },
+    $queryRaw: async () => [
+      { country: "Sweden" },
+      { country: "Türkiye" },
+      { country: "Turkey" },
+      { country: "Vatican City State" },
+      { country: "Unknown" },
+      { country: "   " },
+      { country: null },
+      { country: "Norway" },
+    ],
   } as any;
 
   const service = new WorldTravelerService(prisma);
@@ -99,9 +98,7 @@ test("WorldTravelerController enforces WORLD_TRAVELER_READ scope and returns 304
   } as any;
 
   const prisma = {
-    cache: {
-      findMany: async () => [{ country: "Sweden" }, { country: "Denmark" }],
-    },
+    $queryRaw: async () => [{ country: "Sweden" }, { country: "Denmark" }],
   } as any;
 
   const service = new WorldTravelerService(prisma);
@@ -141,10 +138,16 @@ test("WorldTravelerController enforces WORLD_TRAVELER_READ scope and returns 304
   );
 });
 
-test("WorldTravelerService rotates and revokes strictly scoped tokens", async () => {
+test("WorldTravelerService rotates and revokes strictly scoped tokens with per-user advisory lock", async () => {
   let storedTokens: Array<any> = [];
+  let advisoryLocks = 0;
   const prisma = {
     $transaction: async (fn: (tx: any) => Promise<any>) => fn(prisma),
+    $executeRaw: async () => {
+      advisoryLocks += 1;
+      return 1;
+    },
+    $queryRaw: async () => [{ country: "Sweden" }],
     collectorToken: {
       deleteMany: async ({ where }: any) => {
         storedTokens = storedTokens.filter((t) => !(t.userId === where.userId && t.scope === where.scope));
@@ -158,9 +161,6 @@ test("WorldTravelerService rotates and revokes strictly scoped tokens", async ()
       findFirst: async ({ where }: any) =>
         storedTokens.find((t) => t.userId === where.userId && t.scope === where.scope) ?? null,
     },
-    cache: {
-      findMany: async () => [{ country: "Sweden" }],
-    },
   } as any;
 
   const service = new WorldTravelerService(prisma);
@@ -172,11 +172,13 @@ test("WorldTravelerService rotates and revokes strictly scoped tokens", async ()
   assert.equal(storedTokens.length, 1);
   assert.equal(storedTokens[0].scope, WORLD_TRAVELER_READ_SCOPE);
   assert.equal(storedTokens[0].tokenCiphertext, null);
+  assert.equal(advisoryLocks, 1);
 
-  // Rotating replaces the previous token.
+  // Rotating replaces the previous token under advisory lock.
   const rotated = await service.rotateToken("user-1", "https://api.geostats.example");
   assert.equal(storedTokens.length, 1);
   assert.notEqual(rotated.token, created.token);
+  assert.equal(advisoryLocks, 2);
 
   const status = await service.getStatus("user-1", "https://api.geostats.example");
   assert.equal(status.connected, true);
@@ -185,6 +187,7 @@ test("WorldTravelerService rotates and revokes strictly scoped tokens", async ()
 
   await service.revokeToken("user-1");
   assert.equal(storedTokens.length, 0);
+  assert.equal(advisoryLocks, 3);
   const disconnected = await service.getStatus("user-1", "https://api.geostats.example");
   assert.equal(disconnected.connected, false);
   assert.equal(disconnected.token, null);
