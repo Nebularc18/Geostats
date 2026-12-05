@@ -154,7 +154,7 @@ export default function ProfilePage() {
               revision: ""
             }
       );
-      void refreshWorldTravelerStatus();
+      await refreshWorldTravelerStatus();
       setWorldTravelerMessage("Read-only token generated. Copy it into World Traveler now — it is only shown once.");
     } catch (error) {
       setWorldTravelerMessage(error instanceof Error ? error.message : "Could not generate World Traveler token.");
