@@ -17,6 +17,7 @@ import { ChallengeCheckersModule } from "./challenge-checkers/challenge-checkers
 import { TrackablesModule } from "./trackables/trackables.module";
 import { AdminModule } from "./admin/admin.module";
 import { GoalsModule } from "./goals/goals.module";
+import { IntegrationsModule } from "./integrations/integrations.module";
 import { APP_THROTTLERS } from "./common/rate-limits";
 
 @Module({
@@ -35,6 +36,7 @@ import { APP_THROTTLERS } from "./common/rate-limits";
     ChallengeCheckersModule,
     TrackablesModule,
     GoalsModule,
+    IntegrationsModule,
     AdminModule,
   ],
   controllers: [HealthController],

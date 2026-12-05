@@ -164,7 +164,7 @@ export const MAX_MYSTERY_WORKSPACES_PER_OWNER = 500;
 
 export * from "./mystery-cache-merge";
 export * from "./travel-plans";
-export { countryCodeOverride, countryNameKey } from "./country-names";
+export { countryCodeOverride, countryNameKey, resolveCountryAlpha2 } from "./country-names";
 export { splitWorldTerritories, WORLD_COUNTRY_GEOJSON_URL, worldTerritory } from "./world-territories";
 export * from "./mystery-toolkit";
 

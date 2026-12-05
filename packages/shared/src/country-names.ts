@@ -71,3 +71,136 @@ const countryCodeOverrides = new Map([
   ["norway", { alpha2: "NO", alpha3: "NOR" }],
   ["taiwan", { alpha2: "TW", alpha3: "TWN" }]
 ]);
+
+const UNKNOWN_COUNTRY_NAMES = new Set(["", "none", "unknown", "not chosen"]);
+
+// Historic, exceptional, or macro region codes that collide with current ISO 3166-1 alpha-2 names in Intl.DisplayNames.
+const IGNORED_INTL_REGION_CODES = new Set([
+  "AC", "AN", "BU", "CP", "CQ", "CS", "DD", "DG", "DY", "EA", "EU", "EZ",
+  "FX", "HV", "IC", "NH", "NT", "QO", "RH", "SU", "TA", "TP", "UK", "UN",
+  "XA", "XB", "YD", "YU", "ZR", "ZZ"
+]);
+
+const EXPLICIT_ALPHA2_BY_KEY = new Map<string, string>([
+  ["antigua and barbuda", "AG"],
+  ["bosnia and herzegovina", "BA"],
+  ["brunei", "BN"],
+  ["brunei darussalam", "BN"],
+  ["burma", "MM"],
+  ["cabo verde", "CV"],
+  ["congo", "CG"],
+  ["congo - brazzaville", "CG"],
+  ["congo - kinshasa", "CD"],
+  ["congo, democratic republic of the", "CD"],
+  ["congo, republic of the", "CG"],
+  ["cote d'ivoire", "CI"],
+  ["czechia", "CZ"],
+  ["democratic republic of the congo", "CD"],
+  ["dr congo", "CD"],
+  ["eswatini", "SZ"],
+  ["holy see", "VA"],
+  ["laos", "LA"],
+  ["lao people's democratic republic", "LA"],
+  ["micronesia", "FM"],
+  ["myanmar", "MM"],
+  ["north korea", "KP"],
+  ["north macedonia", "MK"],
+  ["palestine", "PS"],
+  ["palestinian territories", "PS"],
+  ["state of palestine", "PS"],
+  ["russia", "RU"],
+  ["saint kitts and nevis", "KN"],
+  ["saint lucia", "LC"],
+  ["saint vincent and the grenadines", "VC"],
+  ["sao tome and principe", "ST"],
+  ["south korea", "KR"],
+  ["syria", "SY"],
+  ["tanzania", "TZ"],
+  ["timor-leste", "TL"],
+  ["trinidad and tobago", "TT"],
+  ["turkiye", "TR"],
+  ["uk", "GB"],
+  ["united kingdom", "GB"],
+  ["united states", "US"],
+  ["usa", "US"],
+  ["vatican city state", "VA"],
+  ["vietnam", "VN"]
+]);
+
+let cachedAlpha2ByKey: Map<string, string> | null = null;
+let cachedValidAlpha2Codes: Set<string> | null = null;
+
+function expandIntlAliases(normalized: string): string[] {
+  const variants = new Set([normalized]);
+  if (normalized.includes(" & ")) {
+    variants.add(normalized.replace(/ & /g, " and "));
+  }
+  for (const variant of [...variants]) {
+    if (variant.startsWith("st. ")) {
+      variants.add(`saint ${variant.slice(4)}`);
+    }
+  }
+  return [...variants];
+}
+
+function buildAlpha2Index(): { byKey: Map<string, string>; validCodes: Set<string> } {
+  if (cachedAlpha2ByKey && cachedValidAlpha2Codes) {
+    return { byKey: cachedAlpha2ByKey, validCodes: cachedValidAlpha2Codes };
+  }
+
+  const byKey = new Map<string, string>();
+  const validCodes = new Set<string>();
+  const displayNames = new Intl.DisplayNames(["en"], { type: "region" });
+
+  for (let first = 65; first <= 90; first += 1) {
+    for (let second = 65; second <= 90; second += 1) {
+      const code = String.fromCharCode(first, second);
+      if (IGNORED_INTL_REGION_CODES.has(code)) {
+        continue;
+      }
+      const label = displayNames.of(code);
+      if (!label || label === code || /^unknown region$/i.test(label)) {
+        continue;
+      }
+      validCodes.add(code);
+      for (const variant of expandIntlAliases(countryNameKey(label))) {
+        if (!byKey.has(variant)) {
+          byKey.set(variant, code);
+        }
+      }
+    }
+  }
+
+  for (const [key, override] of countryCodeOverrides) {
+    validCodes.add(override.alpha2);
+    byKey.set(key, override.alpha2);
+  }
+  for (const [key, code] of EXPLICIT_ALPHA2_BY_KEY) {
+    validCodes.add(code);
+    byKey.set(countryNameKey(key), code);
+  }
+
+  cachedAlpha2ByKey = byKey;
+  cachedValidAlpha2Codes = validCodes;
+  return { byKey, validCodes };
+}
+
+/**
+ * Resolve a Geocaching/display country name (or 2-letter ISO code) to an
+ * uppercase ISO 3166-1 alpha-2 code without network lookups.
+ */
+export function resolveCountryAlpha2(countryName: string | null | undefined): string | null {
+  const trimmed = (countryName ?? "").trim();
+  if (!trimmed || UNKNOWN_COUNTRY_NAMES.has(trimmed.toLowerCase())) {
+    return null;
+  }
+
+  const { byKey, validCodes } = buildAlpha2Index();
+  const upper = trimmed.toUpperCase();
+  if (/^[A-Z]{2}$/.test(upper) && validCodes.has(upper)) {
+    return upper;
+  }
+
+  const key = countryNameKey(trimmed);
+  return byKey.get(key) ?? null;
+}

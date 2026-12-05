@@ -37,7 +37,8 @@ async function bootstrap() {
       }
       callback(new Error(`Origin ${origin} is not allowed by CORS`));
     },
-    credentials: true
+    credentials: true,
+    exposedHeaders: ["ETag"],
   });
   app.useGlobalPipes(
     new ValidationPipe({
