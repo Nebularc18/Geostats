@@ -73,6 +73,55 @@ test("WorldTravelerService resolves, deduplicates, and sorts visited countries w
   assert.notEqual(result.revision, nextRevision);
 });
 
+test("dated feeds merge aliases and revise only for new non-home find days", async () => {
+  const finds = [
+    { country: "Sweden", dates: ["2025-01-05"] },
+    { country: "Türkiye", dates: ["2024-12-05", "2024-12-06"] },
+    { country: "Turkey", dates: ["2024-12-05", "2025-03-01"] },
+  ];
+  const service = new WorldTravelerService({ $queryRaw: async () => finds } as any);
+  const controller = new WorldTravelerController(service, { userId: async () => "user-1" } as any);
+  const options = { includeVisitDates: true, excludeVisitDatesFor: "SE" };
+  const initial = await service.getVisitedCountriesFeed("user-1", options);
+
+  assert.deepEqual(initial.countries, ["SE", "TR"]);
+  assert.deepEqual(initial.visitDates, { TR: ["2024-12-05", "2024-12-06", "2025-03-01"] });
+
+  finds[0].dates.push("2025-05-01");
+  const cached = createMockResponse();
+  await controller.visitedCountries("Bearer token", initial.revision, undefined, cached.response, "SE", "1");
+  assert.equal(cached.getStatus(), 304);
+
+  finds[1].dates.push("2025-05-01");
+  const updated = createMockResponse();
+  await controller.visitedCountries("Bearer token", initial.revision, undefined, updated.response, "SE", "1");
+  assert.equal(updated.getStatus(), 200);
+  assert.notEqual((updated.getBody() as typeof initial).revision, initial.revision);
+
+  const legacy = await service.getVisitedCountriesFeed("user-1");
+  assert.equal(legacy.visitDates, undefined);
+  assert.equal(legacy.revision, computeVisitedCountriesRevision(initial.countries));
+});
+
+test("a dated request with only home finds returns an empty date map after a legacy sync", async () => {
+  const service = new WorldTravelerService({
+    $queryRaw: async () => [{ country: "Sweden", dates: ["2025-01-05"] }],
+  } as any);
+  const controller = new WorldTravelerController(service, { userId: async () => "user-1" } as any);
+  const legacy = await service.getVisitedCountriesFeed("user-1");
+  const dated = createMockResponse();
+  await controller.visitedCountries("Bearer token", undefined, legacy.revision, dated.response, "SE", "1");
+  assert.equal(dated.getStatus(), 200);
+  const payload = dated.getBody() as typeof legacy;
+  assert.deepEqual(payload.countries, ["SE"]);
+  assert.deepEqual(payload.visitDates, {});
+  assert.notEqual(payload.revision, legacy.revision);
+
+  const withHomeDates = await service.getVisitedCountriesFeed("user-1", { includeVisitDates: true });
+  assert.deepEqual(withHomeDates.visitDates, { SE: ["2025-01-05"] });
+  assert.notEqual(withHomeDates.revision, payload.revision);
+});
+
 test("matchesRevision handles If-None-Match (strong, weak, list, wildcard) and sinceRevision", () => {
   const rev = "wt-v1-0123456789abcdef";
   assert.equal(matchesRevision(rev, `"${rev}"`, undefined), true);
