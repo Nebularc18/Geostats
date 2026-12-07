@@ -34,7 +34,16 @@ test("World Traveler sync uses unique local find days and excludes home dates", 
     });
     await prisma.cache.createMany({
       data: [
-        { id: homeCacheId, gcCode: `GCH${gcCodeSuffix}`, name: "Home", latitude: 59, longitude: 18, country: "Sweden", metadataTrusted: true },
+        {
+          id: homeCacheId,
+          gcCode: `GCH${gcCodeSuffix}`,
+          name: "Home",
+          latitude: 59,
+          longitude: 18,
+          country: "Sweden",
+          metadataTrusted: true,
+          publicListingConfirmed: true,
+        },
         { id: awayCacheId, gcCode: `GCA${gcCodeSuffix}`, name: "Away", latitude: 48, longitude: 2 },
       ],
     });
