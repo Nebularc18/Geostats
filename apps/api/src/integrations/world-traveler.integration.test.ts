@@ -19,6 +19,7 @@ test("World Traveler sync uses unique local find days and excludes home dates", 
   const homeCacheId = `home-${suffix}`;
   const awayCacheId = `away-${suffix}`;
   const cacheIds = [homeCacheId, awayCacheId];
+  const gcCodeSuffix = suffix.replaceAll("-", "").toUpperCase();
   const find = (ownerId: string, cacheId: string, localDay: string, utcTime: string) => ({
     userId: ownerId,
     cacheId,
@@ -33,8 +34,8 @@ test("World Traveler sync uses unique local find days and excludes home dates", 
     });
     await prisma.cache.createMany({
       data: [
-        { id: homeCacheId, gcCode: `GCH${suffix}`, name: "Home", latitude: 59, longitude: 18, country: "Sweden", metadataTrusted: true },
-        { id: awayCacheId, gcCode: `GCA${suffix}`, name: "Away", latitude: 48, longitude: 2 },
+        { id: homeCacheId, gcCode: `GCH${gcCodeSuffix}`, name: "Home", latitude: 59, longitude: 18, country: "Sweden", metadataTrusted: true },
+        { id: awayCacheId, gcCode: `GCA${gcCodeSuffix}`, name: "Away", latitude: 48, longitude: 2 },
       ],
     });
     await prisma.userCacheData.createMany({
