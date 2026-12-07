@@ -52,12 +52,21 @@ export class WorldTravelerController {
     @Headers("if-none-match") ifNoneMatch: string | undefined,
     @Query("sinceRevision") sinceRevision: string | undefined,
     @Res() response: Response,
+    @Query("excludeVisitDatesFor") excludeVisitDatesFor?: string,
+    @Query("includeVisitDates") includeVisitDates?: string,
   ) {
     const userId = await this.collectorTokenAuth.userId(
       authorization,
       WORLD_TRAVELER_READ_SCOPE,
     );
-    const feed = await this.worldTraveler.getVisitedCountriesFeed(userId);
+    const excludedCountry =
+      typeof excludeVisitDatesFor === "string" && /^[A-Z]{2}$/.test(excludeVisitDatesFor)
+        ? excludeVisitDatesFor
+        : undefined;
+    const feed = await this.worldTraveler.getVisitedCountriesFeed(userId, {
+      includeVisitDates: includeVisitDates === "1",
+      excludeVisitDatesFor: excludedCountry,
+    });
     const etag = `"${feed.revision}"`;
 
     response.setHeader("ETag", etag);
