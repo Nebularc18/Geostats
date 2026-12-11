@@ -1,8 +1,6 @@
 import { Controller, Get, Header, NotFoundException, Param, Res } from "@nestjs/common";
 import { Throttle } from "@nestjs/throttler";
 import type { Response } from "express";
-import { readFile } from "fs/promises";
-import { join } from "path";
 import {
   PROFILE_SVG_CONTENT_SECURITY_POLICY,
   PUBLIC_PROFILE_CONTENT_SECURITY_POLICY,
@@ -12,7 +10,7 @@ import {
   renderPublicScratchMapSvg
 } from "./public-profile-renderer";
 import { StatsService } from "./stats.service";
-import { loadWorldMapTemplate } from "./map-assets";
+import { loadProfileMapAsset, loadWorldMapTemplate } from "./map-assets";
 
 @Controller("public")
 export class PublicStatsController {
@@ -74,12 +72,10 @@ export class PublicStatsController {
       throw new NotFoundException("Map asset not found");
     }
 
-    const filePath = join(__dirname, "map-assets", asset);
-    try {
-      const content = await readFile(filePath);
-      response.type("image/svg+xml").send(content);
-    } catch {
+    const content = await loadProfileMapAsset(asset);
+    if (!content) {
       throw new NotFoundException("Map asset not found");
     }
+    response.type("image/svg+xml").send(content);
   }
 }
