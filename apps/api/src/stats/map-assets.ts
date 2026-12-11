@@ -3,7 +3,7 @@ import { join } from "path";
 
 const assetDir = join(__dirname, "map-assets");
 const fileCache = new Map<string, Promise<string>>();
-const renderedCache = new Map<string, Promise<string | null>>();
+const renderedCache = new Map<string, Promise<string>>();
 
 type MapVariant = {
   base: "sweden" | "iceland";
@@ -65,15 +65,7 @@ function buildVariantCss(variant: MapVariant) {
   return `<style>${rules.join("")}</style>`;
 }
 
-async function renderVariant(asset: string): Promise<string | null> {
-  if (asset === "ProjectGC_World.svg") {
-    return loadWorldMapTemplate();
-  }
-  const variants = await loadVariants();
-  const variant = variants[asset];
-  if (!variant) {
-    return null;
-  }
+async function renderVariant(variant: MapVariant): Promise<string> {
   const vbAttr = variant.vb ? ` viewBox="${variant.vb}"` : "";
   const css = buildVariantCss(variant);
   if (variant.base === "sweden") {
@@ -91,10 +83,17 @@ async function renderVariant(asset: string): Promise<string | null> {
   return `<svg xmlns="http://www.w3.org/2000/svg" width="${variant.w}" height="${variant.h}"${vbAttr}>${css}${layer1}${regions}${glaciers}</svg>`;
 }
 
-export function loadProfileMapAsset(asset: string): Promise<string | null> {
+export async function loadProfileMapAsset(asset: string): Promise<string | null> {
+  if (asset === "ProjectGC_World.svg") {
+    return loadWorldMapTemplate();
+  }
+  const variants = await loadVariants();
+  if (!Object.hasOwn(variants, asset)) {
+    return null;
+  }
   let pending = renderedCache.get(asset);
   if (!pending) {
-    pending = renderVariant(asset).catch((error) => {
+    pending = renderVariant(variants[asset]).catch((error) => {
       renderedCache.delete(asset);
       throw error;
     });

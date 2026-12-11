@@ -29,6 +29,7 @@ test("loadProfileMapAsset renders all 16 ProjectGC SVG map assets and rejects un
     assert.match(svg, /^<svg\b[^>]*>[\s\S]+<\/svg>$/);
   }
   assert.equal(await loadProfileMapAsset("ProjectGC_DoesNotExist.svg"), null);
+  assert.equal(await loadProfileMapAsset("toString"), null);
 });
 
 test("optimized ProjectGC_World.svg integrates with renderPublicScratchMapSvg", async () => {
