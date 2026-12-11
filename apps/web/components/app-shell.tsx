@@ -1,24 +1,11 @@
 "use client";
 
-import { useEffect, useState, type MouseEvent } from "react";
+import styles from "./app-shell.module.css";
+
+import { useEffect, useRef, useState, type MouseEvent } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import {
-  BarChart3,
-  ChevronDown,
-  ChevronRight,
-  Compass,
-  Database,
-  Home,
-  LogOut,
-  Map,
-  Moon,
-  PanelLeftClose,
-  PanelLeftOpen,
-  Search,
-  Sun,
-  Users
-} from "lucide-react";
+import { Compass, LogOut, Menu, Moon, PanelLeftClose, PanelLeftOpen, Search, Shield, Sun, X } from "lucide-react";
 import { API_URL, apiFetch, invalidateStatsSummaryCache, setStatsSummaryAccount } from "../lib/api";
 import { ClerkSignOutButton } from "./clerk-sign-out-button";
 import { CommandPalette } from "./command-palette";
@@ -27,88 +14,10 @@ import { getPublicRuntimeConfig, isClerkEnabled } from "../lib/runtime-config";
 import { clearCachedClerkSession } from "../lib/clerk-session-cache";
 import { shouldUseDocumentNavigationForMysteries } from "../lib/mystery-helper-navigation";
 
-type SubTab = { href: string; label: string; adminOnly?: boolean };
-type Workspace = {
-  id: string;
-  href: string;
-  label: string;
-  icon: typeof Home;
-  tabs?: SubTab[];
-};
+import { destinations } from "./destinations";
+import { Modal } from "./ui/modal";
 
-const workspaces: Workspace[] = [
-  { id: "dashboard", href: "/dashboard", label: "Dashboard", icon: Home },
-  {
-    id: "map",
-    href: "/map",
-    label: "Map",
-    icon: Map,
-    tabs: [
-      { href: "/map", label: "Spatial Map" },
-      { href: "/scratch", label: "Scratch Map" },
-      { href: "/travel", label: "Travel Planner" }
-    ]
-  },
-  {
-    id: "stats",
-    href: "/stats",
-    label: "Stats",
-    icon: BarChart3,
-    tabs: [
-      { href: "/stats", label: "Overview" },
-      { href: "/logbook", label: "Logbook" },
-      { href: "/goals", label: "Goals" },
-      { href: "/milestones", label: "Milestones" },
-      { href: "/ftf", label: "FTF" },
-      { href: "/profile-html", label: "Profile HTML" }
-    ]
-  },
-  {
-    id: "field",
-    href: "/mysteries",
-    label: "Field",
-    icon: Compass,
-    tabs: [
-      { href: "/mysteries", label: "Mysteries" },
-      { href: "/challenge-checkers", label: "Challenge Checkers" },
-      { href: "/trackables", label: "Trackables" }
-    ]
-  },
-  {
-    id: "community",
-    href: "/hides",
-    label: "Community",
-    icon: Users,
-    tabs: [
-      { href: "/hides", label: "Hides & Maintenance" },
-      { href: "/friends", label: "Friends" }
-    ]
-  },
-  {
-    id: "data",
-    href: "/upload",
-    label: "Data & Account",
-    icon: Database,
-    tabs: [
-      { href: "/upload", label: "Upload" },
-      { href: "/imports", label: "Imports" },
-      { href: "/settings/profile", label: "Profile" },
-      { href: "/admin", label: "Admin", adminOnly: true }
-    ]
-  }
-];
-
-function workspaceForPath(pathname: string): Workspace | null {
-  for (const workspace of workspaces) {
-    if (pathname === workspace.href || pathname.startsWith(`${workspace.href}/`)) {
-      return workspace;
-    }
-    if (workspace.tabs?.some((tab) => pathname === tab.href || pathname.startsWith(`${tab.href}/`))) {
-      return workspace;
-    }
-  }
-  return null;
-}
+const groups = Array.from(new Set(destinations.map((page) => page.group)));
 
 function maybeNavigateMysteriesDocument(event: MouseEvent<HTMLAnchorElement>, href: string) {
   if (
@@ -146,15 +55,13 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [cmdkOpen, setCmdkOpen] = useState(false);
   const [theme, setTheme] = useState<"dark" | "light">("dark");
-  const [expandedWorkspaceId, setExpandedWorkspaceId] = useState<string | null>(() => workspaceForPath(pathname)?.id ?? null);
+  const railRef = useRef<HTMLElement>(null);
+  const [menuOpen, setMenuOpen] = useState(false);
   const [freshness, setFreshness] = useState<{ label: string; stale: boolean } | null>(null);
 
   useEffect(() => {
-    const activeId = workspaceForPath(pathname)?.id ?? null;
-    if (activeId) {
-      setExpandedWorkspaceId(activeId);
-    }
-  }, [pathname]);
+    railRef.current?.querySelector("[aria-current=page]")?.scrollIntoView({ block: "nearest" });
+  }, [pathname, adminAccess]);
 
   useEffect(() => {
     if (DEV_OFFLINE) return;
@@ -180,11 +87,14 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             return;
           }
           wasSyncing = false;
-          const stamp = items.reduce((latest, item) => {
-            if (item.status !== "COMPLETED") return latest;
-            const time = Date.parse(item.updatedAt ?? item.createdAt ?? "");
-            return Number.isFinite(time) ? Math.max(latest, time) : latest;
-          }, Array.isArray(res) ? 0 : Date.parse(res?.lastCompletedAt ?? "") || 0);
+          const stamp = items.reduce(
+            (latest, item) => {
+              if (item.status !== "COMPLETED") return latest;
+              const time = Date.parse(item.updatedAt ?? item.createdAt ?? "");
+              return Number.isFinite(time) ? Math.max(latest, time) : latest;
+            },
+            Array.isArray(res) ? 0 : Date.parse(res?.lastCompletedAt ?? "") || 0
+          );
           if (!stamp) {
             setFreshness({ label: "No imports yet", stale: true });
             return;
@@ -254,9 +164,15 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
     let active = true;
     void apiFetch<{ isAdmin: boolean }>("/admin/access")
-      .then((data) => { if (active) setAdminAccess(data.isAdmin); })
-      .catch(() => { if (active) setAdminAccess(false); });
-    return () => { active = false; };
+      .then((data) => {
+        if (active) setAdminAccess(data.isAdmin);
+      })
+      .catch(() => {
+        if (active) setAdminAccess(false);
+      });
+    return () => {
+      active = false;
+    };
   }, []);
 
   useEffect(() => {
@@ -281,10 +197,15 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             void apiFetch<{ isAdmin: boolean }>("/admin/access")
               .then((access) => {
                 if (!active) return;
-                if (!access.isAdmin) { router.replace("/onboarding"); return; }
+                if (!access.isAdmin) {
+                  router.replace("/onboarding");
+                  return;
+                }
                 setProfileChecked(true);
               })
-              .catch(() => { if (active) router.replace("/login"); });
+              .catch(() => {
+                if (active) router.replace("/login");
+              });
             return;
           }
           router.replace("/onboarding");
@@ -325,7 +246,9 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         router.replace("/login");
       });
 
-    return () => { active = false; };
+    return () => {
+      active = false;
+    };
   }, [pathname, router]);
 
   async function clearLocalSession() {
@@ -355,173 +278,130 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     window.localStorage.setItem(THEME_STORAGE_KEY, next);
   }
 
-  const activeWorkspace = workspaceForPath(pathname);
-  const visibleTabs = activeWorkspace?.tabs?.filter((tab) => !tab.adminOnly || adminAccess) ?? [];
-
-  return (
-    <div className={`shell${sidebarCollapsed ? " sidebar-collapsed" : ""}`}>
-      <aside className="sidebar" aria-label="Main navigation">
-        <div className="sidebar-header">
-          <Link className="brand" href="/dashboard" aria-label="Geostats dashboard">
-            <img className="brand-mark" src="/geostats-icon.svg" alt="" aria-hidden="true" />
-            <span>
-              <strong>Geostats</strong>
-              <small>Local-first cache analytics</small>
-            </span>
+  function navigation(mobile: boolean) {
+    const compact = !mobile && sidebarCollapsed;
+    return (
+      <>
+        <div className={styles.brand}>
+          <Link href="/dashboard" aria-label="Geostats dashboard" onClick={() => setMenuOpen(false)}>
+            <Compass size={30} />
+            {!compact && "Geostats"}
           </Link>
           <button
-            className="sidebar-toggle"
             type="button"
-            onClick={toggleSidebar}
-            aria-label={sidebarCollapsed ? "Expand navigation" : "Collapse navigation"}
-            aria-controls="primary-navigation"
-            aria-expanded={!sidebarCollapsed}
-            title={sidebarCollapsed ? "Expand navigation" : "Collapse navigation"}
+            onClick={mobile ? () => setMenuOpen(false) : toggleSidebar}
+            aria-label={mobile ? "Close menu" : compact ? "Expand navigation" : "Collapse navigation"}
           >
-            {sidebarCollapsed ? <PanelLeftOpen size={18} aria-hidden="true" /> : <PanelLeftClose size={18} aria-hidden="true" />}
+            {mobile ? <X /> : compact ? <PanelLeftOpen /> : <PanelLeftClose />}
           </button>
         </div>
-
         <button
           type="button"
-          className="sidebar-search-btn"
-          onClick={() => setCmdkOpen(true)}
+          className={styles.search}
           aria-label="Open command palette"
-          title="Quick search (Ctrl+K / ⌘K)"
+          onClick={() => {
+            setMenuOpen(false);
+            setCmdkOpen(true);
+          }}
         >
-          <span>
-            <Search size={15} aria-hidden="true" />
-            {!sidebarCollapsed ? "Quick search…" : null}
-          </span>
-          {!sidebarCollapsed ? <kbd>⌘K</kbd> : null}
+          <Search size={17} />
+          {!compact && (
+            <>
+              Quick search<kbd>Ctrl K</kbd>
+            </>
+          )}
         </button>
-
-        <nav id="primary-navigation" aria-label="Primary">
-          <p className="nav-group-label">{!sidebarCollapsed ? "Workspaces" : ""}</p>
-          {workspaces.map((workspace) => {
-            const Icon = workspace.icon;
-            const active = activeWorkspace?.id === workspace.id;
-            const subTabs = workspace.tabs?.filter((tab) => !tab.adminOnly || adminAccess) ?? [];
-            const hasSubTabs = subTabs.length > 1;
-            const isExpanded = !sidebarCollapsed && hasSubTabs && expandedWorkspaceId === workspace.id;
-            return (
-              <div key={workspace.id} className="sidebar-workspace-item">
-                <div className="sidebar-workspace-row">
+        <nav aria-label="Primary">
+          {groups.map((group) => (
+            <div key={group}>
+              {!compact && <h2>{group}</h2>}
+              {destinations
+                .filter((page) => page.group === group)
+                .map(({ icon: Icon, href, label }) => (
                   <Link
-                    className={active ? "active" : ""}
-                    href={workspace.href}
-                    aria-label={workspace.label}
-                    aria-current={pathname === workspace.href ? "page" : undefined}
-                    title={sidebarCollapsed ? workspace.label : undefined}
+                    key={href}
+                    href={href}
+                    title={label}
+                    aria-label={label}
+                    prefetch={false}
+                    aria-current={pathname === href || pathname.startsWith(href + "/") ? "page" : undefined}
                     onClick={(event) => {
-                      if (hasSubTabs) {
-                        setExpandedWorkspaceId((current) =>
-                          active && current === workspace.id ? null : workspace.id
-                        );
-                      }
-                      maybeNavigateMysteriesDocument(event, workspace.href);
+                      maybeNavigateMysteriesDocument(event, href);
+                      setMenuOpen(false);
                     }}
                   >
-                    <Icon size={18} aria-hidden="true" />
-                    <span className="nav-label">{workspace.label}</span>
+                    <Icon size={18} />
+                    {!compact && label}
                   </Link>
-                  {!sidebarCollapsed && hasSubTabs ? (
-                    <button
-                      type="button"
-                      className="sidebar-expand-btn"
-                      aria-label={isExpanded ? `Collapse ${workspace.label} menu` : `Expand ${workspace.label} menu`}
-                      aria-expanded={isExpanded}
-                      onClick={() => setExpandedWorkspaceId((current) => (current === workspace.id ? null : workspace.id))}
-                    >
-                      {isExpanded ? <ChevronDown size={15} aria-hidden="true" /> : <ChevronRight size={15} aria-hidden="true" />}
-                    </button>
-                  ) : null}
-                </div>
-                {isExpanded ? (
-                  <div className="sidebar-submenu" role="group" aria-label={`${workspace.label} pages`}>
-                    {subTabs.map((tab) => {
-                      const isTabActive = pathname === tab.href || pathname.startsWith(`${tab.href}/`);
-                      return (
-                        <Link
-                          key={tab.href}
-                          href={tab.href}
-                          className={isTabActive ? "active" : ""}
-                          aria-current={isTabActive ? "page" : undefined}
-                          onClick={(event) => maybeNavigateMysteriesDocument(event, tab.href)}
-                        >
-                          {tab.label}
-                        </Link>
-                      );
-                    })}
-                  </div>
-                ) : null}
-              </div>
-            );
-          })}
+                ))}
+            </div>
+          ))}
+          {adminAccess && (
+            <Link
+              href="/admin"
+              title="Admin"
+              onClick={() => setMenuOpen(false)}
+              aria-label="Admin"
+              aria-current={pathname === "/admin" ? "page" : undefined}
+            >
+              <Shield size={18} />
+              {!compact && "Admin"}
+            </Link>
+          )}
         </nav>
-
-        {freshness ? (
-          <Link
-            href="/upload"
-            className={`sidebar-freshness-pill${freshness.stale ? " stale" : ""}`}
-            title={`${freshness.label} — click to import a fresh GPX or ZIP`}
-          >
-            <span className="freshness-dot" aria-hidden="true" />
-            <span>{freshness.label}</span>
+        {freshness && !compact && (
+          <Link className={styles.sync} href="/imports" onClick={() => setMenuOpen(false)}>
+            <i data-stale={freshness.stale} />
+            {freshness.label}
           </Link>
-        ) : null}
-
-        <div className="sidebar-footer-actions">
+        )}
+        <div className={styles.actions}>
           <button
-            className="ghost-button"
             type="button"
+            className="ghost-button"
             onClick={toggleTheme}
             aria-label={theme === "dark" ? "Switch to light theme" : "Switch to dark theme"}
-            title={theme === "dark" ? "Light theme" : "Dark theme"}
           >
-            {theme === "dark" ? <Sun size={17} aria-hidden="true" /> : <Moon size={17} aria-hidden="true" />}
-            <span className="nav-label">{theme === "dark" ? "Light theme" : "Dark theme"}</span>
+            {theme === "dark" ? <Sun size={17} /> : <Moon size={17} />}
+            {!compact && (theme === "dark" ? "Light mode" : "Dark mode")}
           </button>
           {!DEV_OFFLINE &&
             (CLERK_ENABLED ? (
-              <ClerkSignOutButton collapsed={sidebarCollapsed} onLocalLogout={clearLocalSession} />
+              <ClerkSignOutButton collapsed={compact} onLocalLogout={clearLocalSession} />
             ) : (
-              <button
-                className="ghost-button"
-                type="button"
-                onClick={() => void logout()}
-                aria-label="Sign out"
-                title={sidebarCollapsed ? "Sign out" : undefined}
-              >
-                <LogOut size={17} aria-hidden="true" />
-                <span className="nav-label">Sign out</span>
+              <button type="button" className="ghost-button" onClick={() => void logout()} aria-label="Sign out">
+                <LogOut size={17} />
+                {!compact && "Sign out"}
               </button>
             ))}
         </div>
-        <p className="sidebar-attribution">Inspired by Project-GC</p>
-      </aside>
+      </>
+    );
+  }
 
-      <main className="content">
-        {visibleTabs.length > 1 ? (
-          <div className="ds-subnav" role="navigation" aria-label={`${activeWorkspace?.label} sections`}>
-            {visibleTabs.map((tab) => {
-              const isTabActive = pathname === tab.href || pathname.startsWith(`${tab.href}/`);
-              return (
-                <Link
-                  key={tab.href}
-                  href={tab.href}
-                  className={isTabActive ? "active" : ""}
-                  aria-current={isTabActive ? "page" : undefined}
-                  onClick={(event) => maybeNavigateMysteriesDocument(event, tab.href)}
-                >
-                  {tab.label}
-                </Link>
-              );
-            })}
-          </div>
-        ) : null}
-        {profileChecked ? children : null}
-      </main>
+  return (
+    <div className={sidebarCollapsed ? `${styles.shell} ${styles.compact}` : styles.shell}>
+      <aside ref={railRef} className={styles.rail} aria-label="Main navigation">
+        {navigation(false)}
+      </aside>
+      <div className={styles.mobile}>
+        <button type="button" aria-label="Open menu" onClick={() => setMenuOpen(true)}>
+          <Menu />
+        </button>
+        <Link href="/dashboard">
+          <Compass />
+          Geostats
+        </Link>
+        <button type="button" aria-label="Quick search" onClick={() => setCmdkOpen(true)}>
+          <Search />
+        </button>
+      </div>
+      {menuOpen && (
+        <Modal className={styles.drawer} label="Menu" onClose={() => setMenuOpen(false)}>
+          <div className={styles.rail}>{navigation(true)}</div>
+        </Modal>
+      )}
+      <main className={styles.content}>{profileChecked ? children : <p role="status">Loading profile…</p>}</main>
 
       <CommandPalette open={cmdkOpen} onClose={() => setCmdkOpen(false)} />
       <GlobalDropImport onOpen={() => setCmdkOpen(false)} />

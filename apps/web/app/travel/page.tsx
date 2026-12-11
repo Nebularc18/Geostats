@@ -802,7 +802,7 @@ function TravelWorkspace({ session }: { session: TravelSession }) {
         <div>
           <p className="eyebrow">Find caches for the journey</p>
           <h1>Travel</h1>
-          <p className="mystery-subtitle">Search around where you are, or enter a start and finish to find caches along the drive.</p>
+          <p className="mystery-subtitle">Find caches near a place or along your route.</p>
         </div>
         <div className="travel-header-actions">
           <Link className="secondary-button" href="/mysteries"><Puzzle size={17} /> Open mysteries</Link>
@@ -824,21 +824,6 @@ function TravelWorkspace({ session }: { session: TravelSession }) {
         <div className="travel-mode-tabs" aria-label="Travel search type">
           <button type="button" className={searchMode === "nearby" ? "active" : ""} onClick={() => changeSearchMode("nearby")}><MapPin size={17} /><span><strong>Near a place</strong><small>Find caches around you</small></span></button>
           <button type="button" className={searchMode === "route" ? "active" : ""} onClick={() => changeSearchMode("route")}><Route size={17} /><span><strong>Along a route</strong><small>Find caches on the way</small></span></button>
-        </div>
-
-        <div className="travel-pool-panel">
-          <div className="travel-pool-copy">
-            <span className="travel-pool-icon"><Database size={19} /></span>
-            <div>
-              <strong>Travel cache pool</strong>
-              <p>Travel searches the cache lists in your account. Import and manage those files from Upload.</p>
-            </div>
-          </div>
-          <Link className="secondary-button travel-pool-link" href="/upload?purpose=travel#travel-cache-import">Manage cache imports</Link>
-          <div className="travel-pool-summary" aria-live="polite">
-            <p>{poolLoading ? "Checking your cache pool…" : poolSummary ? <><strong>{poolSummary.unfound}{poolSummary.poolTruncated ? "+" : ""}</strong> unfound caches ready · <strong>{poolSummary.total}{poolSummary.poolTruncated ? "+" : ""}</strong> imported total</> : "Cache pool unavailable"}</p>
-            {poolSummary && poolSummary.types.length > 0 && <div>{poolSummary.types.slice(0, 8).map((type) => <span key={type.name}>{type.name} <strong>{type.count}</strong></span>)}</div>}
-          </div>
         </div>
 
         <form className="travel-search-form" onSubmit={findCaches}>
@@ -868,6 +853,21 @@ function TravelWorkspace({ session }: { session: TravelSession }) {
             ))}
           </div>
         </form>
+
+        <div className="travel-pool-panel">
+          <div className="travel-pool-copy">
+            <span className="travel-pool-icon"><Database size={19} /></span>
+            <div>
+              <strong>Travel cache pool</strong>
+              <p>Search uses your imported cache lists and solved mysteries.</p>
+            </div>
+          </div>
+          <Link className="secondary-button travel-pool-link" href="/upload?purpose=travel#travel-cache-import">Manage cache imports</Link>
+          <div className="travel-pool-summary" aria-live="polite">
+            <p>{poolLoading ? "Checking your cache pool…" : poolSummary ? <><strong>{poolSummary.unfound}{poolSummary.poolTruncated ? "+" : ""}</strong> unfound caches ready · <strong>{poolSummary.total}{poolSummary.poolTruncated ? "+" : ""}</strong> imported total</> : "Cache pool unavailable"}</p>
+            {poolSummary && poolSummary.types.length > 0 && <div>{poolSummary.types.slice(0, 8).map((type) => <span key={type.name}>{type.name} <strong>{type.count}</strong></span>)}</div>}
+          </div>
+        </div>
 
         {searchError && <p className="coordinate-error travel-search-error">{searchError}</p>}
 

@@ -27,3 +27,9 @@ test("ignores invalid coordinates when computing bounds", () => {
   );
   assert.equal(boundsFor([{ latitude: 91, longitude: 15 }]), null);
 });
+
+test("catalog placeholders are excluded while real zero coordinates remain valid", () => {
+  const point = { latitude: 0, longitude: 0, gcCode: "GC1234", name: "GC1234", cacheType: null };
+  assert.equal(boundsFor([point]), null);
+  assert.deepEqual(boundsFor([{ ...point, name: "Null Island" }]), [[0, 0], [0, 0]]);
+});

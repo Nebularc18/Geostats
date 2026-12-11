@@ -115,7 +115,7 @@ export default function UploadPage() {
     <AppShell>
       <header className="page-header">
         <div>
-          <p className="eyebrow">Import pipeline</p>
+          <p className="eyebrow">Data imports</p>
           <h1>Upload cache data</h1>
         </div>
       </header>
@@ -123,7 +123,7 @@ export default function UploadPage() {
         <UploadCloud size={42} />
         <div className="upload-zone-copy">
           <h2>Import a GPX or ZIP</h2>
-          <p className="muted">Import finds, hides, or a cache list for Travel and the Unfound Map.</p>
+          <p className="muted">Drop a file here or choose one below. Review your finds, hides or travel caches before importing.</p>
         </div>
         <label className="form">
           GPX or ZIP file

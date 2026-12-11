@@ -1,5 +1,7 @@
 ﻿"use client";
 
+import styles from "./reports.module.css";
+
 import { useEffect, useMemo, useState, type CSSProperties } from "react";
 import Link from "next/link";
 import { AppShell } from "../../components/app-shell";
@@ -959,7 +961,23 @@ function MonthPerYearTable({ findsByMonth, findsByDay }: { findsByMonth: CountBu
   );
 }
 
+const reports = [
+  ["overview", "Overview"],
+  ["ratings", "Difficulty & terrain"],
+  ["places", "Distance & extremes"],
+  ["dates", "Date grids"],
+  ["owners", "Top hiders"]
+] as const;
+
 export default function StatsPage() {
+  const [report, setReport] = useState("overview");
+  const [error, setError] = useState(false);
+  useEffect(() => {
+    const readReport = () => setReport(reports.find(([id]) => "#" + id === location.hash)?.[0] ?? "overview");
+    readReport();
+    window.addEventListener("hashchange", readReport);
+    return () => window.removeEventListener("hashchange", readReport);
+  }, []);
   const [stats, setStats] = useState<any>(null);
 
   useEffect(() => {
@@ -972,7 +990,7 @@ export default function StatsPage() {
       })
       .catch(() => {
         if (active) {
-          setStats(null);
+          setError(true);
         }
       });
     return () => {
@@ -984,47 +1002,79 @@ export default function StatsPage() {
     <AppShell>
       <header className="page-header">
         <div>
-          <p className="eyebrow">Reusable stats package</p>
+          <p className="eyebrow">Find history</p>
           <h1>Statistics</h1>
         </div>
       </header>
-      <section className="stat-grid">
-        <StatCard label="Total finds" value={stats?.totalFinds ?? 0} />
-        <StatCard label="Longest streak" value={stats?.streaks?.longest ?? 0} detail="days" />
-        <StatCard label="Current streak" value={stats?.streaks?.current ?? 0} detail="days" />
-        <StatCard label="Milestones" value={stats?.milestones?.length ?? 0} />
-      </section>
-      <section className="two-column">
-        <MonthlyStatsCard stats={stats} />
-        <div className="panel">
-          <h2>Cache types</h2>
-          <CountBarChart data={stats?.cacheTypes ?? []} />
-        </div>
-        <div className="panel">
-          <h2>Sizes</h2>
-          <CountBarChart data={stats?.sizes ?? []} />
-        </div>
-        <div className="panel">
-          <h2>Countries</h2>
-          <CountBarChart data={stats?.countries ?? []} />
-        </div>
-      </section>
-      <section className="panel">
-        <div className="panel-heading">
-          <h2>Difficulty / Terrain</h2>
-          <small className="muted">Click any filled cell to inspect those finds in Logbook</small>
-        </div>
-        <DifficultyTerrainGrid
-          data={stats?.difficultyTerrain ?? []}
-          cellHref={(difficulty, terrain) => `/logbook?difficulty=${difficulty}&terrain=${terrain}`}
-        />
-      </section>
-      <BreakdownStatsPanel stats={stats} />
-      <HomeDistancePanel distanceStats={stats?.distanceStats} />
-      <WayTo81Panel entries={stats?.wayTo81 ?? []} />
-      <ExtremeCachesPanel />
-      <DateGridPanel stats={stats} />
-      <OwnerPanel owners={stats?.ownerBuckets ?? []} />
+      <div className={styles.tabs} role="navigation" aria-label="Statistics reports">
+        {reports.map(([id, label]) => (
+          <a key={id} href={"#" + id} aria-current={report === id ? "page" : undefined}>
+            {label}
+          </a>
+        ))}
+      </div>
+      {error ? (
+        <p role="alert">
+          Couldn’t load your statistics.{" "}
+          <button className="secondary-button" onClick={() => location.reload()}>
+            Retry
+          </button>
+        </p>
+      ) : !stats ? (
+        <p role="status">Loading statistics…</p>
+      ) : (
+        <>
+          {report === "overview" && (
+            <>
+              <section className="stat-grid">
+                <StatCard label="Total finds" value={stats?.totalFinds ?? 0} />
+                <StatCard label="Longest streak" value={stats?.streaks?.longest ?? 0} detail="days" />
+                <StatCard label="Current streak" value={stats?.streaks?.current ?? 0} detail="days" />
+                <StatCard label="Milestones" value={stats?.milestones?.length ?? 0} />
+              </section>
+              <section className="two-column">
+                <MonthlyStatsCard stats={stats} />
+                <div className="panel">
+                  <h2>Cache types</h2>
+                  <CountBarChart data={stats?.cacheTypes ?? []} />
+                </div>
+                <div className="panel">
+                  <h2>Sizes</h2>
+                  <CountBarChart data={stats?.sizes ?? []} />
+                </div>
+                <div className="panel">
+                  <h2>Countries</h2>
+                  <CountBarChart data={stats?.countries ?? []} />
+                </div>
+              </section>
+              <BreakdownStatsPanel stats={stats} />
+            </>
+          )}
+          {report === "ratings" && (
+            <>
+              <section className="panel">
+                <div className="panel-heading">
+                  <h2>Difficulty / Terrain</h2>
+                  <small className="muted">Click any filled cell to inspect those finds in Logbook</small>
+                </div>
+                <DifficultyTerrainGrid
+                  data={stats?.difficultyTerrain ?? []}
+                  cellHref={(difficulty, terrain) => `/logbook?difficulty=${difficulty}&terrain=${terrain}`}
+                />
+              </section>
+              <WayTo81Panel entries={stats?.wayTo81 ?? []} />
+            </>
+          )}
+          {report === "places" && (
+            <>
+              <HomeDistancePanel distanceStats={stats?.distanceStats} />
+              <ExtremeCachesPanel />
+            </>
+          )}
+          {report === "dates" && <DateGridPanel stats={stats} />}
+          {report === "owners" && <OwnerPanel owners={stats?.ownerBuckets ?? []} />}
+        </>
+      )}
     </AppShell>
   );
 }

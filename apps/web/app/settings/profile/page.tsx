@@ -358,7 +358,7 @@ export default function ProfilePage() {
     <AppShell>
       <header className="page-header">
         <div>
-          <p className="eyebrow">Per-user ownership</p>
+          <p className="eyebrow">Account settings</p>
           <h1>Geocaching profile</h1>
         </div>
       </header>

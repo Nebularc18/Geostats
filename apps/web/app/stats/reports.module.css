@@ -1,0 +1,28 @@
+.tabs {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-bottom: 20px;
+}
+.tabs a {
+  padding: 10px 14px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  color: var(--muted);
+  background: var(--panel);
+  font-weight: 550;
+  font-size: 0.86rem;
+  text-decoration: none;
+}
+.tabs a:is(:hover, [aria-current]) {
+  color: var(--green);
+  background: var(--green-dark);
+  border-color: var(--green);
+}
+@media (max-width: 860px) {
+  .tabs a {
+    font-size: 0.78rem;
+    padding: 9px;
+  }
+}

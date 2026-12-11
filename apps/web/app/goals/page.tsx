@@ -178,7 +178,7 @@ export default function GoalsPage() {
     <AppShell>
       <header className="page-header">
         <div>
-          <p className="eyebrow">Account-synced targets</p>
+          <p className="eyebrow">Progress</p>
           <h1>Goals</h1>
         </div>
         <Link className="secondary-button" href="/travel?gapFilter=missing_dt">

@@ -1,0 +1,429 @@
+.breakdownList i {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--green);
+  flex: none;
+}
+.dashboard {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 20px;
+}
+.landscape {
+  background: #102f32 url(/ridgeline.svg) center/100% 100% no-repeat;
+  padding: clamp(26px, 3vw, 48px);
+  border-radius: 20px;
+  color: white;
+}
+.landscape h1 {
+  font-size: clamp(2rem, 3.2vw, 3rem);
+}
+.landscape p {
+  margin: 8px 0 24px;
+  color: #dcf0e9;
+  font-size: 0.96rem;
+}
+.actions,
+.landscape a,
+.link,
+.find {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  text-decoration: none;
+}
+.landscape a {
+  padding: 12px 18px;
+  font-size: 0.86rem;
+  font-weight: 650;
+  border-radius: 10px;
+  background: #74e5b3;
+  color: #092c24;
+}
+.landscape .mapAction {
+  background: #143537bc;
+  border: 1px solid #ffffff65;
+  color: white;
+  padding: 11px 17px;
+}
+.landscape a:hover {
+  filter: brightness(1.14);
+}
+.metrics,
+.grid {
+  display: grid;
+  gap: 18px;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+.metrics a {
+  display: flex;
+  align-items: center;
+  gap: 15px;
+  min-width: 0;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  padding: 22px;
+  text-decoration: none;
+  color: var(--muted);
+  font-size: 0.83rem;
+  font-weight: 500;
+}
+.metrics a:hover {
+  border-color: var(--green);
+}
+.metrics i {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 46px;
+  height: 46px;
+  border-radius: 14px;
+  color: var(--green);
+  background: color-mix(in srgb, currentColor 14%, transparent);
+}
+.metrics .countries {
+  color: var(--blue);
+}
+.metrics .days {
+  color: #b09aff;
+}
+.metrics .streak {
+  color: var(--ochre);
+}
+.metrics strong,
+.ring strong {
+  display: block;
+  color: var(--ink);
+  font-size: 1.9rem;
+  letter-spacing: -0.04em;
+  margin-top: 3px;
+  line-height: 1.15;
+}
+.metrics small {
+  font-size: 0.88rem;
+  margin-left: 6px;
+  letter-spacing: 0;
+  font-weight: 500;
+}
+.grid {
+  grid-template-columns: minmax(0, 1.45fr) minmax(365px, 1fr);
+}
+.dashboard :global(.panel) {
+  margin: 0;
+  min-width: 0;
+}
+.grid header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  min-height: 34px;
+}
+.grid h2 {
+  margin: 0;
+}
+.link {
+  color: var(--green);
+  font-weight: 600;
+  font-size: 0.8rem;
+  gap: 6px;
+}
+.link:hover {
+  text-decoration: underline;
+}
+.activity select {
+  appearance: auto;
+  min-height: 34px;
+  cursor: pointer;
+  width: auto;
+  background: var(--panel-strong);
+  color: var(--ink);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 7px 10px;
+  font-size: 0.79rem;
+}
+.activity p {
+  font-size: 0.82rem;
+  margin: 8px 0;
+  color: var(--muted);
+}
+.activity b {
+  color: var(--ink);
+}
+.plot {
+  display: flex;
+  position: relative;
+  height: 146px;
+  margin: 27px 0 31px 34px;
+}
+.gridline {
+  position: absolute;
+  width: 100%;
+  border-top: 1px dashed var(--line);
+  pointer-events: none;
+}
+.gridline span,
+.plot button span {
+  position: absolute;
+  font-size: 0.69rem;
+  color: var(--muted);
+}
+.gridline span {
+  right: calc(100% + 6px);
+  transform: translateY(-55%);
+}
+.plot button {
+  position: relative;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  flex: 1;
+  padding: 0;
+  background: none;
+  border: 0;
+  cursor: pointer;
+}
+.plot button span {
+  top: calc(100% + 8px);
+}
+.plot button i {
+  width: 58%;
+  max-width: 42px;
+  border-radius: 5px 5px 0 0;
+  background: linear-gradient(#6fdfb0, #2caa87);
+}
+.plot button:is(:hover, [aria-pressed="true"]) {
+  background: var(--ds-surface-hover);
+}
+.plot button:is(:hover, [aria-pressed="true"]) i {
+  background: var(--ochre);
+}
+.plot button:is(:hover, [aria-pressed="true"]) span {
+  color: var(--ink);
+}
+.breakdown {
+  display: flex;
+  align-items: center;
+  justify-content: space-evenly;
+  gap: 6%;
+  min-height: 216px;
+  padding-top: 16px;
+}
+.ring {
+  flex: none;
+  width: 41%;
+  max-width: 174px;
+  aspect-ratio: 1;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+}
+.ring > div {
+  width: 72%;
+  aspect-ratio: 1;
+  background: var(--panel);
+  border-radius: 50%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  color: var(--muted);
+  font-size: 0.8rem;
+}
+.breakdownList {
+  flex: 1;
+  min-width: 0;
+  max-height: 210px;
+  overflow: auto;
+  scrollbar-width: thin;
+}
+.breakdownList a,
+.records > div {
+  display: flex;
+  gap: 9px;
+  align-items: center;
+  font-size: 0.83rem;
+  padding: 8px 3px;
+  text-decoration: none;
+  color: var(--muted);
+}
+.breakdownList span {
+  overflow-wrap: anywhere;
+}
+.breakdownList b,
+.records b {
+  margin-left: auto;
+  color: var(--ink);
+  font-weight: 600;
+}
+.find {
+  gap: 12px;
+  font-size: 0.86rem;
+  padding: 13px 0;
+  color: var(--muted);
+}
+.find div {
+  min-width: 0;
+}
+.find b {
+  color: var(--ink);
+  display: block;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  overflow: hidden;
+  font-weight: 600;
+}
+.find small {
+  display: block;
+  margin-top: 4px;
+  font-size: 0.75rem;
+}
+.find time {
+  margin-left: auto;
+  white-space: nowrap;
+  font-size: 0.77rem;
+}
+.find svg {
+  flex: none;
+}
+.findIcon,
+.find:hover b,
+.breakdownList a:hover {
+  color: var(--green);
+}
+.find + .find,
+.records > div + div {
+  border-top: 1px solid var(--line);
+}
+.records > div {
+  padding: 20px 0;
+}
+@media (max-width: 1210px) {
+  .metrics a {
+    padding: 16px;
+    gap: 10px;
+  }
+  .metrics i {
+    width: 36px;
+    height: 36px;
+  }
+  .grid {
+    grid-template-columns: minmax(0, 1.25fr) minmax(335px, 1fr);
+  }
+  .grid :global(.panel) {
+    padding: 16px;
+  }
+}
+@media (max-width: 1080px) {
+  .metrics,
+  .grid,
+  .dashboard {
+    gap: 12px;
+  }
+  .metrics a {
+    align-items: flex-start;
+    flex-direction: column;
+  }
+  .grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .breakdown {
+    gap: 9%;
+  }
+  .breakdownList {
+    max-width: 340px;
+  }
+}
+@media (max-width: 650px) {
+  .metrics {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .metrics a {
+    flex-direction: row;
+    align-items: center;
+    padding: 14px 10px;
+    font-size: 0.74rem;
+    gap: 8px;
+  }
+  .metrics strong {
+    font-size: 1.5rem;
+  }
+  .metrics small {
+    font-size: 0.75rem;
+  }
+  .landscape {
+    background-size: auto 100%;
+    background-position: calc(100% + 106px) center;
+    position: relative;
+    isolation: isolate;
+    padding: 24px 18px;
+  }
+  .landscape:before {
+    content: "";
+    position: absolute;
+    inset: 0;
+    border-radius: inherit;
+    background: linear-gradient(90deg, #0b282af5, #0b282aac 45%, transparent);
+    z-index: -1;
+  }
+  .landscape p {
+    font-size: 0.86rem;
+    max-width: 175px;
+  }
+  .landscape .actions a {
+    font-size: 0.78rem;
+    padding: 11px;
+    gap: 6px;
+  }
+  .grid h2 {
+    font-size: 1rem;
+  }
+  .plot {
+    margin-left: 27px;
+    height: 120px;
+  }
+  .plot button span {
+    font-size: 0.61rem;
+  }
+  .breakdown {
+    gap: 5%;
+  }
+  .breakdownList a {
+    font-size: 0.78rem;
+    padding-block: 7px;
+  }
+  .find {
+    gap: 8px;
+  }
+  .findArrow {
+    display: none;
+  }
+}
+@media (max-width: 375px) {
+  .metrics i {
+    width: 25px;
+    height: 30px;
+  }
+  .grid header {
+    flex-wrap: wrap;
+  }
+  .plot .offsetLabel {
+    top: calc(100% + 22px);
+  }
+  .plot {
+    margin-bottom: 46px;
+  }
+}
+.missing {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  color: var(--muted);
+  font-size: 0.84rem;
+  padding: 0 4px;
+}

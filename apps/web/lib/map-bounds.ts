@@ -1,10 +1,23 @@
 export type MapPointCoordinates = {
   latitude: number;
   longitude: number;
+  gcCode?: string;
+  name?: string;
+  cacheType?: string | null;
 };
 
 export function isValidMapPoint(point: MapPointCoordinates) {
-  return Number.isFinite(point.latitude) && Number.isFinite(point.longitude) && point.latitude >= -90 && point.latitude <= 90 && point.longitude >= -180 && point.longitude <= 180;
+  // Unverified catalog rows use the GC code as their name and zeroed coordinates.
+  if (point.gcCode && point.name === point.gcCode && !point.cacheType && point.latitude === 0 && point.longitude === 0)
+    return false;
+  return (
+    Number.isFinite(point.latitude) &&
+    Number.isFinite(point.longitude) &&
+    point.latitude >= -90 &&
+    point.latitude <= 90 &&
+    point.longitude >= -180 &&
+    point.longitude <= 180
+  );
 }
 
 export function boundsFor(points: MapPointCoordinates[]): [[number, number], [number, number]] | null {

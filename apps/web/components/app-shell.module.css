@@ -1,0 +1,229 @@
+.shell :focus-visible {
+  outline: 3px solid var(--blue);
+  outline-offset: 2px;
+}
+.shell {
+  display: grid;
+  grid-template-columns: 234px minmax(0, 1fr);
+  min-height: 100dvh;
+}
+.shell.compact {
+  grid-template-columns: 74px minmax(0, 1fr);
+}
+.content {
+  width: 100%;
+  min-width: 0;
+  padding: clamp(20px, 2.4vw, 40px);
+  max-width: 1760px;
+  margin: auto;
+  margin-block: 0;
+}
+.rail {
+  position: sticky;
+  top: 0;
+  height: 100dvh;
+  display: flex;
+  flex-direction: column;
+  background: var(--rail);
+  border-right: 1px solid var(--line);
+  padding: 20px 14px 12px;
+}
+.brand,
+.actions,
+.mobile,
+.search,
+.sync,
+.brand a,
+.mobile a {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  text-decoration: none;
+}
+.brand,
+.mobile {
+  justify-content: space-between;
+}
+.brand {
+  padding: 0 4px;
+  margin-bottom: 21px;
+}
+.brand a,
+.mobile a {
+  font-size: 1.35rem;
+  font-weight: 750;
+  letter-spacing: -0.045em;
+}
+.brand a svg,
+.mobile a svg {
+  color: var(--green);
+  transform: rotate(8deg);
+}
+.brand button,
+.mobile button {
+  display: grid;
+  place-items: center;
+  background: none;
+  border: 0;
+  color: var(--muted);
+  padding: 6px;
+  cursor: pointer;
+}
+.brand button svg {
+  width: 18px;
+}
+.search {
+  background: var(--panel-strong);
+  color: var(--muted);
+  border: 1px solid var(--line);
+  padding: 10px 11px;
+  font-size: 0.81rem;
+  border-radius: 10px;
+  cursor: pointer;
+}
+.search kbd {
+  font: inherit;
+  font-size: 0.66rem;
+  border: 1px solid var(--line);
+  background: var(--rail);
+  border-radius: 4px;
+  padding: 2px 4px;
+  margin-left: auto;
+}
+.rail nav {
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  scrollbar-width: thin;
+  scrollbar-color: var(--line) transparent;
+  padding: 0 2px 10px;
+  margin: 6px -2px;
+}
+.rail nav h2 {
+  margin: 19px 12px 7px;
+  font-size: 0.64rem;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+.rail nav a {
+  display: flex;
+  align-items: center;
+  text-decoration: none;
+  border-radius: 8px;
+  min-height: 38px;
+  gap: 13px;
+  font-size: 0.86rem;
+  color: var(--ink);
+  font-weight: 500;
+  margin: 1px 0;
+  padding: 5px 12px;
+}
+.rail nav a svg {
+  color: var(--muted);
+}
+.rail nav a:hover {
+  background: var(--ds-surface-hover);
+}
+.rail nav a[aria-current] {
+  background: var(--green-dark);
+  color: var(--green);
+  font-weight: 650;
+}
+.rail nav a[aria-current] svg,
+.rail nav a:hover svg,
+.sync:hover,
+.rail button:hover {
+  color: var(--green);
+}
+.sync {
+  border-top: 1px solid var(--line);
+  font-size: 0.76rem;
+  padding: 13px 10px 6px;
+  color: var(--muted);
+}
+.sync i {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--green);
+  flex: none;
+}
+.sync i[data-stale="true"] {
+  background: var(--ochre);
+}
+.actions {
+  gap: 0;
+  justify-content: space-between;
+}
+.actions :global(.ghost-button) {
+  background: transparent;
+  border: 0;
+  color: var(--muted);
+  padding: 7px;
+  gap: 6px;
+  width: auto;
+  font-size: 0.76rem;
+  margin: 0;
+}
+.actions :global(.ghost-button):hover {
+  background: var(--panel-strong);
+}
+.compact > aside :is(.actions, .brand) {
+  flex-direction: column;
+}
+.compact > aside nav > div {
+  border-bottom: 1px solid var(--line);
+  padding-block: 7px;
+}
+.compact > aside :is(nav a, .search) {
+  justify-content: center;
+}
+.compact > aside :global(.nav-label),
+.mobile {
+  display: none;
+}
+body:has(.drawer[open]) {
+  overflow: hidden;
+}
+dialog.drawer {
+  position: fixed;
+  inset: 0 auto 0 0;
+  width: min(290px, 90vw);
+  height: 100dvh;
+  max-height: none;
+  max-width: none;
+  padding: 0;
+  border: 0;
+  margin: 0;
+  color: var(--ink);
+}
+@media (max-width: 860px) {
+  .shell,
+  .shell.compact {
+    display: block;
+  }
+  .shell > aside {
+    display: none;
+  }
+  .mobile {
+    display: flex;
+    background: var(--rail);
+    padding: 10px 14px;
+    border-bottom: 1px solid var(--line);
+  }
+  .mobile a {
+    font-size: 1.1rem;
+  }
+  .content {
+    padding: 16px;
+  }
+  .rail nav a {
+    min-height: 43px;
+  }
+}
+dialog.drawer::backdrop {
+  background: var(--ds-overlay);
+}
