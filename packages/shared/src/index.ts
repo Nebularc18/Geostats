@@ -169,5 +169,6 @@ export { splitWorldTerritories, WORLD_COUNTRY_GEOJSON_URL, worldTerritory } from
 export * from "./mystery-toolkit";
 
 export * from "./mystery-coordinates";
+export * from "./mystery-ai-prompt";
 export { isSafeMysteryAttempt, isSafeMysterySnapshot } from "./mystery-snapshot";
 export { isTurkeyScratchCountry, turkeyScratchProvince, TURKEY_REGION_BOUNDARY_SOURCE, type ScratchBoundarySource } from "./turkey-scratch-boundaries";

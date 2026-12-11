@@ -25,7 +25,7 @@ import {
   MAX_TRAVEL_DIRECTIONS_STOPS, countryCodeOverride, countryNameKey, isTurkeyScratchCountry, mysteryFinalCoordinate, moveTravelStop, normalizeAccountTravelPlan, normalizeTravelPlan,
   splitWorldTerritories, TURKEY_REGION_BOUNDARY_SOURCE, type ScratchBoundarySource, travelPlanDirectionsUrl, travelPlanGpx, type AccountTravelPlan, type TravelPlan, WORLD_COUNTRY_GEOJSON_URL, worldTerritory
 } from "@geostats/shared";
-import { CACHE_IMPORT_MODES, formatCacheImportPreview, formatImportReceipt, isSafeMysteryAttempt, isSafeMysterySnapshot, type ImportReceipt, MAX_MYSTERY_WORKSPACES_PER_OWNER, normalizeMysteryListing, parseCoordinate, type MysteryListing, type MergeableMysteryCache, stableJsonStringify } from "@geostats/shared";
+import { CACHE_IMPORT_MODES, DEFAULT_MYSTERY_AI_CHECKER_MODE, formatCacheImportPreview, formatImportReceipt, isSafeMysteryAttempt, isSafeMysterySnapshot, type ImportReceipt, MAX_MYSTERY_WORKSPACES_PER_OWNER, MYSTERY_AI_CHECKER_MODE_OPTIONS, type MysteryAiCheckerMode, normalizeMysteryListing, parseCoordinate, type MysteryListing, type MergeableMysteryCache, stableJsonStringify } from "@geostats/shared";
 import { createCacheImportFlow, pickAndUploadDocument, type CacheImportState } from "./upload";
 import { MAX_MYSTERY_GPX_BYTES, mysteryAiPrompt, mysteryCodeFromText, parseMysteryGpx, selectMysteryImports } from "./mystery-tools";
 import { groupTrackableJourneyPoints, hasNativeMapSupport, scratchMapGeometryBudget, SCRATCH_WORLD_REGION, selectNativeMapPoints } from "./mobile-map";
@@ -2707,6 +2707,7 @@ function MysteriesScreen({ incomingShare, onIncomingShareHandled, apiBaseUrl, to
   const [published, setPublished] = useState("");
   const [attemptText, setAttemptText] = useState("");
   const [attemptState, setAttemptState] = useState<CheckState>("unchecked");
+  const [aiCheckerMode, setAiCheckerMode] = useState<MysteryAiCheckerMode>(DEFAULT_MYSTERY_AI_CHECKER_MODE);
   const [clue, setClue] = useState("");
   const [showListing, setShowListing] = useState(false);
   const [shareQuery, setShareQuery] = useState("");
@@ -3157,7 +3158,7 @@ function MysteriesScreen({ incomingShare, onIncomingShareHandled, apiBaseUrl, to
   async function shareForAi() {
     if (!selected) return;
     try {
-      await Share.share({ title: `${selected.gcCode} - ${selected.name}`, message: mysteryAiPrompt(selected) });
+      await Share.share({ title: `${selected.gcCode} - ${selected.name}`, message: mysteryAiPrompt(selected, aiCheckerMode) });
     } catch {
       setNotice("Could not open sharing. Use Copy for AI, then paste into your AI app.");
     }
@@ -3204,8 +3205,12 @@ function MysteriesScreen({ incomingShare, onIncomingShareHandled, apiBaseUrl, to
   async function copyForAi() {
     if (!selected) return;
     try {
-      await Clipboard.setStringAsync(mysteryAiPrompt(selected));
-      setNotice("Copied cache details, clues, notes, and attempts. Paste into your AI app and attach any puzzle images separately.");
+      await Clipboard.setStringAsync(mysteryAiPrompt(selected, aiCheckerMode));
+      setNotice(
+        aiCheckerMode === "ai"
+          ? "Copied AI prompt (AI tests in checker). Paste into your AI app and attach any puzzle images separately."
+          : "Copied AI prompt (you test in checker). Paste into your AI app and attach any puzzle images separately."
+      );
     } catch {
       setNotice("Could not copy. Try again.");
     }
@@ -3424,6 +3429,15 @@ function MysteriesScreen({ incomingShare, onIncomingShareHandled, apiBaseUrl, to
           const status = value as MysteryStatus;
           updateSelected(status === selected.status ? { status } : { status, statusUpdatedAt: new Date().toISOString() });
         }} />
+        <Text style={styles.sectionLabel}>AI checker testing</Text>
+        <Segmented
+          values={MYSTERY_AI_CHECKER_MODE_OPTIONS.map((option) => option.label)}
+          active={MYSTERY_AI_CHECKER_MODE_OPTIONS.find((option) => option.value === aiCheckerMode)?.label ?? MYSTERY_AI_CHECKER_MODE_OPTIONS[0].label}
+          onPress={(label) => {
+            const match = MYSTERY_AI_CHECKER_MODE_OPTIONS.find((option) => option.label === label);
+            if (match) setAiCheckerMode(match.value);
+          }}
+        />
         <View style={styles.actionRow}>
           <View style={styles.flex}><PrimaryButton label="Share with AI" onPress={shareForAi} /></View>
           <View style={styles.flex}><SecondaryButton label="Copy for AI" onPress={copyForAi} /></View>

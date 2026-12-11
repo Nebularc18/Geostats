@@ -1,4 +1,12 @@
-import { MAX_MYSTERY_WORKSPACES_PER_OWNER, normalizeMysteryListing, type MysteryListing } from "@geostats/shared";
+import {
+  DEFAULT_MYSTERY_AI_CHECKER_MODE,
+  MAX_MYSTERY_WORKSPACES_PER_OWNER,
+  mysteryAiCheckerInstruction,
+  normalizeMysteryAiCheckerMode,
+  normalizeMysteryListing,
+  type MysteryAiCheckerMode,
+  type MysteryListing
+} from "@geostats/shared";
 import { XMLParser, XMLValidator } from "fast-xml-parser";
 
 export const MAX_MYSTERY_GPX_BYTES = 10 * 1024 * 1024;
@@ -79,7 +87,11 @@ type AiMystery = MysteryListing & {
   attempts: Array<{ kind?: string; latitude?: number; longitude?: number; answer?: string; state: string; note?: string; finalLatitude?: number; finalLongitude?: number }>;
 };
 
-export function mysteryAiPrompt(cache: AiMystery): string {
+export function mysteryAiPrompt(
+  cache: AiMystery,
+  checkerMode: MysteryAiCheckerMode = DEFAULT_MYSTERY_AI_CHECKER_MODE
+): string {
+  const mode = normalizeMysteryAiCheckerMode(checkerMode);
   const coordinate = (lat: number, lon: number) => `${lat.toFixed(5)}, ${lon.toFixed(5)}`;
   const attempts = cache.attempts.map((attempt) => {
     const input = attempt.answer || (typeof attempt.latitude === "number" && typeof attempt.longitude === "number" ? coordinate(attempt.latitude, attempt.longitude) : "No answer recorded");
@@ -96,7 +108,10 @@ export function mysteryAiPrompt(cache: AiMystery): string {
     `PREVIOUS ATTEMPTS\n${attempts.length ? attempts.join("\n") : "None yet."}`,
     cache.notes.trim() ? `SOLUTION NOTES\n${cache.notes.trim()}` : "",
     cache.fieldNotes?.trim() ? `FIELD NOTES\n${cache.fieldNotes.trim()}` : "",
-    "Suggest useful next steps. If the puzzle uses images, ask me to attach them."
+    mysteryAiCheckerInstruction(mode),
+    mode === "ai"
+      ? "Suggest and test useful next steps in the checker if available. If the puzzle uses images, ask me to attach them."
+      : "Suggest useful next steps for me to test in the checker. If the puzzle uses images, ask me to attach them."
   ].filter(Boolean).join("\n\n");
 }
 
