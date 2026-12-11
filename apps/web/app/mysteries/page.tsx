@@ -1,7 +1,20 @@
 "use client";
 
 import { ChangeEvent, FormEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { isSafeMysteryAttempt, isSafeMysterySnapshot, latestMysterySolution, MAX_MYSTERY_SNAPSHOT_BYTES, mysterySnapshotByteLength, normalizeMysteryListing, parseCoordinate, type MysteryListing as MysteryListingData } from "@geostats/shared";
+import {
+  DEFAULT_MYSTERY_AI_CHECKER_MODE,
+  isSafeMysteryAttempt,
+  isSafeMysterySnapshot,
+  latestMysterySolution,
+  MAX_MYSTERY_SNAPSHOT_BYTES,
+  MYSTERY_AI_CHECKER_MODE_OPTIONS,
+  mysterySnapshotByteLength,
+  normalizeMysteryAiCheckerMode,
+  normalizeMysteryListing,
+  parseCoordinate,
+  type MysteryAiCheckerMode,
+  type MysteryListing as MysteryListingData
+} from "@geostats/shared";
 import { MysteryListing } from "./mystery-listing";
 import {
   AlertTriangle,
@@ -37,6 +50,10 @@ import {
   stableJsonStringify,
   type MysteryCacheMergeOptions
 } from "../../lib/mystery-cache-merge";
+import {
+  buildMysteryAiPrompt,
+  MYSTERY_AI_CHECKER_MODE_STORAGE_KEY
+} from "../../lib/mystery-ai-prompt";
 import { normalizeMysteryArea } from "../../lib/mystery-area";
 import { MYSTERY_USERSCRIPT_VERSION } from "../../lib/mystery-userscript";
 import { bulkAttemptKey, parseBulkFailedAttempts, parseFailedCoordinateCsv } from "../../lib/mystery-bulk-attempts";
@@ -720,6 +737,10 @@ function MysteryWorkspace({ session, onAuthRejected }: {
       ? stored
       : "added-desc";
   });
+  const [aiCheckerMode, setAiCheckerMode] = useState<MysteryAiCheckerMode>(() => {
+    if (typeof window === "undefined") return DEFAULT_MYSTERY_AI_CHECKER_MODE;
+    return normalizeMysteryAiCheckerMode(window.localStorage.getItem(MYSTERY_AI_CHECKER_MODE_STORAGE_KEY));
+  });
   const [attemptType, setAttemptType] = useState<AttemptKind>("coordinate");
   const [coordinate, setCoordinate] = useState("");
   const [coordinateState, setCoordinateState] = useState<CheckState>("wrong");
@@ -765,6 +786,14 @@ function MysteryWorkspace({ session, onAuthRejected }: {
       // Sorting still works for this session when storage is unavailable.
     }
   }, [listSort]);
+
+  useEffect(() => {
+    try {
+      window.localStorage.setItem(MYSTERY_AI_CHECKER_MODE_STORAGE_KEY, aiCheckerMode);
+    } catch {
+      // Checker preference still works for this session when storage is unavailable.
+    }
+  }, [aiCheckerMode]);
 
   function persistSyncMetadata() {
     const keys = storageKeys;
@@ -2095,40 +2124,7 @@ function MysteryWorkspace({ session, onAuthRejected }: {
 
   async function copyAttemptsForAi() {
     if (!selected) return;
-    const worked = selected.attempts.filter((attempt) => attempt.state === "correct");
-    const failed = selected.attempts.filter((attempt) => attempt.state === "wrong");
-    const unknown = selected.attempts.filter((attempt) => attempt.state === "unchecked");
-    const lineForAttempt = (attempt: CoordinateAttempt) => {
-      const revealed = revealedCoordinate(attempt);
-      return `- ${attemptKindLabel(attempt)}: ${attemptInputLabel(attempt)}${attempt.note ? ` — ${attempt.note}` : ""}${revealed ? ` (revealed final coordinates: ${formatCoordinate(revealed.latitude, revealed.longitude)})` : ""}`;
-    };
-    const final = finalCoordinate(selected);
-    const hasAttempts = selected.attempts.length > 0;
-    const context = [
-      `Cache: ${selected.gcCode} — ${selected.name}`,
-      `Geocache link: https://coord.info/${selected.gcCode}`,
-      locationLabel(selected) ? `Location: ${locationLabel(selected)}` : "",
-      `Published coordinates: ${formatCoordinate(selected.publishedLatitude, selected.publishedLongitude)}`,
-      final ? `Known final coordinates: ${formatCoordinate(final.latitude, final.longitude)}` : ""
-    ].filter(Boolean).join("\n");
-    const text = [
-      hasAttempts
-        ? "Help me continue solving this geocaching mystery without repeating previous attempts."
-        : "Help me start solving this geocaching mystery. Analyze the available information and propose promising first attempts.",
-      context,
-      `DIDN'T WORK (${failed.length})\n${failed.length ? failed.map(lineForAttempt).join("\n") : "- None"}`,
-      `WORKED (${worked.length})\n${worked.length ? worked.map(lineForAttempt).join("\n") : "- None"}`,
-      selected.attempts.some((attempt) => attempt.state === "planned") ? `NOT TRIED YET\n${selected.attempts.filter((attempt) => attempt.state === "planned").map(lineForAttempt).join("\n")}` : "",
-      unknown.length ? `RESULT UNKNOWN (${unknown.length})\n${unknown.map(lineForAttempt).join("\n")}` : "",
-      selected.listingText ? `LISTING\n${selected.listingText}` : "",
-      selected.listingImageUrls?.length ? `LISTING IMAGE LINKS\n${selected.listingImageUrls.join("\n")}` : "",
-      selected.clues.length ? `CLUES\n${selected.clues.map((clue) => `- ${clue}`).join("\n")}` : "",
-      selected.notes.trim() ? `SOLUTION\n${selected.notes.trim()}` : "",
-      (selected.fieldNotes ?? "").trim() ? `FIELD NOTES\n${(selected.fieldNotes ?? "").trim()}` : "",
-      hasAttempts
-        ? "Suggest useful next attempts and explain why they are different from everything already tried."
-        : "Suggest useful first attempts and explain the reasoning behind each one."
-    ].filter(Boolean).join("\n\n");
+    const text = buildMysteryAiPrompt(selected, aiCheckerMode);
 
     let copied = false;
     try {
@@ -2144,7 +2140,13 @@ function MysteryWorkspace({ session, onAuthRejected }: {
       copied = document.execCommand("copy");
       textarea.remove();
     }
-    setNotice(copied ? "AI solving summary copied" : "Could not copy the solving summary");
+    setNotice(
+      copied
+        ? aiCheckerMode === "ai"
+          ? "AI solving summary copied (AI tests in checker)"
+          : "AI solving summary copied (you test in checker)"
+        : "Could not copy the solving summary"
+    );
   }
 
   async function copyUserscript() {
@@ -2314,7 +2316,19 @@ function MysteryWorkspace({ session, onAuthRejected }: {
                   <div><p className="eyebrow">Checker lab</p><h3>Test history</h3></div>
                   <div className="checker-heading-actions">
                     {!selected.sharedBy && <button className="secondary-button" type="button" onClick={openBulkImport}><Import size={15} /> Bulk failed tries</button>}
-                    <button className="secondary-button copy-ai-button" type="button" onClick={() => void copyAttemptsForAi()}><Copy size={15} /> Copy for AI</button>
+                    <div className="ai-copy-controls">
+                      <select
+                        className="ai-checker-mode-select"
+                        aria-label="Who tests coordinates in the checker for AI prompt"
+                        value={aiCheckerMode}
+                        onChange={(event) => setAiCheckerMode(normalizeMysteryAiCheckerMode(event.target.value))}
+                      >
+                        {MYSTERY_AI_CHECKER_MODE_OPTIONS.map((option) => (
+                          <option key={option.value} value={option.value}>{option.label}</option>
+                        ))}
+                      </select>
+                      <button className="secondary-button copy-ai-button" type="button" onClick={() => void copyAttemptsForAi()}><Copy size={15} /> Copy for AI</button>
+                    </div>
                   </div>
                 </div>
                 <form className="coordinate-form" onSubmit={addAttempt}>

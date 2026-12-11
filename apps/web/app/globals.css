@@ -5466,7 +5466,25 @@ select:focus {
   display: flex;
   flex-wrap: wrap;
   justify-content: flex-end;
+  align-items: center;
   gap: 7px;
+}
+
+.ai-copy-controls {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 7px;
+}
+
+.ai-checker-mode-select {
+  min-height: 34px;
+  padding: 6px 10px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  color: var(--ink);
+  background: rgba(8, 13, 10, 0.62);
+  font-size: 0.78rem;
 }
 
 .bulk-tries-modal textarea {
@@ -7522,6 +7540,16 @@ select:focus {
 
   .copy-ai-button {
     justify-content: center;
+  }
+
+  .ai-copy-controls {
+    width: 100%;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .ai-checker-mode-select {
+    width: 100%;
   }
 
   .coordinate-form {

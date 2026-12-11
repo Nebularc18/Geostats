@@ -48,6 +48,16 @@ test("AI copy explains missing listing text and images", () => {
   assert.match(prompt, /listing is not included/);
   assert.match(prompt, /None yet/);
   assert.match(prompt, /attach them/);
+  assert.match(prompt, /Do not test candidate coordinates or keywords in the checker yourself/i);
+});
+
+test("AI copy changes checker instructions when AI checker testing is enabled", () => {
+  const cache = { gcCode: "GC1", name: "Puzzle", publishedLatitude: 0, publishedLongitude: 0, notes: "", clues: [], attempts: [] };
+  const userPrompt = mysteryAiPrompt(cache, "user");
+  const aiPrompt = mysteryAiPrompt(cache, "ai");
+  assert.match(userPrompt, /Do not test candidate coordinates or keywords in the checker yourself/i);
+  assert.match(aiPrompt, /Try the candidate coordinates or keywords you get in the checker yourself/i);
+  assert.notEqual(userPrompt, aiPrompt);
 });
 
 test("extracts codes from official cache links and Geocaching share text", () => {
