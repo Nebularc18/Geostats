@@ -2059,12 +2059,6 @@ select:focus {
 .field-kit-header {
   align-items: center;
 }
-.field-kit-header input.visually-hidden {
-  width: 1px;
-  min-width: 0;
-  padding: 0;
-  border: 0;
-}
 
 .page-intro {
   max-width: 620px;

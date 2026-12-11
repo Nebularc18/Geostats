@@ -528,7 +528,7 @@ export default function FieldKitPage() {
           <p className="page-intro">Prototype with sample logs, goals, trips, and rankings. Changes stay in this browser; sharing and leaderboard controls do not sync with other people.</p>
         </div>
         <button type="button" className="primary-button header-action" onClick={() => fileRef.current?.click()}><Upload size={17} /> Preview GPX or CSV</button>
-        <input ref={fileRef} className="visually-hidden" type="file" accept=".gpx,.csv" onChange={importFile} />
+        <input ref={fileRef} hidden type="file" accept=".gpx,.csv" onChange={importFile} />
       </header>
 
       {notice && <div className="inline-notice"><Check size={17} /><span>{notice}</span><button type="button" onClick={() => setNotice("")}>Dismiss</button></div>}

@@ -814,3 +814,24 @@ test("mobile menu closes when Admin is already the current page", async ({ page 
   await expect(menu).toBeHidden();
   await expect(page).toHaveURL(`${origin}/admin`);
 });
+
+test("Field Kit opens the file picker without widening the page", async ({ page }) => {
+  const installation = installations[0];
+  const origin = `http://127.0.0.1:${installation.port}`;
+  await page.route(`${installation.apiUrl}/**`, (route) =>
+    route.fulfill({
+      headers: { "access-control-allow-origin": origin, "access-control-allow-credentials": "true" },
+      json: { user: { id: "user-1" }, profile: { userId: "user-1" }, imports: [], isAdmin: false }
+    })
+  );
+  await page.goto(`${origin}/field-kit`);
+  const preview = page.getByRole("button", { name: "Preview GPX or CSV" });
+  await expect(preview).toBeVisible();
+  for (const width of [390, 1366]) {
+    await page.setViewportSize({ width, height: 850 });
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width);
+  }
+  const chooser = page.waitForEvent("filechooser");
+  await preview.click();
+  expect(await (await chooser).element().getAttribute("accept")).toBe(".gpx,.csv");
+});
