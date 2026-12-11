@@ -48,17 +48,16 @@ export function loadWorldMapTemplate() {
 
 function buildVariantCss(variant: MapVariant) {
   const rules: string[] = [];
+  const scope = variant.base === "sweden" ? "#kommuner" : "#layer1";
   if (variant.base === "sweden") {
     rules.push(".kommun{fill:#e8e8e3;fill-rule:evenodd;stroke:#aaaaaa;stroke-width:0.22}");
-    if (variant.defaultStyle) {
-      rules.push(`#kommuner path{${variant.defaultStyle}}`);
-    }
-  } else if (variant.defaultStyle) {
-    rules.push(`#layer1 path{${variant.defaultStyle}}`);
+  }
+  if (variant.defaultStyle) {
+    rules.push(`${scope} path{${variant.defaultStyle}}`);
   }
   if (variant.styles) {
     for (const [style, ids] of Object.entries(variant.styles)) {
-      const selector = ids.map((id) => `[id="${id}"]`).join(",");
+      const selector = ids.map((id) => `${scope} path[id="${id}"]`).join(",");
       rules.push(`${selector}{${style}}`);
     }
   }

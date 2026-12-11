@@ -30,6 +30,11 @@ test("loadProfileMapAsset renders all 16 ProjectGC SVG map assets and rejects un
   }
   assert.equal(await loadProfileMapAsset("ProjectGC_DoesNotExist.svg"), null);
   assert.equal(await loadProfileMapAsset("toString"), null);
+
+  const blekinge = await loadProfileMapAsset("ProjectGC_Sweden_region_Blekinge.svg");
+  assert.match(blekinge ?? "", /#kommuner path\[id="/);
+  const sudurnes = await loadProfileMapAsset("ProjectGC_Iceland_region_Sudurnes.svg");
+  assert.match(sudurnes ?? "", /#layer1 path\[id="/);
 });
 
 test("optimized ProjectGC_World.svg integrates with renderPublicScratchMapSvg", async () => {
