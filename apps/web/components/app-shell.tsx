@@ -42,10 +42,10 @@ let trackedImportsAccount: string | null = null;
 const trackedImports = new Set<string>();
 
 function syncTrackedImportsAccount(userId: string | null) {
-  if (trackedImportsAccount !== userId) {
-    trackedImportsAccount = userId;
+  if (userId === null || (trackedImportsAccount !== null && trackedImportsAccount !== userId)) {
     trackedImports.clear();
   }
+  trackedImportsAccount = userId;
 }
 
 const RUNTIME_CONFIG = getPublicRuntimeConfig();
