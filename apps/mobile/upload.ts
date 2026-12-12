@@ -141,8 +141,8 @@ export function createCacheImportFlow(
         if (id) body.append("purpose", review.mode);
         const { import: job } = await request<{ import: { id: string; status: string } }>(id ? "/imports/" + encodeURIComponent(id) + "/confirm" : "/imports/upload", body);
         staged = undefined;
-        if (current.signal.aborted) return false;
         if (job.id) onQueued?.(job.id);
+        if (current.signal.aborted) return true;
         update({
           review: null,
           message: job.status === "FAILED"

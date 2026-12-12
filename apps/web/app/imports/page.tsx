@@ -86,8 +86,8 @@ export default function ImportsPage() {
     if (retrying) return;
     setRetrying(id);
     try {
-      await apiFetch(`/imports/${encodeURIComponent(id)}/retry`, { method: "POST" });
-      window.dispatchEvent(new CustomEvent("geostats:imports-updated"));
+      const data = await apiFetch<{ import?: { id?: string; status?: string } }>(`/imports/${encodeURIComponent(id)}/retry`, { method: "POST" });
+      window.dispatchEvent(new CustomEvent("geostats:imports-updated", { detail: data?.import ?? { id } }));
       await refresh();
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Could not retry the import.");

@@ -243,3 +243,27 @@ test("cancel releases the staged file without confirming it", async () => {
   flow.dispose();
   assert.deepEqual(calls, ["/imports/preview", "/imports/temp/discard"]);
 });
+
+test("confirm finishes onQueued and returns true even if the screen disposes mid-request", async () => {
+  const queued: string[] = [];
+  const states: CacheImportState[] = [];
+  const flow = createCacheImportFlow(
+    {
+      pick: async () => pickedZip,
+      createFile: () => new Blob(["zip contents"], { type: "application/zip" })
+    },
+    (state) => { states.push(state); },
+    (id) => { queued.push(id); }
+  );
+  await flow.choose(async <T>() => ({ ...cachePreview, previewId: "saved", suggestedMode: "finds" }) as T);
+  let resolveConfirm!: (value: { import: { id: string; status: string } }) => void;
+  const confirmPromise = flow.confirm(<T>() => new Promise<T>((resolve) => {
+    resolveConfirm = resolve as unknown as typeof resolveConfirm;
+  }));
+  flow.dispose();
+  const stateCountAtDispose = states.length;
+  resolveConfirm({ import: { id: "job-42", status: "QUEUED" } });
+  assert.equal(await confirmPromise, true);
+  assert.deepEqual(queued, ["job-42"]);
+  assert.equal(states.length, stateCountAtDispose);
+});

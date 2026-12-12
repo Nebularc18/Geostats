@@ -2448,16 +2448,16 @@ function UploadScreen({ apiBaseUrl, token, userId, incoming, handled, onQueued }
   function removeFile(asset: UploadAsset) {
     if (!inbox) return;
     try {
-      if (retryAsset?.uri === asset.uri) setRetryAsset(undefined);
+      if (alive.current && retryAsset?.uri === asset.uri) setRetryAsset(undefined);
       inbox.remove(asset);
-      setFiles(inbox.list());
-    } catch { setFileError("Could not remove local file."); }
+      if (alive.current) setFiles(inbox.list());
+    } catch { if (alive.current) setFileError("Could not remove local file."); }
   }
 
   async function confirmImport() {
     if (!review || !await flow.confirm(request)) return;
     removeFile(review.asset);
-    void imports.refresh().catch(() => undefined);
+    if (alive.current) void imports.refresh().catch(() => undefined);
   }
 
   return (
