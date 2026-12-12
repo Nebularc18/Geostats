@@ -1,12 +1,16 @@
 import { readFile } from "node:fs/promises";
 import { ImportParseLimitError, previewCacheImport } from "@geostats/gpx-parser";
-import type { PreviewInput, PreviewResult } from "./import-preview-process";
+import type { PreviewCache, PreviewInput, PreviewResult } from "./import-preview-process";
 
-process.once("message", async ({ path, fileName, gcUsername }: PreviewInput) => {
+process.once("message", async ({ path, fileName, gcUsername, compare }: PreviewInput) => {
   let result: PreviewResult;
   try {
     const content = await readFile(path);
-    result = { preview: await previewCacheImport(fileName, content, gcUsername) };
+    let records: PreviewCache[] | undefined;
+    const preview = await previewCacheImport(fileName, content, gcUsername, compare ? (caches) => {
+      records = caches.map(({ raw, hiddenDate, ...cache }) => ({ ...cache, hiddenDate: hiddenDate?.toISOString() ?? null }));
+    } : undefined);
+    result = { preview: { ...preview, records } };
   } catch (error) {
     result = error instanceof ImportParseLimitError
       ? { preview: { previewUnavailable: true } }

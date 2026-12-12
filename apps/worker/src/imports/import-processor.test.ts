@@ -171,10 +171,11 @@ test("cache resolution waits for active workers and stops scheduling after a fai
         activeResolutions += 1;
         try {
           if (create.gcCode === "GC00001") {
-            await new Promise<void>((resolve) => setImmediate(resolve));
+            // Reject on the first microtask, before another worker can finish.
+            await Promise.resolve();
             throw new Error("cache write failed");
           }
-          await new Promise<void>((resolve) => setTimeout(resolve, 5));
+          await new Promise<void>((resolve) => setImmediate(resolve));
           return { ...create, id: create.gcCode, metadataTrusted: true };
         } finally {
           activeResolutions -= 1;

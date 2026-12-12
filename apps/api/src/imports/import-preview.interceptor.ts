@@ -23,7 +23,7 @@ const MAX_PREVIEW_BYTES = 50 * 1024 * 1024;
 const UPLOAD_TIMEOUT_MS = 60_000;
 
 export const previewUploadOptions = {
-  limits: { fileSize: Math.min(uploadMaxBytes(), MAX_PREVIEW_BYTES), files: 1, fields: 0 },
+  limits: { fileSize: Math.min(uploadMaxBytes(), MAX_PREVIEW_BYTES), files: 1, fields: 1, fieldSize: 16 },
   storage: {
     _handleFile(request, file, callback) {
       const directory = (request as PreviewRequest)[previewDirectory];

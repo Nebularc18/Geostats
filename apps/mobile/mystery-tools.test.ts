@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { browserCapturedMystery, mysteryAiPrompt, mysteryCodeFromText, parseMysteryGpx, selectMysteryImports } from "./mystery-tools";
+import { browserCapturedMystery, mysteryAiPrompt, mysteryCodeFromText, parseMysteryGpx, refreshMysteryListing, selectMysteryImports } from "./mystery-tools";
 
 const waypoint = (code = "GC123", type = "Unknown Cache", lat = "59.123") => `<wpt lat="${lat}" lon="18.456"><name>${code}</name><desc>Fallback</desc><groundspeak:cache><groundspeak:name>Puzzle &amp; name</groundspeak:name><groundspeak:type>${type}</groundspeak:type><groundspeak:country>Sweden</groundspeak:country><groundspeak:state>Stockholm</groundspeak:state><groundspeak:long_description><![CDATA[<p>Find the number</p><p>Then decode it.</p>]]></groundspeak:long_description><groundspeak:encoded_hints>Look up</groundspeak:encoded_hints></groundspeak:cache></wpt>`;
 const gpx = (points: string) => `<gpx xmlns:groundspeak="http://www.groundspeak.com/cache/1/0/1">${points}</gpx>`;
@@ -114,4 +114,17 @@ test("import planning respects remaining owned workspace capacity without counti
   const full = selectMysteryImports([...existing, ...result.added], [{ gcCode: "GCNEW2" }], true);
   assert.equal(full.added.length, 0);
   assert.equal(full.excess, 1);
+});
+
+test("refreshing puzzle content preserves personal work, existing hints and shared puzzles", () => {
+  const saved = { listingText: "old", listingTextUpdatedAt: "before", clues: ["mine", "hint"], notes: "notes",
+    attempts: [{ answer: "42" }], status: "solved", finalLatitude: 58, listingImageUrls: ["image"] };
+  const incoming = { listingText: "new", clues: ["hint", "another hint"] };
+  const updated = refreshMysteryListing(saved, incoming, "now");
+  assert.deepEqual(updated, { ...saved, listingText: "new", listingTextUpdatedAt: "now",
+    listingComplete: true, clues: ["mine", "hint", "another hint"] });
+  assert.equal(refreshMysteryListing(updated, incoming, "later"), updated);
+  assert.equal(refreshMysteryListing(saved, { listingText: "", clues: [] }, "now"), saved);
+  const shared = { ...saved, sharedBy: { username: "owner" } };
+  assert.equal(refreshMysteryListing(shared, incoming, "now"), shared);
 });

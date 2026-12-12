@@ -123,18 +123,18 @@ export default function UploadPage() {
         <UploadCloud size={42} />
         <div className="upload-zone-copy">
           <h2>Import a GPX or ZIP</h2>
-          <p className="muted">Drop a file here or choose one below. Review your finds, hides or travel caches before importing.</p>
+          <p className="muted">Drop files here or choose several below. Review your finds, hides or travel caches before importing.</p>
         </div>
         <label className="form">
           GPX or ZIP file
-          <input type="file" accept=".gpx,.zip,application/gpx+xml,application/zip" disabled={review.uploading} onChange={(event) => {
-            const file = event.target.files?.[0];
+          <input type="file" multiple accept=".gpx,.zip,application/gpx+xml,application/zip" disabled={review.uploading} onChange={(event) => {
+            const files = Array.from(event.target.files ?? []);
             event.target.value = "";
-            if (!file) return;
+            if (!files.length) return;
             setResult(null);
             const url = new URL(window.location.href);
             const fromTravel = url.hash === "#travel-cache-import" || url.searchParams.get("purpose") === "travel";
-            void review.selectFile(file, fromTravel ? "cache-list" : undefined);
+            void review.selectFiles(files, fromTravel ? "cache-list" : undefined);
           }} />
         </label>
         <CacheImportReview state={review} onComplete={setResult} />

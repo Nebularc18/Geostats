@@ -30,7 +30,9 @@ export const CACHE_IMPORT_MODES = [
 
 export type CacheImportMode = (typeof CACHE_IMPORT_MODES)[number]["value"];
 
+export type CacheComparison = { added: number; changed: number; unchanged: number; incomplete: number };
 export type CacheImportPreview = {
+  comparison?: CacheComparison;
   suggestedMode: CacheImportMode | null;
   caches: number;
   finds: number;
@@ -38,7 +40,7 @@ export type CacheImportPreview = {
   skippedWaypoints: number;
 };
 
-export type CacheImportPreviewResult = CacheImportPreview | { previewUnavailable: true };
+export type CacheImportPreviewResult = (CacheImportPreview | { previewUnavailable: true }) & { previewId?: string };
 
 export function formatCacheImportPreview(preview: CacheImportPreviewResult) {
   if ("previewUnavailable" in preview) {
@@ -48,12 +50,23 @@ export function formatCacheImportPreview(preview: CacheImportPreviewResult) {
     `${preview.caches} ${preview.caches === 1 ? "cache" : "caches"}`,
     `${preview.finds} verified ${preview.finds === 1 ? "find" : "finds"}`
   ];
+  if (preview.comparison) {
+    const { added, changed, unchanged, incomplete } = preview.comparison;
+    counts.push(`${added} new · ${changed} updated · ${unchanged} unchanged (listing metadata)`, `${incomplete} missing name, type or country`);
+  }
   if (preview.ownedCaches !== null) counts.push(`${preview.ownedCaches} you own`);
   if (preview.skippedWaypoints > 0) counts.push(`${preview.skippedWaypoints} unsupported waypoints skipped`);
   return counts.join(" · ");
 }
 
+export type ImportHub = {
+  sources: { source: string; lastSync: string }[];
+  total: number;
+  issues: { code: string; missing: string[] }[];
+};
+
 export type ImportReceipt = {
+  changedRecords?: number;
   caches: number;
   finds: number;
   hides: number;
@@ -64,6 +77,7 @@ export type ImportReceipt = {
 export function formatImportReceipt(receipt: ImportReceipt) {
   const countLabel = (value: number, singular: string, plural: string) => `${value} ${value === 1 ? singular : plural}`;
   const counts = [countLabel(receipt.caches, "cache", "caches"), countLabel(receipt.finds, "find", "finds"), countLabel(receipt.hides, "hide", "hides")];
+  if (typeof receipt.changedRecords === "number") counts.push(countLabel(receipt.changedRecords, "cache record written", "cache records written"));
   if (receipt.skippedWaypoints) counts.push(`${receipt.skippedWaypoints} invalid or unsupported ${receipt.skippedWaypoints === 1 ? "waypoint" : "waypoints"} skipped`);
   if (receipt.unmatchedFinds) counts.push(`${receipt.unmatchedFinds} without a verified find. Check your Geocaching username or file type.`);
   return counts.join(" · ");

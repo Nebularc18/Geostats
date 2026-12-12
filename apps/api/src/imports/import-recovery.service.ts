@@ -114,7 +114,7 @@ export class ImportRecoveryService implements OnModuleInit, OnModuleDestroy {
       const expired = await this.prisma.import.findMany({
         where: eligible,
         orderBy: [{ objectCleanupAttemptedAt: { sort: "asc", nulls: "first" } }, { updatedAt: "asc" }, { id: "asc" }],
-        select: { id: true, status: true, updatedAt: true, objectKey: true, objectCleanupAttemptedAt: true },
+        select: { id: true, purpose: true, status: true, updatedAt: true, objectKey: true, objectCleanupAttemptedAt: true },
         take: 25
       });
 
@@ -130,6 +130,10 @@ export class ImportRecoveryService implements OnModuleInit, OnModuleDestroy {
         if (!claimed.count) continue;
         try {
           await this.storage.deleteObject(row.objectKey);
+          if (row.purpose === "preview" || row.purpose === "staging") {
+            await this.prisma.import.deleteMany({ where: { id: row.id, purpose: row.purpose } });
+            continue;
+          }
           await this.prisma.import.updateMany({
             where: { id: row.id, objectKey: row.objectKey },
             // File deletion must not change the last completed import time.

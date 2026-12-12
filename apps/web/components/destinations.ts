@@ -36,6 +36,6 @@ export const destinations = [
   { href: "/friends", label: "Friends", group: "Community", icon: Users },
   { href: "/profile-html", label: "Profile HTML", group: "Community", icon: FileCode },
   { href: "/upload", label: "Upload files", group: "Data", icon: Upload },
-  { href: "/imports", label: "Import history", group: "Data", icon: History },
+  { href: "/imports", label: "Data hub", group: "Data", icon: History },
   { href: "/settings/profile", label: "Profile settings", group: "Data", icon: Settings }
 ];

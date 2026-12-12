@@ -94,7 +94,15 @@ Use `.env.agent.example` only for local development. Its secrets are intentional
 
 ## Importing a GPX or ZIP
 
-On web or Android, choose a GPX or ZIP file and review the preview before importing. Geostats suggests **My Finds** or **My Hides** when the file matches your profile or contains personal find dates. If a preview is unavailable, choose an import type and confirm to queue the file for processing. **Cache list** imports add waypoints for Travel. Import history shows the processed counts and warnings and lets you retry a failed upload.
+Open **Data hub** for the most recent successful imports by source, import history, retries and missing information. The hub shows up to 100 caches with the most missing fields. A missing hint can mean the owner did not publish one. Open the listing in your own browser or import a newer GPX to fill gaps.
+
+On web or Android, choose one or more GPX or ZIP files. You can also drop files on the website. Review each file before importing. Geostats suggests **My Finds** or **My Hides** when the file matches your profile or contains personal find dates. If a preview is unavailable, choose an import type and confirm to queue the file for processing. **Cache list** imports add waypoints for Travel. Import history shows the processed counts and warnings and lets you retry a failed upload.
+
+Previews compare listing metadata against this account's private cache records. Counts can change if another import finishes during review. Logs, finds and puzzle text are outside this comparison. The receipt counts cache records written during processing, including changes to raw waypoint data. The app shows completion and failure notices while open.
+
+The API normally stores the file once and queues the same bytes after confirmation. A staged preview reserves quota for up to 15 minutes. Cancel releases the reservation and abandoned files are cleaned up automatically. If preview capacity or file size prevents staging, confirmation uploads the original file directly.
+
+Android 0.3.1 adds GPX and ZIP to **Share → Geostats**. Shared files require acceptance in the signed-in account. The inbox keeps local copies for that server and account until queued or removed, including across restarts. It accepts up to 50 MiB per file and 256 MiB in total. Keep Import Data open to automatically retry a disconnected preview, or tap **Review** later. The final import always requires confirmation.
 
 Each account can hold up to 10 pending imports and 50 source files totaling 256 MiB. Geostats removes completed source files after one day and failed source files after seven days. Import history and processed data remain available after the files expire. To retry an expired import, upload the file again.
 
@@ -484,13 +492,13 @@ The quickest way to add a mystery on your phone is **Geocaching → Share → Ge
 
 Geostats does not require or use Geocaching API partner access. For a new GC code, the phone app opens the cache in an on-device browser. Sign in on Geocaching there if needed. The listing imports automatically when its name, coordinates, and description are available, or you can tap **Import this page**. Puzzle text, hints as shown, and image links are included for AI sharing. Sign-in and membership restrictions remain in effect; the app never invents missing coordinates.
 
-The Geocaching session stays on the phone. The capture reads cache-page content, not cookies, passwords, tokens, or browser storage. Only the selected cache data is saved through your existing private mystery sync. On the web, enter a GC code to open its Geocaching page and use **Import to Geostats** from the browser helper. Review and confirm the proposed listing changes in Geostats. Refreshing a listing preserves existing solutions, notes, clues, and attempts.
+The Geocaching session stays on the phone. The capture reads cache-page content, not cookies, passwords, tokens, or browser storage. Only the selected cache data is saved through your existing private mystery sync. On the web, enter a GC code to open its Geocaching page and use **Import to Geostats** from the browser helper. Helper 2.14.0 also supports **Alt+Shift+G** on a cache page. Review and confirm the proposed listing changes in Geostats. Refreshing a listing preserves existing solutions, notes, clues, and attempts.
 
-For bulk imports, expand **Import a GPX file** and tap **Choose GPX file**. Use a downloaded Geocaching GPX or an extracted Pocket Query GPX. Mystery/Unknown caches, published coordinates, puzzle text, and hints are imported. Existing GC codes are skipped. Files must be under 10 MB; listings that exceed the account sync limit are skipped. Bulk import waits for account sync to load and uses only the remaining space within the 500 owned-mystery limit. Excess entries are reported and are not queued for endless sync retries.
+For bulk imports, expand **Import a GPX file** and tap **Choose GPX file**. Use a downloaded Geocaching GPX or an extracted Pocket Query GPX. Mystery/Unknown caches, published coordinates, puzzle text, and hints are imported. For existing owned mysteries, a nonempty GPX description refreshes puzzle text and new hints are added. Solutions, notes, clues, images and attempts are preserved. Shared puzzles are unchanged. Files must be under 10 MB; listings that exceed the account sync limit are skipped. Bulk import waits for account sync to load and uses only the remaining space within the 500 owned-mystery limit. Excess entries are reported and are not queued for endless sync retries.
 
 Open a mystery and tap **Share with AI** to choose an installed app from the phone's share menu, or **Copy for AI** to copy and paste. Both include cache details, clues, notes, and previous attempts. Attach puzzle images separately.
 
-Incoming sharing requires a new native build of mobile version **0.3.0**, plus the API containing `GET /mysteries/lookup/:gcCode`. It cannot be enabled through an OTA update to 0.2.0. Android accepts text and URL shares; the iOS build includes a text/URL share extension. Paste and copy do not depend on incoming-share support.
+Text and URL sharing requires mobile version **0.3.0** or later and the API containing `GET /mysteries/lookup/:gcCode`. Android file sharing requires a new native **0.3.1** build. An OTA update alone cannot register the additional file types. Android accepts text, URL, GPX and ZIP shares; the iOS build includes a text/URL share extension. Paste and copy do not depend on incoming-share support.
 
 - By default it targets the Android emulator alias `http://10.0.2.2:3001`, so a local `expo start` works against a local API without extra config.
 - To point a device or Expo Go session at the hosted API instead, set `EXPO_PUBLIC_API_URL=https://geostats-api.hampusek.com` before starting Expo.
@@ -616,6 +624,8 @@ builds do not create a release.
 - Opt-in group challenges and small leaderboards for clubs, trips, and events.
 
 ### GSAK connector setup and updates
+
+GSAK sync is manual. The connector launches a desktop application and can close it after syncing, so Geostats never schedules it in the background.
 
 On the Windows PC running GSAK, download the connector from Imports, open the
 `.gsk` file, and choose **Install the macro**. Then click **Import from GSAK** in

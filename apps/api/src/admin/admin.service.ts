@@ -8,7 +8,7 @@ import { AuthUser, ImportSource, ImportStatus, canonicalCacheTypeName } from "@g
 import { Prisma } from "@geostats/db";
 import { AuthService } from "../auth/auth.service";
 import { PrismaService } from "../common/prisma.service";
-import { claimFailedImportRetry } from "../imports/import-storage";
+import { claimFailedImportRetry, visibleImport } from "../imports/import-storage";
 import {
   ImportQueueRejectedError,
   ImportQueueService,
@@ -260,7 +260,7 @@ export class AdminService {
       this.prisma.trackable.count(),
       this.prisma.challengeChecker.count(),
       this.prisma.mysteryWorkspace.count(),
-      this.prisma.import.count({ where: { createdAt: { gte: weekAgo } } }),
+      this.prisma.import.count({ where: { ...visibleImport, createdAt: { gte: weekAgo } } }),
       this.prisma.pendingObjectDeletion.count(),
       this.prisma.user.findMany({
         orderBy: { createdAt: "desc" },
@@ -271,10 +271,11 @@ export class AdminService {
           email: true,
           createdAt: true,
           profile: { select: { gcUsername: true } },
-          _count: { select: { finds: true, hides: true, imports: true } },
+          _count: { select: { finds: true, hides: true, imports: { where: visibleImport } } },
         },
       }),
       this.prisma.import.findMany({
+        where: visibleImport,
         orderBy: { createdAt: "desc" },
         take: 8,
         select: {
@@ -291,6 +292,7 @@ export class AdminService {
         },
       }),
       this.prisma.import.groupBy({
+        where: visibleImport,
         by: ["status"],
         _count: { _all: true },
       }),
@@ -613,9 +615,10 @@ export class AdminService {
       this.positiveInteger(pageSizeValue, DEFAULT_PAGE_SIZE),
       MAX_PAGE_SIZE,
     );
-    const where: Prisma.ImportWhereInput = normalizedStatus
-      ? { status: normalizedStatus as ImportStatus }
-      : {};
+    const where: Prisma.ImportWhereInput = {
+      ...visibleImport,
+      ...(normalizedStatus ? { status: normalizedStatus as ImportStatus } : {})
+    };
     const [total, rows] = await Promise.all([
       this.prisma.import.count({ where }),
       this.prisma.import.findMany({
@@ -723,7 +726,7 @@ export class AdminService {
             select: {
               finds: true,
               hides: true,
-              imports: true,
+              imports: { where: visibleImport },
               trackables: true,
             },
           },

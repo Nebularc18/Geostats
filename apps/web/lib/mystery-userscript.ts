@@ -5,7 +5,7 @@ import { locationFromCachePageMetadata } from "./mystery-area.ts";
 import { locationFromPageSources } from "./mystery-page-location.ts";
 import { personalCacheNoteEditorFromPage, personalCacheNoteFromPage } from "./mystery-personal-note.ts";
 
-export const MYSTERY_USERSCRIPT_VERSION = "2.13.0";
+export const MYSTERY_USERSCRIPT_VERSION = "2.14.0";
 
 export function userscript(appOrigin: string) {
   return `// ==UserScript==
@@ -925,11 +925,19 @@ export function userscript(appOrigin: string) {
     button.id = "geostats-mystery-import";
     button.type = "button";
     button.textContent = "Import to Geostats";
+    button.title = "Review this listing in Geostats (Alt+Shift+G)";
+    button.setAttribute("aria-keyshortcuts", "Alt+Shift+G");
     button.addEventListener("click", importCache);
     Object.assign(button.style, { position: "fixed", right: "22px", bottom: "22px", zIndex: "2147483646", padding: "12px 17px", border: "1px solid #79d99d", borderRadius: "9px", color: "#07110b", background: "#5fbf85", boxShadow: "0 12px 35px rgba(0,0,0,.3)", cursor: "pointer", font: "700 14px system-ui" });
     document.body.appendChild(button);
   }
 
+  document.addEventListener("keydown", (event) => {
+    if (event.defaultPrevented || event.repeat || !event.altKey || !event.shiftKey || event.code !== "KeyG"
+        || event.target?.closest?.("input,textarea,select,[contenteditable]")) return;
+    event.preventDefault();
+    importCache();
+  });
   addButton();
   addSyncPanel();
   addNoteSyncPanel();
