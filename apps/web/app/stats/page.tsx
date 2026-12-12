@@ -970,10 +970,16 @@ const reports = [
 ] as const;
 
 export default function StatsPage() {
-  const [report, setReport] = useState("overview");
+  type Report = (typeof reports)[number][0];
+  const [report, setReport] = useState<Report>("overview");
+  const [visited, setVisited] = useState<Report[]>([]);
   const [error, setError] = useState(false);
   useEffect(() => {
-    const readReport = () => setReport(reports.find(([id]) => "#" + id === location.hash)?.[0] ?? "overview");
+    const readReport = () => {
+      const current = reports.find(([id]) => "#" + id === location.hash)?.[0] ?? "overview";
+      setReport(current);
+      setVisited((previous) => previous.includes(current) ? previous : [...previous, current]);
+    };
     readReport();
     window.addEventListener("hashchange", readReport);
     return () => window.removeEventListener("hashchange", readReport);
@@ -1024,8 +1030,8 @@ export default function StatsPage() {
         <p role="status">Loading statistics…</p>
       ) : (
         <>
-          {report === "overview" && (
-            <>
+          {visited.includes("overview") && (
+            <div hidden={report !== "overview"}>
               <section className="stat-grid">
                 <StatCard label="Total finds" value={stats?.totalFinds ?? 0} />
                 <StatCard label="Longest streak" value={stats?.streaks?.longest ?? 0} detail="days" />
@@ -1048,10 +1054,10 @@ export default function StatsPage() {
                 </div>
               </section>
               <BreakdownStatsPanel stats={stats} />
-            </>
+            </div>
           )}
-          {report === "ratings" && (
-            <>
+          {visited.includes("ratings") && (
+            <div hidden={report !== "ratings"}>
               <section className="panel">
                 <div className="panel-heading">
                   <h2>Difficulty / Terrain</h2>
@@ -1063,16 +1069,24 @@ export default function StatsPage() {
                 />
               </section>
               <WayTo81Panel entries={stats?.wayTo81 ?? []} />
-            </>
+            </div>
           )}
-          {report === "places" && (
-            <>
+          {visited.includes("places") && (
+            <div hidden={report !== "places"}>
               <HomeDistancePanel distanceStats={stats?.distanceStats} />
               <ExtremeCachesPanel />
-            </>
+            </div>
           )}
-          {report === "dates" && <DateGridPanel stats={stats} />}
-          {report === "owners" && <OwnerPanel owners={stats?.ownerBuckets ?? []} />}
+          {visited.includes("dates") && (
+            <div hidden={report !== "dates"}>
+              <DateGridPanel stats={stats} />
+            </div>
+          )}
+          {visited.includes("owners") && (
+            <div hidden={report !== "owners"}>
+              <OwnerPanel owners={stats?.ownerBuckets ?? []} />
+            </div>
+          )}
         </>
       )}
     </AppShell>

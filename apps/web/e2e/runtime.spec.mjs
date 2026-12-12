@@ -835,3 +835,47 @@ test("Field Kit opens the file picker without widening the page", async ({ page 
   await preview.click();
   expect(await (await chooser).element().getAttribute("accept")).toBe(".gpx,.csv");
 });
+
+test("statistics keeps country and region when switching reports", async ({ page }) => {
+  const { port, apiUrl } = installations[0];
+  const origin = `http://127.0.0.1:${port}`;
+  const requests = [];
+  await page.route(apiUrl + "/**", (route) => {
+    const { pathname, searchParams } = new URL(route.request().url());
+    const responses = {
+      "/profile": { profile: { userId: "user-1" } },
+      "/auth/me": { user: { id: "user-1" } },
+      "/imports": { imports: [] },
+      "/stats/summary": { stats: { totalFinds: 1 } }
+    };
+    if (pathname === "/stats/extreme-caches") {
+      const selectedCountry = searchParams.get("country");
+      requests.push(searchParams.toString());
+      responses[pathname] = {
+        countries: ["Norway", "Sweden"],
+        selectedCountry,
+        referenceRegions: selectedCountry === "Sweden" ? ["Skåne"] : []
+      };
+    }
+    return route.fulfill({
+      headers: { "access-control-allow-origin": origin, "access-control-allow-credentials": "true" },
+      json: responses[pathname] ?? {}
+    });
+  });
+  await page.goto(origin + "/stats#ratings");
+  await expect(page.getByRole("heading", { name: "Difficulty / Terrain" })).toBeVisible();
+  expect(requests).toEqual([]);
+  const places = page.getByRole("link", { name: "Distance & extremes" });
+  await places.click();
+  const country = page.getByRole("combobox", { name: "Country", exact: true });
+  const region = page.getByRole("combobox", { name: "Region", exact: true });
+  await country.selectOption("Sweden");
+  await region.selectOption("Skåne");
+  await expect.poll(() => requests.length).toBe(3);
+  await page.getByRole("link", { name: "Difficulty & terrain" }).click();
+  await expect(country).toBeHidden();
+  await page.goBack();
+  await expect(country).toHaveValue("Sweden");
+  await expect(region).toHaveValue("Skåne");
+  expect(requests).toEqual(["", "country=Sweden", "country=Sweden&region=Sk%C3%A5ne"]);
+});
