@@ -192,7 +192,7 @@ test(
       assert.equal(recovered.status, ImportStatus.COMPLETED);
       assert.equal(recovered.leaseToken, null);
       assert.equal(recovered.recoveryAttempts, 1);
-      assert.deepEqual(recovered.receipt, { caches: FIND_COUNT, finds: FIND_COUNT, hides: 0, skippedWaypoints: 0, unmatchedFinds: 0 });
+      assert.deepEqual(recovered.receipt, { changedRecords: 0, caches: FIND_COUNT, finds: FIND_COUNT, hides: 0, skippedWaypoints: 0, unmatchedFinds: 0 });
 
       const countBatches = wrapFindCreateManyFailure(prisma, 2);
       await assert.rejects(

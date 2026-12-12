@@ -30,7 +30,7 @@ module.exports = function expoConfig(assetRoot) {
       name: "Geostats",
       slug: "geostats",
       scheme: "geostats",
-      version: "0.3.0",
+      version: "0.3.1",
       runtimeVersion: { policy: "appVersion" },
       updates: {
         url: `https://u.expo.dev/${projectId}`,
@@ -45,7 +45,7 @@ module.exports = function expoConfig(assetRoot) {
       },
       android: {
         package: "com.hampu.geostats",
-        versionCode: 6,
+        versionCode: 7,
         adaptiveIcon: {
           backgroundColor: "#07110d",
           foregroundImage: `${assetRoot}/android-icon-foreground.png`,
@@ -69,7 +69,8 @@ module.exports = function expoConfig(assetRoot) {
           {
             android: {
               enabled: true,
-              singleShareMimeTypes: ["text/plain", "text/uri-list"],
+              singleShareMimeTypes: ["text/plain", "text/uri-list", "application/gpx+xml", "application/zip", "application/x-zip-compressed", "application/xml", "text/xml"],
+              multipleShareMimeTypes: ["application/gpx+xml", "application/zip", "application/x-zip-compressed", "application/xml", "text/xml"],
             },
             ios: {
               enabled: true,

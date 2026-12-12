@@ -2,7 +2,7 @@ import type { CacheImportMode, CacheImportPreviewResult } from "@geostats/shared
 
 export type UploadKind = "cache" | "csv" | "trackable";
 
-type UploadAsset = {
+export type UploadAsset = {
   name: string;
   uri: string;
   mimeType?: string;
@@ -63,7 +63,8 @@ type CacheImportRequest = <T>(path: string, body: FormData, signal?: AbortSignal
 
 export function createCacheImportFlow(
   { pick, createFile }: Pick<UploadDependencies, "pick" | "createFile">,
-  onChange: (state: CacheImportState) => void
+  onChange: (state: CacheImportState) => void,
+  onQueued?: (id: string) => void
 ) {
   let state: CacheImportState = { review: null, busy: null, message: null };
   let operation: AbortController | null = null;
@@ -84,22 +85,31 @@ export function createCacheImportFlow(
     operation = null;
   }
 
+  let staged: { id: string; request: CacheImportRequest } | undefined;
+  function discard() {
+    if (staged) void staged.request("/imports/" + encodeURIComponent(staged.id) + "/discard", new FormData()).catch(() => undefined);
+    staged = undefined;
+  }
+
   return {
-    async choose(request: CacheImportRequest) {
+    async choose(request: CacheImportRequest, selected?: UploadAsset) {
       if (operation) return;
       const current = new AbortController();
       operation = current;
       update({ busy: "picking" });
       try {
-        const picked = await pick(cacheImportPickerOptions);
+        const picked = selected ? { canceled: false, assets: [selected] } : await pick(cacheImportPickerOptions);
         if (picked.canceled || current.signal.aborted) return;
+        discard();
         const asset = picked.assets[0];
         update({ review: null, message: null });
         if (!asset || !/\.(gpx|zip)$/i.test(asset.name)) throw new Error("Choose a GPX or ZIP file.");
         update({ busy: "reading" });
         const body = cacheImportForm(asset, createFile(asset.uri));
+        body.append("stage", "1");
         const preview = await request<CacheImportPreviewResult>("/imports/preview", body, current.signal);
         if (!current.signal.aborted) {
+          if (preview.previewId) staged = { id: preview.previewId, request };
           const mode = "previewUnavailable" in preview ? null : preview.suggestedMode;
           update({ review: { asset, preview, mode } });
         }
@@ -116,6 +126,7 @@ export function createCacheImportFlow(
     cancel() {
       if (state.busy === "uploading") return;
       stop();
+      discard();
       update({ review: null, busy: null, message: null });
     },
     async confirm(request: CacheImportRequest) {
@@ -125,9 +136,13 @@ export function createCacheImportFlow(
       operation = current;
       update({ busy: "uploading", message: null });
       try {
-        const body = cacheImportForm(review.asset, createFile(review.asset.uri), review.mode);
-        const { import: job } = await request<{ import: { status: string } }>("/imports/upload", body);
-        if (current.signal.aborted) return false;
+        const id = review.preview.previewId;
+        const body = id ? new FormData() : cacheImportForm(review.asset, createFile(review.asset.uri), review.mode);
+        if (id) body.append("purpose", review.mode);
+        const { import: job } = await request<{ import: { id: string; status: string } }>(id ? "/imports/" + encodeURIComponent(id) + "/confirm" : "/imports/upload", body);
+        staged = undefined;
+        if (job.id) onQueued?.(job.id);
+        if (current.signal.aborted) return true;
         update({
           review: null,
           message: job.status === "FAILED"
@@ -142,7 +157,7 @@ export function createCacheImportFlow(
         finish(current);
       }
     },
-    dispose: stop
+    dispose() { stop(); if (state.busy !== "uploading") discard(); }
   };
 }
 

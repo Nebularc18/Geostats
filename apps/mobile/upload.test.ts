@@ -212,3 +212,58 @@ test("picker and network failures are shown to the user", async () => {
     assert.match(harness.messages.at(-1) ?? "", /Picker unavailable|Upload rejected/);
   }
 });
+
+test("a saved inbox file reuses its preview and queues without another file upload", async () => {
+  const { flow } = cacheFlowHarness(async () => { throw new Error("Unexpected picker"); });
+  const calls: string[] = [];
+  async function request<T>(path: string, body: FormData) {
+    calls.push(path);
+    if (path === "/imports/preview") {
+      assert.equal(body.get("stage"), "1");
+      assert.ok(body.has("file"));
+      return { ...cachePreview, previewId: "saved", suggestedMode: "finds" } as T;
+    }
+    assert.equal(body.has("file"), false);
+    assert.equal(body.get("purpose"), "finds");
+    return { import: { id: "saved", status: "QUEUED" } } as T;
+  }
+  await flow.choose(request, pickedZip.assets[0]);
+  assert.equal(await flow.confirm(request), true);
+  assert.deepEqual(calls, ["/imports/preview", "/imports/saved/confirm"]);
+});
+
+test("cancel releases the staged file without confirming it", async () => {
+  const { flow } = cacheFlowHarness();
+  const calls: string[] = [];
+  await flow.choose(async <T>(path: string) => {
+    calls.push(path);
+    return { ...cachePreview, previewId: "temp" } as T;
+  });
+  flow.cancel();
+  flow.dispose();
+  assert.deepEqual(calls, ["/imports/preview", "/imports/temp/discard"]);
+});
+
+test("confirm finishes onQueued and returns true even if the screen disposes mid-request", async () => {
+  const queued: string[] = [];
+  const states: CacheImportState[] = [];
+  const flow = createCacheImportFlow(
+    {
+      pick: async () => pickedZip,
+      createFile: () => new Blob(["zip contents"], { type: "application/zip" })
+    },
+    (state) => { states.push(state); },
+    (id) => { queued.push(id); }
+  );
+  await flow.choose(async <T>() => ({ ...cachePreview, previewId: "saved", suggestedMode: "finds" }) as T);
+  let resolveConfirm!: (value: { import: { id: string; status: string } }) => void;
+  const confirmPromise = flow.confirm(<T>() => new Promise<T>((resolve) => {
+    resolveConfirm = resolve as unknown as typeof resolveConfirm;
+  }));
+  flow.dispose();
+  const stateCountAtDispose = states.length;
+  resolveConfirm({ import: { id: "job-42", status: "QUEUED" } });
+  assert.equal(await confirmPromise, true);
+  assert.deepEqual(queued, ["job-42"]);
+  assert.equal(states.length, stateCountAtDispose);
+});

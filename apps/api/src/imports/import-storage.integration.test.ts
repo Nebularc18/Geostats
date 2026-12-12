@@ -1,3 +1,6 @@
+import { mkdtemp, writeFile, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import test from "node:test";
@@ -159,5 +162,53 @@ test("account deletion collects a source file reserved by an in-flight upload", 
     await portability["cleanupPendingObjects"]();
     assert.equal(objects.size, 0);
     await assert.rejects(controller.upload(user, file), isStatus(404));
+  });
+});
+
+test("staged previews are private, single-use, cancellable and expire without a history entry", { skip: !databaseUrl }, async () => {
+  await withAccount(async (prisma, user) => {
+    const dir = await mkdtemp(join(tmpdir(), "geostats-staged-"));
+    const path = join(dir, "test.gpx");
+    const xml = '<gpx><wpt lat="57" lon="15"><name>GC123</name><groundspeak:cache><groundspeak:name>Puzzle</groundspeak:name></groundspeak:cache></wpt></gpx>';
+    const objects = new Set<string>();
+    const storage = {
+      putObject: async (key: string) => objects.add(key),
+      deleteObject: async (key: string) => objects.delete(key)
+    };
+    const jobs: string[] = [];
+    const queue = { enqueue: async (job: { importId: string }) => jobs.push(job.importId) };
+    const controller = new ImportsController(prisma, storage as never, queue as never);
+    const stage = async () => {
+      const result = await controller.preview(user, { originalname: "test.gpx", path, size: xml.length } as Express.Multer.File, "1");
+      assert.ok(result.previewId && !("previewUnavailable" in result));
+      assert.deepEqual(result.comparison, { added: 1, changed: 0, unchanged: 0, incomplete: 1 });
+      assert.equal("records" in result, false);
+      return result.previewId;
+    };
+    try {
+      await writeFile(path, xml);
+      const id = await stage();
+      assert.equal((await controller.list(user)).imports.length, 0);
+      assert.equal(jobs.length, 0);
+      const other = { ...user, id: randomUUID() };
+      await controller.discard(other, id);
+      await assert.rejects(controller.confirm(other, id, "finds"), isStatus(404));
+      await assert.rejects(controller.confirm(user, id, "invalid"), isStatus(400));
+      const results = await Promise.allSettled([controller.confirm(user, id, "hides"), controller.confirm(user, id, "hides")]);
+      assert.equal(results.filter(result => result.status === "fulfilled").length, 1);
+      assert.deepEqual(jobs, [id]);
+      assert.equal((await controller.list(user)).imports[0].source, "MY_HIDES_GPX");
+      await controller.discard(user, await stage());
+      assert.equal(objects.size, 1);
+      const expired = await stage();
+      await prisma.import.update({ where: { id: expired }, data: { updatedAt: new Date(Date.now() - ABANDONED_UPLOAD_RETENTION_MS - 1000) } });
+      await assert.rejects(controller.confirm(user, expired, "finds"), isStatus(404));
+      await new ImportRecoveryService(prisma, queue as never, storage as never).cleanupExpiredObjects();
+      assert.equal(objects.size, 1);
+      assert.equal(await prisma.import.count({ where: { userId: user.id } }), 1);
+      assert.equal((await controller.hub(user)).total, 0);
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
   });
 });

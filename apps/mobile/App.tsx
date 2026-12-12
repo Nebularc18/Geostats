@@ -25,9 +25,10 @@ import {
   MAX_TRAVEL_DIRECTIONS_STOPS, countryCodeOverride, countryNameKey, isTurkeyScratchCountry, mysteryFinalCoordinate, moveTravelStop, normalizeAccountTravelPlan, normalizeTravelPlan,
   splitWorldTerritories, TURKEY_REGION_BOUNDARY_SOURCE, type ScratchBoundarySource, travelPlanDirectionsUrl, travelPlanGpx, type AccountTravelPlan, type TravelPlan, WORLD_COUNTRY_GEOJSON_URL, worldTerritory
 } from "@geostats/shared";
-import { CACHE_IMPORT_MODES, DEFAULT_MYSTERY_AI_CHECKER_MODE, formatCacheImportPreview, formatImportReceipt, isSafeMysteryAttempt, isSafeMysterySnapshot, type ImportReceipt, MAX_MYSTERY_WORKSPACES_PER_OWNER, MYSTERY_AI_CHECKER_MODE_OPTIONS, type MysteryAiCheckerMode, normalizeMysteryListing, parseCoordinate, type MysteryListing, type MergeableMysteryCache, stableJsonStringify } from "@geostats/shared";
-import { createCacheImportFlow, pickAndUploadDocument, type CacheImportState } from "./upload";
-import { MAX_MYSTERY_GPX_BYTES, mysteryAiPrompt, mysteryCodeFromText, parseMysteryGpx, selectMysteryImports } from "./mystery-tools";
+import { CACHE_IMPORT_MODES, DEFAULT_MYSTERY_AI_CHECKER_MODE, formatCacheImportPreview, formatImportReceipt, isSafeMysteryAttempt, isSafeMysterySnapshot, type ImportHub, type ImportReceipt, MAX_MYSTERY_WORKSPACES_PER_OWNER, MYSTERY_AI_CHECKER_MODE_OPTIONS, type MysteryAiCheckerMode, normalizeMysteryListing, parseCoordinate, type MysteryListing, type MergeableMysteryCache, stableJsonStringify } from "@geostats/shared";
+import { openImportInbox } from "./import-inbox";
+import { type UploadAsset, createCacheImportFlow, pickAndUploadDocument, type CacheImportState } from "./upload";
+import { MAX_MYSTERY_GPX_BYTES, mysteryAiPrompt, mysteryCodeFromText, parseMysteryGpx, refreshMysteryListing, selectMysteryImports } from "./mystery-tools";
 import { groupTrackableJourneyPoints, hasNativeMapSupport, scratchMapGeometryBudget, SCRATCH_WORLD_REGION, selectNativeMapPoints } from "./mobile-map";
 import { formatShortDt, ftfRowToListPoint, ftfRowToMapPoint, hasDtData } from "./ftf-points";
 import { schedulePostImportStatsRefresh } from "./import-refresh";
@@ -119,7 +120,7 @@ type OwnedMysterySnapshot = {
   revision: number;
   sharedWith: AppUser[];
 };
-type IncomingMysteryShare = { id: number; text: string };
+type IncomingMysteryShare = { id: number; text: string; files?: UploadAsset[] };
 type MysterySyncMetadata = { revision: number; fingerprint: string; fields?: Record<MysterySyncField, string> };
 type Position = [number, number];
 type PolygonCoordinates = Position[][];
@@ -269,7 +270,7 @@ const screenDetails: Record<ScreenId, { label: string; eyebrow: string; icon: st
   travel: { label: "Trip Planner", eyebrow: "Build a caching route", icon: "↗" },
   challenges: { label: "Challenges", eyebrow: "Check challenge caches", icon: "🏅" },
   upload: { label: "Import Data", eyebrow: "Add caches to your archive", icon: "+" },
-  imports: { label: "Import History", eyebrow: "Processing and recent files", icon: "↻" }
+  imports: { label: "Data hub", eyebrow: "Processing and recent files", icon: "↻" }
 };
 
 const primaryScreens: ScreenId[] = ["dashboard", "map", "field", "stats", "explore"];
@@ -1441,17 +1442,43 @@ export default function App() {
   const [profileChecked, setProfileChecked] = useState(false);
   const [profileLoadError, setProfileLoadError] = useState<string | null>(null);
   const [screen, setScreen] = useState<ScreenId>("dashboard");
+  const [jobs, setJobs] = useState<string[]>([]);
+  const [importNotice, setImportNotice] = useState("");
+  useEffect(() => {
+    if (!session || !jobs.length) return;
+    let active = true;
+    const timer = setInterval(async () => {
+      if (AppState.currentState !== "active") return;
+      try {
+        const { imports } = await apiFetchWithTimeout<{ imports: ImportListItem[] }>(apiBaseUrl, "/imports", session.token);
+        if (!active) return;
+        const finished = imports.filter(item => jobs.includes(item.id) && ["FAILED", "COMPLETED"].includes(item.status));
+        const visible = new Set(imports.map(item => item.id));
+        if (jobs.some(id => !visible.has(id))) setJobs(current => current.filter(id => !jobs.includes(id) || visible.has(id)));
+        if (!finished.length) return;
+        invalidateStatsSummary(apiBaseUrl, session.token);
+        setImportNotice(finished.map(item => item.fileName + (item.status === "FAILED" ? " failed" : " completed")).join(" · "));
+        setJobs(current => current.filter(id => !finished.some(item => item.id === id)));
+      } catch { /* Retry when the app is online again. */ }
+    }, 5000);
+    return () => { active = false; clearInterval(timer); };
+  }, [jobs, session, apiBaseUrl]);
   const [incomingMysteryShare, setIncomingMysteryShare] = useState<IncomingMysteryShare | null>(null);
   const lastIncomingShare = useRef("");
   useEffect(() => {
     if (Platform.OS === "web") return;
     function receiveShare() {
       try {
-        const payloads = Sharing.getSharedPayloads().filter((item) => item.shareType === "text" || item.shareType === "url");
-        const text = payloads.map((item) => item.value).join("\n").trim();
+        const payloads = Sharing.getSharedPayloads();
+        const files = payloads.filter(item => item.value.startsWith("content://") && item.mimeType !== "text/plain").map((item, index) => {
+          const extension = item.mimeType?.includes("zip") ? "zip" : "gpx";
+          const name = item.value.split("/").pop() ?? "";
+          return { uri: item.value, name: /\.(zip|gpx)$/i.test(name) ? name : `Shared-${index + 1}.${extension}` };
+        });
+        const text = files.length ? JSON.stringify(files) : payloads.filter(item => item.shareType === "text" || item.shareType === "url").map(item => item.value).join("\n").trim();
         if (!text || text === lastIncomingShare.current) return;
         lastIncomingShare.current = text;
-        setIncomingMysteryShare({ id: Date.now(), text });
+        setIncomingMysteryShare({ id: Date.now(), text, files: files.length ? files : undefined });
       } catch {
         // Older native builds and Expo Go may not support incoming shares.
       }
@@ -1461,7 +1488,7 @@ export default function App() {
     return () => subscription.remove();
   }, []);
   useEffect(() => {
-    if (incomingMysteryShare && session && profileChecked && !needsOnboarding) setScreen("mysteries");
+    if (incomingMysteryShare && session && profileChecked && !needsOnboarding) setScreen(incomingMysteryShare.files ? "upload" : "mysteries");
   }, [incomingMysteryShare?.id, session?.user.id, profileChecked, needsOnboarding]);
   function finishIncomingShare(id: number) {
     if (incomingMysteryShare?.id !== id || lastIncomingShare.current !== incomingMysteryShare.text) return;
@@ -1558,6 +1585,8 @@ export default function App() {
     invalidateStatsSummary(undefined, undefined, { notify: false });
     clearImportStatusTracking();
     const generation = ++sessionGenerationRef.current;
+    setJobs([]);
+    setImportNotice("");
     setSigningOut(true);
     setSession(null);
     setProfileChecked(false);
@@ -1606,13 +1635,16 @@ export default function App() {
             <Text style={styles.avatarText}>{session.user.username.slice(0, 1).toUpperCase()}</Text>
           </Pressable>
         </View>
+        {importNotice && <Pressable accessibilityRole="button" onPress={() => { setImportNotice(""); setScreen("imports"); }}>
+          <Text style={styles.note} accessibilityLiveRegion="polite">{importNotice} · View history</Text>
+        </Pressable>}
         {ownsScrollRoot ? (
           <View style={styles.content}>
-            <ScreenSwitch incomingMysteryShare={incomingMysteryShare} onIncomingShareHandled={finishIncomingShare} apiBaseUrl={apiBaseUrl} screen={screen} token={session.token} userId={session.user.id} username={session.user.username} onNavigate={setScreen} onLogout={logout} onRequestScrollTop={() => contentScrollRef.current?.scrollTo({ y: 0, animated: false })} />
+            <ScreenSwitch onQueued={id => setJobs(previous => [...previous, id])} incomingMysteryShare={incomingMysteryShare} onIncomingShareHandled={finishIncomingShare} apiBaseUrl={apiBaseUrl} screen={screen} token={session.token} userId={session.user.id} username={session.user.username} onNavigate={setScreen} onLogout={logout} onRequestScrollTop={() => contentScrollRef.current?.scrollTo({ y: 0, animated: false })} />
           </View>
         ) : (
           <ScrollView ref={contentScrollRef} key={screen} style={styles.content} contentContainerStyle={styles.contentInner} showsVerticalScrollIndicator={false}>
-            <ScreenSwitch incomingMysteryShare={incomingMysteryShare} onIncomingShareHandled={finishIncomingShare} apiBaseUrl={apiBaseUrl} screen={screen} token={session.token} userId={session.user.id} username={session.user.username} onNavigate={setScreen} onLogout={logout} onRequestScrollTop={() => contentScrollRef.current?.scrollTo({ y: 0, animated: false })} />
+            <ScreenSwitch onQueued={id => setJobs(previous => [...previous, id])} incomingMysteryShare={incomingMysteryShare} onIncomingShareHandled={finishIncomingShare} apiBaseUrl={apiBaseUrl} screen={screen} token={session.token} userId={session.user.id} username={session.user.username} onNavigate={setScreen} onLogout={logout} onRequestScrollTop={() => contentScrollRef.current?.scrollTo({ y: 0, animated: false })} />
           </ScrollView>
         )}
         <View style={styles.bottomNav}>
@@ -1633,7 +1665,7 @@ export default function App() {
   return <SafeAreaProvider>{content}</SafeAreaProvider>;
 }
 
-function ScreenSwitch({ incomingMysteryShare, onIncomingShareHandled, apiBaseUrl, screen, token, userId, username, onNavigate, onLogout, onRequestScrollTop }: { incomingMysteryShare: IncomingMysteryShare | null; onIncomingShareHandled: (id: number) => void; apiBaseUrl: string; screen: ScreenId; token: string; userId: string; username: string; onNavigate: (screen: ScreenId) => void; onLogout: () => void; onRequestScrollTop: () => void }) {
+function ScreenSwitch({ onQueued, incomingMysteryShare, onIncomingShareHandled, apiBaseUrl, screen, token, userId, username, onNavigate, onLogout, onRequestScrollTop }: { onQueued: (id: string) => void; incomingMysteryShare: IncomingMysteryShare | null; onIncomingShareHandled: (id: number) => void; apiBaseUrl: string; screen: ScreenId; token: string; userId: string; username: string; onNavigate: (screen: ScreenId) => void; onLogout: () => void; onRequestScrollTop: () => void }) {
   if (screen === "dashboard") return <DashboardScreen apiBaseUrl={apiBaseUrl} token={token} username={username} onNavigate={onNavigate} />;
   if (screen === "explore") return <ExploreScreen username={username} onNavigate={onNavigate} />;
   if (screen === "stats") return <StatsScreen apiBaseUrl={apiBaseUrl} token={token} />;
@@ -1647,11 +1679,11 @@ function ScreenSwitch({ incomingMysteryShare, onIncomingShareHandled, apiBaseUrl
   if (screen === "ftf") return <FtfScreen apiBaseUrl={apiBaseUrl} token={token} />;
   if (screen === "hides") return <HidesScreen apiBaseUrl={apiBaseUrl} token={token} />;
   if (screen === "trackables") return <TrackablesScreen apiBaseUrl={apiBaseUrl} token={token} />;
-  if (screen === "mysteries") return <MysteriesScreen incomingShare={incomingMysteryShare} onIncomingShareHandled={onIncomingShareHandled} apiBaseUrl={apiBaseUrl} token={token} userId={userId} onRequestScrollTop={onRequestScrollTop} />;
+  if (screen === "mysteries") return <MysteriesScreen incomingShare={incomingMysteryShare?.files ? null : incomingMysteryShare} onIncomingShareHandled={onIncomingShareHandled} apiBaseUrl={apiBaseUrl} token={token} userId={userId} onRequestScrollTop={onRequestScrollTop} />;
   if (screen === "challenges") return <ChallengesScreen apiBaseUrl={apiBaseUrl} token={token} />;
   if (screen === "travel") return <TravelScreen key={`${apiBaseUrl}:${userId}`} apiBaseUrl={apiBaseUrl} token={token} userId={userId} />;
-  if (screen === "upload") return <UploadScreen key={JSON.stringify([apiBaseUrl, userId])} apiBaseUrl={apiBaseUrl} token={token} />;
-  if (screen === "imports") return <ImportsScreen apiBaseUrl={apiBaseUrl} token={token} />;
+  if (screen === "upload") return <UploadScreen onQueued={onQueued} userId={userId} incoming={incomingMysteryShare} handled={onIncomingShareHandled} key={JSON.stringify([apiBaseUrl, userId])} apiBaseUrl={apiBaseUrl} token={token} />;
+  if (screen === "imports") return <ImportsScreen apiBaseUrl={apiBaseUrl} token={token} onNavigate={onNavigate} onQueued={onQueued} />;
   return <ProfileScreen apiBaseUrl={apiBaseUrl} token={token} onLogout={onLogout} />;
 }
 
@@ -2330,15 +2362,31 @@ function TrackablesScreen({ apiBaseUrl, token }: { apiBaseUrl: string; token: st
   );
 }
 
-function UploadScreen({ apiBaseUrl, token }: { apiBaseUrl: string; token: string }) {
+function UploadScreen({ apiBaseUrl, token, userId, incoming, handled, onQueued }: { onQueued: (id: string) => void; apiBaseUrl: string; token: string; userId: string; incoming: IncomingMysteryShare | null; handled: (id: number) => void }) {
+  const [inbox, setInbox] = useState<Awaited<ReturnType<typeof openImportInbox>>>();
+  const [files, setFiles] = useState<UploadAsset[]>([]);
+  const [saving, setSaving] = useState(false);
+  const alive = useRef(true);
+  const [fileError, setFileError] = useState("");
+  const [retryAsset, setRetryAsset] = useState<UploadAsset>();
+  useEffect(() => {
+    let active = true;
+    void openImportInbox(apiBaseUrl, userId).then(box => {
+      if (active) { setFiles(box.list()); setInbox(box); }
+    }).catch(() => { if (active) setFileError("Could not open the offline inbox."); });
+    return () => { active = false; };
+  }, [apiBaseUrl, userId]);
   const [{ review, busy, message }, setImportState] = useState<CacheImportState>({ review: null, busy: null, message: null });
   const [flow] = useState(() => createCacheImportFlow({
     pick: DocumentPicker.getDocumentAsync,
     createFile: (uri) => new File(uri)
-  }, setImportState));
+  }, setImportState, onQueued));
   const imports = useImports(apiBaseUrl, token);
 
-  useEffect(() => flow.dispose, [flow]);
+  useEffect(() => {
+    alive.current = true;
+    return () => { alive.current = false; flow.dispose(); };
+  }, [flow]);
 
   useEffect(() => {
     if (!hasActiveImports(imports.data.imports)) return;
@@ -2352,15 +2400,86 @@ function UploadScreen({ apiBaseUrl, token }: { apiBaseUrl: string; token: string
     return apiFetch<T>(apiBaseUrl, path, token, { method: "POST", body, signal });
   }
 
+  async function previewFile(asset: UploadAsset) {
+    setRetryAsset(undefined);
+    await flow.choose(async <T,>(path: string, body: FormData, signal?: AbortSignal) => {
+      try { return await request<T>(path, body, signal); }
+      catch (error) {
+        if (path === "/imports/preview" && !signal?.aborted && !(error instanceof ApiError)) setRetryAsset(asset);
+        throw error;
+      }
+    }, asset);
+  }
+
+  useEffect(() => {
+    if (!retryAsset || busy || saving || review) return;
+    let active = true;
+    const timer = setInterval(async () => {
+      if (AppState.currentState !== "active") return;
+      try {
+        await apiFetchWithTimeout(apiBaseUrl, "/auth/me", token);
+        if (active) void previewFile(retryAsset);
+      } catch { /* Keep the local copy until the connection returns. */ }
+    }, 15000);
+    return () => { active = false; clearInterval(timer); };
+  }, [retryAsset, busy, saving, review, apiBaseUrl, token]);
+
+  async function saveFiles(share?: IncomingMysteryShare) {
+    if (!inbox || saving || busy) return;
+    setSaving(true);
+    setFileError("");
+    try {
+      const assets = share?.files ?? (await DocumentPicker.getDocumentAsync({ multiple: true, copyToCacheDirectory: true })).assets;
+      if (!assets?.length || !alive.current) return;
+      const before = new Set(files.map(item => item.uri));
+      await inbox.add(assets);
+      if (!alive.current) return;
+      if (share) handled(share.id);
+      const first = inbox.list().find(item => !before.has(item.uri));
+      if (first && !review) await previewFile(first);
+    } catch (error) {
+      setFileError(error instanceof Error ? error.message : "Could not save files.");
+    } finally {
+      setFiles(inbox.list());
+      setSaving(false);
+    }
+  }
+
+  function removeFile(asset: UploadAsset) {
+    if (!inbox) return;
+    try {
+      if (alive.current && retryAsset?.uri === asset.uri) setRetryAsset(undefined);
+      inbox.remove(asset);
+      if (alive.current) setFiles(inbox.list());
+    } catch { if (alive.current) setFileError("Could not remove local file."); }
+  }
+
   async function confirmImport() {
-    if (await flow.confirm(request)) void imports.refresh().catch(() => undefined);
+    if (!review || !await flow.confirm(request)) return;
+    removeFile(review.asset);
+    if (alive.current) void imports.refresh().catch(() => undefined);
   }
 
   return (
     <>
       <PageTitle eyebrow="Import pipeline" title="Upload cache data" />
       <Panel title="Import a GPX or ZIP">
-        <SecondaryButton label={review ? "Choose another file" : "Choose file"} disabled={busy !== null} onPress={() => void flow.choose(request)} />
+        {incoming?.files && <>
+          <SecondaryButton label={`Save ${incoming.files.length} shared file(s) to this account`} disabled={saving || !!busy || !inbox} onPress={() => void saveFiles(incoming)} />
+          <SecondaryButton label="Dismiss share" disabled={saving} onPress={() => handled(incoming.id)} />
+        </>}
+        <SecondaryButton label={saving ? "Saving…" : "Choose files"} disabled={saving || !!busy || !inbox} onPress={() => void saveFiles()} />
+        <Text style={styles.muted}>Files stay on this device until queued or removed. Review saved files when online. Previews expire after 15 minutes.</Text>
+        {retryAsset && <>
+          <Text style={styles.note}>Waiting for a connection to review {retryAsset.name}. Keep this screen open to retry automatically.</Text>
+          <SecondaryButton label="Stop automatic retry" onPress={() => setRetryAsset(undefined)} />
+        </>}
+        {fileError ? <Text style={styles.danger}>{fileError}</Text> : null}
+        {files.filter(item => item.uri !== review?.asset.uri).map(item => <View key={item.uri}>
+          <Text style={styles.rowTitle}>{item.name}</Text>
+          <SecondaryButton label="Review" disabled={saving || !!busy || !!review} onPress={() => void previewFile(item)} />
+          <SecondaryButton label="Remove from device" disabled={saving || !!busy} onPress={() => removeFile(item)} />
+        </View>)}
         {busy === "reading" ? <>
           <Text style={styles.muted} accessibilityLiveRegion="polite">Reading file…</Text>
           <SecondaryButton label="Cancel" onPress={flow.cancel} />
@@ -2386,8 +2505,11 @@ function UploadScreen({ apiBaseUrl, token }: { apiBaseUrl: string; token: string
   );
 }
 
-function ImportsScreen({ apiBaseUrl, token }: { apiBaseUrl: string; token: string }) {
+function ImportsScreen({ apiBaseUrl, token, onNavigate, onQueued }: {
+  apiBaseUrl: string; token: string; onNavigate: (screen: ScreenId) => void; onQueued: (id: string) => void;
+}) {
   const { data, loading, error, refresh } = useImports(apiBaseUrl, token);
+  const hub = useApi<ImportHub>(apiBaseUrl, token, "/imports/hub", { sources: [], total: 0, issues: [] });
   const [retrying, setRetrying] = useState<string | null>(null);
   const [retryError, setRetryError] = useState<string | null>(null);
 
@@ -2397,6 +2519,7 @@ function ImportsScreen({ apiBaseUrl, token }: { apiBaseUrl: string; token: strin
     setRetryError(null);
     try {
       await apiFetch(apiBaseUrl, `/imports/${encodeURIComponent(id)}/retry`, token, { method: "POST" });
+      onQueued(id);
       await refresh();
     } catch (cause) {
       setRetryError(cause instanceof Error ? cause.message : "Could not retry the import.");
@@ -2404,14 +2527,37 @@ function ImportsScreen({ apiBaseUrl, token }: { apiBaseUrl: string; token: strin
       setRetrying(null);
     }
   }
+  const wasImporting = useRef(false);
   useEffect(() => {
-    if (!hasActiveImports(data.imports)) return;
+    if (!hasActiveImports(data.imports)) {
+      if (wasImporting.current) void hub.refresh();
+      wasImporting.current = false;
+      return;
+    }
+    wasImporting.current = true;
     const interval = setInterval(() => {
       void refresh();
     }, 3000);
     return () => clearInterval(interval);
   }, [data.imports]);
-  return <><PageTitle eyebrow="Background jobs" title="Import history" /><PrimaryButton label="Refresh" onPress={refresh} /><Panel title="Imports"><ImportRows imports={data.imports} onRetry={retry} retrying={retrying} /></Panel><LoadState loading={loading} error={retryError ?? error} /></>;
+  return <><PageTitle eyebrow="Import history" title="Data hub" />
+    <PrimaryButton label="Refresh" onPress={() => { void refresh(); void hub.refresh(); }} />
+    <Panel title="Add data">
+      <SecondaryButton label="GPX, ZIP and saved files" onPress={() => onNavigate("upload")} />
+      <SecondaryButton label="Mystery listings" onPress={() => onNavigate("mysteries")} />
+      <SecondaryButton label="Trackable journeys" onPress={() => onNavigate("trackables")} />
+    </Panel>
+    <Panel title="Last successful imports">
+      {hub.data.sources?.map(item => <Text style={styles.note} key={item.source}>{item.source.replaceAll("_", " ")} · {new Date(item.lastSync).toLocaleString()}</Text>)}
+      <LoadState loading={hub.loading} error={hub.error} />
+    </Panel>
+    <Panel title={`Missing information · ${hub.data.total}`} subtitle="Import a fresh GPX or open a listing and share it to Mysteries. Some listings have no hint.">
+      {hub.data.issues?.map(item => <Pressable key={item.code} onPress={() => void Linking.openURL("https://coord.info/" + encodeURIComponent(item.code))}>
+        <Text style={styles.note}>{item.code} · {item.missing.join(", ")}</Text>
+      </Pressable>)}
+      {hub.data.total > hub.data.issues?.length && <Text style={styles.muted}>Showing the first {hub.data.issues.length} caches.</Text>}
+    </Panel>
+    <Panel title="Imports"><ImportRows imports={data.imports} onRetry={retry} retrying={retrying} /></Panel><LoadState loading={loading} error={retryError ?? error} /></>;
 }
 
 function ChallengesScreen({ apiBaseUrl, token }: { apiBaseUrl: string; token: string }) {
@@ -3185,15 +3331,26 @@ function MysteriesScreen({ incomingShare, onIncomingShareHandled, apiBaseUrl, to
         candidates.push(cache);
       }
       const { added, duplicates, excess } = selectMysteryImports(latestMysteries.current.caches, candidates, latestMysteries.current.accountLoaded);
-      if (added.length) {
-        const next = [...added, ...latestMysteries.current.caches];
+      const byCode = new Map(candidates.map(cache => [cache.gcCode, cache]));
+      let refreshed = 0;
+      const updated = latestMysteries.current.caches.map(cache => {
+        const listing = byCode.get(cache.gcCode.toUpperCase());
+        if (!listing) return cache;
+        const merged = refreshMysteryListing(cache, listing, new Date().toISOString());
+        if (merged === cache) return cache;
+        if (mysterySnapshotByteLength(merged) > MAX_MYSTERY_SNAPSHOT_BYTES || !isSafeMysterySnapshot(merged)) { oversized++; return cache; }
+        refreshed++;
+        return merged;
+      });
+      if (added.length || refreshed) {
+        const next = [...added, ...updated];
         latestMysteries.current = { ...latestMysteries.current, caches: next };
         setCaches(next);
         setQuery("");
         setFilter("all");
         setShowAdd(false);
       }
-      setNotice(`Imported ${added.length} mysteries.${duplicates ? ` ${duplicates} already in your list.` : ""}${skipped ? ` Skipped ${skipped} other, duplicate, or invalid waypoints.` : ""}${oversized ? ` ${oversized} listings were too large to sync.` : ""}${excess ? ` Skipped ${excess} caches because your account can hold ${MAX_MYSTERY_WORKSPACES_PER_OWNER} mysteries. Remove some mysteries before importing more.` : ""}${!mysteries.length ? " Choose a GPX containing Mystery or Unknown caches." : ""}`);
+      setNotice(`Imported ${added.length} mysteries. Refreshed ${refreshed}.${duplicates > refreshed ? ` ${duplicates - refreshed} already in your list.` : ""}${skipped ? ` Skipped ${skipped} other, duplicate, or invalid waypoints.` : ""}${oversized ? ` ${oversized} listings were too large to sync.` : ""}${excess ? ` Skipped ${excess} caches because your account can hold ${MAX_MYSTERY_WORKSPACES_PER_OWNER} mysteries. Remove some mysteries before importing more.` : ""}${!mysteries.length ? " Choose a GPX containing Mystery or Unknown caches." : ""}`);
     } catch (error) {
       if (activeMysteryNamespace.current === namespace) setNotice(error instanceof Error ? error.message : "Could not import mysteries.");
     } finally {
@@ -3400,7 +3557,7 @@ function MysteriesScreen({ incomingShare, onIncomingShareHandled, apiBaseUrl, to
         <View style={styles.flex}><SecondaryButton label="Export solved GPX" onPress={exportSolved} /></View>
       </View>
       <SecondaryButton label={showImportOptions ? "Hide file import" : "Import a GPX file"} onPress={() => setShowImportOptions((value) => !value)} />
-      {showImportOptions ? <Panel title="Import mysteries" subtitle="Download a cache GPX or Pocket Query GPX from Geocaching, then choose it from your phone's Files. Mystery caches, puzzle text, and hints are imported. Existing caches keep their notes and solutions.">
+      {showImportOptions ? <Panel title="Import mysteries" subtitle="Download a cache GPX or Pocket Query GPX from Geocaching, then choose it from your phone's Files. Mystery caches, puzzle text, and hints are imported. Existing puzzles receive updated text and additional hints. Notes, solutions, clues and attempts are preserved.">
         <SecondaryButton label={importingMysteries ? "Importing..." : "Choose GPX file"} disabled={!ready || !accountLoaded || importingMysteries} onPress={importMysteries} />
       </Panel> : null}
       {showAdd ? <Panel title="Add a mystery cache">

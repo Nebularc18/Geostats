@@ -151,6 +151,18 @@ export function browserCapturedMystery(value: unknown, expectedCode: string): (I
 }
 
 
+export function refreshMysteryListing<T extends { sharedBy?: unknown; listingText?: string; clues: string[] }>(
+  existing: T, incoming: { listingText?: string; clues: string[] }, now: string
+): T {
+  if (existing.sharedBy) return existing;
+  const clues = [...new Set([...existing.clues, ...incoming.clues])];
+  const changedText = incoming.listingText && incoming.listingText !== existing.listingText;
+  if (!changedText && clues.length === existing.clues.length) return existing;
+  return { ...existing, clues, ...(changedText ? {
+    listingText: incoming.listingText, listingTextUpdatedAt: now, listingComplete: true
+  } : {}) };
+}
+
 export function selectMysteryImports<T extends { gcCode: string; sharedBy?: unknown }>(existing: Array<{ gcCode: string; sharedBy?: unknown }>, candidates: T[], accountLoaded: boolean) {
   if (!accountLoaded) throw new Error("Wait for your account mysteries to finish loading before importing.");
   const codes = new Set(existing.map((cache) => cache.gcCode.toUpperCase()));

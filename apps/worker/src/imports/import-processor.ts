@@ -273,7 +273,15 @@ export class ImportProcessor {
       const incomingCaches = [...parsed.caches, ...parsed.finds.map((find) => find.cache)];
       // Earlier attempts may have committed metadata before failing to rebuild
       // stats (or before finishing cache resolution). Retry that derived work.
+      const previousChangedRecords =
+        importRecord.receipt &&
+        typeof importRecord.receipt === "object" &&
+        !Array.isArray(importRecord.receipt) &&
+        typeof (importRecord.receipt as Record<string, unknown>).changedRecords === "number"
+          ? Math.max(0, Math.trunc((importRecord.receipt as Record<string, unknown>).changedRecords as number))
+          : 0;
       const receipt = {
+        changedRecords: previousChangedRecords,
         caches: new Set(parsed.caches.map(({ gcCode }) => gcCode.toUpperCase())).size,
         finds: parsed.finds.length,
         hides: importSource === ImportSource.MY_HIDES_GPX ? new Set(parsed.caches.map(({ gcCode }) => gcCode.toUpperCase())).size : 0,
@@ -282,6 +290,7 @@ export class ImportProcessor {
       };
       let shouldRecalculateStats = recovered || Boolean(importRecord.receipt) || attempt.attemptsMade > 0;
       const cachesByCode = await this.resolveCaches(payload.userId, incomingCaches, () => {
+        receipt.changedRecords++;
         shouldRecalculateStats = true;
       });
 

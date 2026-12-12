@@ -421,12 +421,13 @@ export async function parseImportFile(
   return parseGpx(content, source, options);
 }
 
-export async function previewCacheImport(fileName: string, content: Buffer, gcUsername?: string | null): Promise<CacheImportPreview> {
+export async function previewCacheImport(fileName: string, content: Buffer, gcUsername?: string | null, onCaches?: (caches: ParsedCache[]) => void): Promise<CacheImportPreview> {
   const parsed = await parseImportFile(fileName, content, ImportSource.MY_FINDS_GPX, {
     gcUsername,
     requireVerifiedFind: true
   });
   const username = normalizeUsername(gcUsername);
+  onCaches?.(parsed.caches);
   const cacheCodes = new Set(parsed.caches.map(({ gcCode }) => gcCode.toUpperCase()));
   const foundCodes = new Set(parsed.finds.map(({ cache }) => cache.gcCode.toUpperCase()));
   const ownedCodes = new Set(parsed.caches.flatMap(({ gcCode, ownerName }) =>

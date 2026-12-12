@@ -18,19 +18,29 @@ export function useCacheImportReview() {
   const previewRequest = useRef<AbortController | null>(null);
   const uploadInProgress = useRef(false);
 
-  useEffect(() => () => previewRequest.current?.abort(), []);
+  const staged = useRef<string | undefined>(undefined);
+  const [remaining, setRemaining] = useState<File[]>([]);
+  const preferred = useRef<CacheImportMode | undefined>(undefined);
+  const discard = useCallback(() => {
+    previewRequest.current?.abort();
+    const id = staged.current;
+    staged.current = undefined;
+    if (id) void apiFetch(`/imports/${encodeURIComponent(id)}/discard`, { method: "POST" }).catch(() => undefined);
+  }, []);
+  useEffect(() => discard, [discard]);
 
   const close = useCallback(() => {
     if (uploadInProgress.current) return;
-    previewRequest.current?.abort();
+    discard();
+    setRemaining([]);
     setReview(null);
     setUploadError("");
     setMode("");
-  }, []);
+  }, [discard]);
 
   const selectFile = useCallback(async (file: File, preferredMode?: CacheImportMode) => {
     if (uploadInProgress.current) return;
-    previewRequest.current?.abort();
+    discard();
     const request = new AbortController();
     previewRequest.current = request;
     setReview({ file });
@@ -39,8 +49,10 @@ export function useCacheImportReview() {
     try {
       const body = new FormData();
       body.append("file", file);
+      body.append("stage", "1");
       const preview = await apiFetch<CacheImportPreviewResult>("/imports/preview", { method: "POST", body, signal: request.signal });
       if (request.signal.aborted) return;
+      staged.current = preview.previewId;
       setReview({ file, preview });
       setMode("previewUnavailable" in preview ? "" : preferredMode ?? preview.suggestedMode ?? "");
     } catch (error) {
@@ -48,7 +60,19 @@ export function useCacheImportReview() {
         setReview({ file, error: error instanceof Error ? error.message : "Could not read this file." });
       }
     }
-  }, []);
+  }, [discard]);
+
+  const selectFiles = useCallback((files: File[], preferredMode?: CacheImportMode) => {
+    if (!files.length || uploadInProgress.current) return;
+    preferred.current = preferredMode;
+    setRemaining(files.slice(1));
+    void selectFile(files[0], preferredMode);
+  }, [selectFile]);
+
+  function advance() {
+    if (remaining.length) selectFiles(remaining, preferred.current);
+    else close();
+  }
 
   async function confirm() {
     if (!review?.preview || !mode || uploadInProgress.current) return;
@@ -57,12 +81,14 @@ export function useCacheImportReview() {
     setUploadError("");
     try {
       const body = new FormData();
-      body.append("file", review.file);
+      const id = review.preview.previewId;
+      if (!id) body.append("file", review.file);
       body.append("purpose", mode);
-      const { import: job } = await apiFetch<{ import: { status: ImportStatus } }>("/imports/upload", { method: "POST", body });
-      window.dispatchEvent(new CustomEvent("geostats:imports-updated"));
-      setReview(null);
-      setMode("");
+      const { import: job } = await apiFetch<{ import: { id: string; status: ImportStatus } }>(id ? `/imports/${encodeURIComponent(id)}/confirm` : "/imports/upload", { method: "POST", body });
+      window.dispatchEvent(new CustomEvent("geostats:imports-updated", { detail: job }));
+      staged.current = undefined;
+      uploadInProgress.current = false;
+      advance();
       return job.status === ImportStatus.FAILED
         ? { text: "The import could not queue. Retry it from history.", isError: true }
         : { text: "Import queued.", isError: false };
@@ -74,7 +100,7 @@ export function useCacheImportReview() {
     }
   }
 
-  return { review, mode, setMode, uploading, uploadError, selectFile, close, confirm, uploadInProgress };
+  return { review, mode, setMode, uploading, uploadError, selectFiles, advance, remaining, close, confirm, uploadInProgress };
 }
 
 export function CacheImportReview({ state, onComplete, focusMode }: {
@@ -91,6 +117,8 @@ export function CacheImportReview({ state, onComplete, focusMode }: {
       void confirm().then((result) => { if (result) onComplete(result); });
     }}>
       <strong>{review.file.name}</strong>
+      {state.remaining.length > 0 && <span>{state.remaining.length} more to review</span>}
+      {review.preview?.previewId && <small>Confirm within 15 minutes. Unconfirmed files expire automatically.</small>}
       {review.error ? <p className="error" role="alert">{review.error}</p> : null}
       {!review.preview && !review.error ? <p className="muted" role="status">Reading file…</p> : null}
       {review.preview ? <>
@@ -106,6 +134,7 @@ export function CacheImportReview({ state, onComplete, focusMode }: {
       {uploadError ? <p className="error" role="alert">{uploadError}</p> : null}
       <div className="logbook-header-actions" style={{ justifyContent: "flex-end" }}>
         <button type="button" className="secondary-button" disabled={uploading} onClick={close}>Cancel</button>
+        {state.remaining.length > 0 && <button type="button" className="secondary-button" disabled={uploading} onClick={state.advance}>Skip file</button>}
         {review.preview ? <button type="submit" className="primary-button" disabled={uploading || !mode}>
           {uploading ? "Uploading…" : "Queue import"}
         </button> : null}

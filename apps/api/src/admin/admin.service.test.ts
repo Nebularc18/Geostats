@@ -265,8 +265,11 @@ test("imports filters by status and caps page size", async () => {
 
   const result = await serviceWith(prisma).imports(" failed ", "2", "100");
 
-  assert.deepEqual(countInput.where, { status: "FAILED" });
-  assert.deepEqual(findInput.where, { status: "FAILED" });
+  assert.deepEqual(countInput.where, {
+    status: "FAILED",
+    OR: [{ purpose: null }, { purpose: { notIn: ["preview", "staging"] } }]
+  });
+  assert.deepEqual(findInput.where, countInput.where);
   assert.equal(findInput.skip, 50);
   assert.equal(findInput.take, 50);
   assert.equal(result.filter, "FAILED");

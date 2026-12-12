@@ -9,7 +9,7 @@ import { Modal } from "./ui/modal";
 export function GlobalDropImport({ onOpen }: { onOpen?: () => void } = {}) {
   const [dragging, setDragging] = useState(false);
   const state = useCacheImportReview();
-  const { review, selectFile, close, uploadInProgress } = state;
+  const { review, selectFiles, close, uploadInProgress } = state;
   const [toast, setToast] = useState<{ text: string; isError: boolean } | null>(null);
   const dragDepthRef = useRef(0);
   const onOpenRef = useRef(onOpen);
@@ -62,16 +62,16 @@ export function GlobalDropImport({ onOpen }: { onOpen?: () => void } = {}) {
         setToast({ text: "Wait for the current upload to finish before dropping another file.", isError: true });
         return;
       }
-      const file = Array.from(event.dataTransfer?.files ?? []).find((candidate) =>
+      const files = Array.from(event.dataTransfer?.files ?? []).filter((candidate) =>
         /\.(gpx|zip)$/i.test(candidate.name)
       );
-      if (!file) {
+      if (!files.length) {
         setToast({ text: "Drop a .gpx or .zip file to import into Geostats.", isError: true });
         return;
       }
       onOpenRef.current?.();
       setToast(null);
-      void selectFile(file);
+      selectFiles(files);
     };
 
     window.addEventListener("dragenter", onDragEnter);
@@ -84,7 +84,7 @@ export function GlobalDropImport({ onOpen }: { onOpen?: () => void } = {}) {
       window.removeEventListener("dragleave", onDragLeave);
       window.removeEventListener("drop", onDrop);
     };
-  }, [selectFile, uploadInProgress]);
+  }, [selectFiles, uploadInProgress]);
 
   useEffect(() => {
     if (!toast) return;
@@ -99,7 +99,7 @@ export function GlobalDropImport({ onOpen }: { onOpen?: () => void } = {}) {
           <div className="ds-drop-box">
             <UploadCloud size={44} />
             <strong>Drop GPX or Pocket Query ZIP to import</strong>
-            <span>Review the file before importing</span>
+            <span>Review each file before importing</span>
           </div>
         </div>
       ) : null}

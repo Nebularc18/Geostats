@@ -38,6 +38,15 @@ function maybeNavigateMysteriesDocument(event: MouseEvent<HTMLAnchorElement>, hr
 }
 
 let hasCompletedProfileCheck = false;
+let trackedImportsAccount: string | null = null;
+const trackedImports = new Set<string>();
+
+function syncTrackedImportsAccount(userId: string | null) {
+  if (userId === null || (trackedImportsAccount !== null && trackedImportsAccount !== userId)) {
+    trackedImports.clear();
+  }
+  trackedImportsAccount = userId;
+}
 
 const RUNTIME_CONFIG = getPublicRuntimeConfig();
 const DEV_AUTO_LOGIN = RUNTIME_CONFIG.devAutoLogin;
@@ -57,6 +66,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const [theme, setTheme] = useState<"dark" | "light">("dark");
   const railRef = useRef<HTMLElement>(null);
   const [menuOpen, setMenuOpen] = useState(false);
+  const [importNotice, setImportNotice] = useState("");
   const [freshness, setFreshness] = useState<{ label: string; stale: boolean } | null>(null);
 
   useEffect(() => {
@@ -70,7 +80,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     let pollFailures = 0;
     let wasSyncing = false;
     let requestSeq = 0;
-    type ImportRecord = { status: string; updatedAt?: string | null; createdAt?: string | null };
+    type ImportRecord = { id: string; fileName: string; status: string; updatedAt?: string | null; createdAt?: string | null };
     const fetchFreshness = () => {
       const seq = ++requestSeq;
       void apiFetch<ImportRecord[] | { imports?: ImportRecord[]; lastCompletedAt?: string | null }>("/imports")
@@ -78,6 +88,14 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           if (!active || seq !== requestSeq) return;
           pollFailures = 0;
           const items = Array.isArray(res) ? res : (res?.imports ?? []);
+          const notices: string[] = [];
+          for (const item of items) {
+            if (item.status === "QUEUED" || item.status === "PROCESSING") trackedImports.add(item.id);
+            else if ((item.status === "FAILED" || item.status === "COMPLETED") && trackedImports.delete(item.id)) {
+              notices.push(item.fileName + (item.status === "FAILED" ? " failed" : " completed"));
+            }
+          }
+          if (notices.length) setImportNotice(notices.join(" · "));
           const pending = items.find((item) => item.status === "QUEUED" || item.status === "PROCESSING");
           if (pending) {
             wasSyncing = true;
@@ -121,7 +139,9 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         });
     };
     fetchFreshness();
-    const onImportsUpdated = () => {
+    const onImportsUpdated = (event: Event) => {
+      const job = (event as CustomEvent).detail;
+      if (job?.id) trackedImports.add(job.id);
       wasSyncing = true;
       pollFailures = 0;
       fetchFreshness();
@@ -191,7 +211,9 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     void apiFetch<{ profile: any }>("/profile")
       .then((data) => {
         if (!active) return;
-        setStatsSummaryAccount(typeof data.profile?.userId === "string" ? data.profile.userId : null);
+        const userId = typeof data.profile?.userId === "string" ? data.profile.userId : null;
+        setStatsSummaryAccount(userId);
+        syncTrackedImportsAccount(userId);
         if (!data.profile) {
           if (pathname === "/admin" || pathname.startsWith("/admin/")) {
             void apiFetch<{ isAdmin: boolean }>("/admin/access")
@@ -255,6 +277,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     clearCachedClerkSession(window.sessionStorage);
     invalidateStatsSummaryCache();
     setStatsSummaryAccount(null);
+    syncTrackedImportsAccount(null);
     if (DEV_OFFLINE) return;
     await apiFetch("/auth/logout", { method: "POST" });
     hasCompletedProfileCheck = false;
@@ -401,7 +424,11 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           <div className={styles.rail}>{navigation(true)}</div>
         </Modal>
       )}
-      <main className={styles.content}>{profileChecked ? children : <p role="status">Loading profile…</p>}</main>
+      <main className={styles.content}>
+        {importNotice && <div className="panel" role="status">
+          <Link href="/imports">{importNotice} · View history</Link>{" "}
+          <button type="button" className="secondary-button" onClick={() => setImportNotice("")}>Dismiss</button>
+        </div>}{profileChecked ? children : <p role="status">Loading profile…</p>}</main>
 
       <CommandPalette open={cmdkOpen} onClose={() => setCmdkOpen(false)} />
       <GlobalDropImport onOpen={() => setCmdkOpen(false)} />

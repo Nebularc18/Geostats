@@ -171,10 +171,11 @@ test("cache resolution waits for active workers and stops scheduling after a fai
         activeResolutions += 1;
         try {
           if (create.gcCode === "GC00001") {
-            await new Promise<void>((resolve) => setImmediate(resolve));
+            // Reject on the first microtask, before another worker can finish.
+            await Promise.resolve();
             throw new Error("cache write failed");
           }
-          await new Promise<void>((resolve) => setTimeout(resolve, 5));
+          await new Promise<void>((resolve) => setImmediate(resolve));
           return { ...create, id: create.gcCode, metadataTrusted: true };
         } finally {
           activeResolutions -= 1;
@@ -1973,6 +1974,7 @@ test("automatic retry rebuilds stats after private metadata committed before a f
     isFtf: false, isFtfManual: false, importedFrom: ImportSource.MY_FINDS_GPX
   };
   let raw: any;
+  let savedReceipt: any = null;
   const statuses: string[] = [];
   const writeCounts: number[] = [];
   let recalculations = 0;
@@ -1984,8 +1986,11 @@ test("automatic retry rebuilds stats after private metadata committed before a f
   } };
   const prisma = importTestClient({
     import: {
-      findFirst: async () => ({ id: "import-1", source: ImportSource.MY_FINDS_GPX, fileType: ImportFileType.GPX, fileName: "finds.gpx", objectKey: "object" }),
-      update: async ({ data }: any) => { statuses.push(data.status); }
+      findFirst: async () => ({ id: "import-1", source: ImportSource.MY_FINDS_GPX, fileType: ImportFileType.GPX, fileName: "finds.gpx", objectKey: "object", receipt: savedReceipt }),
+      update: async ({ data }: any) => {
+        if (data.status) statuses.push(data.status);
+        if (data.receipt) savedReceipt = data.receipt;
+      }
     },
     cache: { upsert: async () => shared },
     geocachingProfile: { findUnique: async () => null },
@@ -2009,10 +2014,12 @@ test("automatic retry rebuilds stats after private metadata committed before a f
   const job = { importId: "import-1", userId: "user-1", objectKey: "object", source: ImportSource.MY_FINDS_GPX };
   await assert.rejects(processor.process(job, { attemptsMade: 0, maxAttempts: 2 }), /snapshot unavailable/);
   assert.equal(raw.ele, 321);
+  assert.equal(savedReceipt?.changedRecords, 1);
   assert.equal(statuses.at(-1), ImportStatus.QUEUED);
   await processor.process(job, { attemptsMade: 1, maxAttempts: 2 });
   assert.deepEqual(writeCounts, [1, 0], "retry metadata write is already unchanged");
   assert.equal(recalculations, 2);
   assert.equal(snapshotElevation, 321);
+  assert.equal(savedReceipt?.changedRecords, 1, "retry preserves earlier changedRecords count");
   assert.equal(statuses.at(-1), ImportStatus.COMPLETED);
 });

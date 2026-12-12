@@ -879,3 +879,51 @@ test("statistics keeps country and region when switching reports", async ({ page
   await expect(region).toHaveValue("Skåne");
   expect(requests).toEqual(["", "country=Sweden", "country=Sweden&region=Sk%C3%A5ne"]);
 });
+
+test("multi-file review confirms staged bytes once and skips the next file", async ({ page }) => {
+  const installation = installations[0];
+  const origin = `http://127.0.0.1:${installation.port}`;
+  const posts = [];
+  let preview = 0;
+  await page.route(`${installation.apiUrl}/**`, async route => {
+    const request = route.request();
+    const path = new URL(request.url()).pathname;
+    const headers = {
+      "access-control-allow-origin": origin, "access-control-allow-credentials": "true",
+      "access-control-allow-methods": "GET, POST, OPTIONS", "access-control-allow-headers": "content-type"
+    };
+    if (request.method() === "OPTIONS") return route.fulfill({ status: 204, headers });
+    if (request.method() === "POST") posts.push(path);
+    if (path === "/imports/preview") {
+      expect(request.postData()).toContain('name="stage"');
+      return route.fulfill({ headers, json: {
+        previewId: String(++preview), suggestedMode: "finds", caches: 2, finds: 2, skippedWaypoints: 0, ownedCaches: null,
+        comparison: { added: 1, changed: 0, unchanged: 1, incomplete: 0 }
+      } });
+    }
+    if (path.endsWith("/confirm")) {
+      expect(request.postData()).not.toContain("filename=");
+      return route.fulfill({ headers, json: { import: { id: "1", status: "QUEUED" } } });
+    }
+    const responses = {
+      "/profile": { profile: { userId: "user-1" } }, "/admin/access": { isAdmin: false },
+      "/collector/gsak/status": { connected: false }, "/imports": { imports: [] }
+    };
+    return route.fulfill({ headers, json: responses[path] ?? {} });
+  });
+  await page.goto(`${origin}/upload`);
+  await page.getByLabel("GPX or ZIP file").setInputFiles(["one.gpx", "two.gpx", "three.gpx"].map(name => ({
+    name, mimeType: "application/gpx+xml", buffer: Buffer.from("<gpx/>")
+  })));
+  await expect(page.getByText("2 more to review")).toBeVisible();
+  await expect(page.getByText(/1 new · 0 updated · 1 unchanged/)).toBeVisible();
+  await page.getByRole("button", { name: "Queue import" }).click();
+  await expect(page.getByText("two.gpx", { exact: true })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Queue import" })).toBeEnabled();
+  await page.getByRole("button", { name: "Skip file" }).click();
+  await expect(page.getByText("three.gpx", { exact: true })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Queue import" })).toBeEnabled();
+  await page.getByRole("button", { name: "Cancel", exact: true }).click();
+  await expect.poll(() => posts.filter(path => path.endsWith("/discard")).sort()).toEqual(["/imports/2/discard", "/imports/3/discard"]);
+  expect(posts.filter(path => path.endsWith("/confirm") || path.endsWith("/upload"))).toEqual(["/imports/1/confirm"]);
+});

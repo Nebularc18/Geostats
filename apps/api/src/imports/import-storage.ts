@@ -11,6 +11,11 @@ export const COMPLETED_IMPORT_RETENTION_MS = DAY_MS;
 export const FAILED_IMPORT_RETENTION_MS = 7 * DAY_MS;
 export const ABANDONED_UPLOAD_RETENTION_MS = 15 * 60 * 1000;
 
+// Preview reservations count against storage quotas but aren't import history.
+export const visibleImport = {
+  OR: [{ purpose: null }, { purpose: { notIn: ["preview", "staging"] } }]
+} satisfies Prisma.ImportWhereInput;
+
 export const storedCacheImport = {
   fileType: { in: ["GPX", "ZIP"] },
   source: { in: ["MY_FINDS_GPX", "MY_HIDES_GPX", "POCKET_QUERY"] },
