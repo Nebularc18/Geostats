@@ -2,8 +2,10 @@
 
 import { Suspense, useCallback, useEffect, useState } from "react";
 import Link from "next/link";
-import { useRouter, useSearchParams } from "next/navigation";
+import { useSearchParams } from "next/navigation";
 import { BookOpen, Download, ExternalLink, Search, Trophy, X } from "lucide-react";
+import { isValidMapPoint } from "../../lib/map-bounds";
+import { FilterBar } from "../../components/filter-bar";
 import { AppShell } from "../../components/app-shell";
 import { apiFetch } from "../../lib/api";
 
@@ -47,7 +49,10 @@ type LogbookResponse = {
 const RATINGS = ["1", "1.5", "2", "2.5", "3", "3.5", "4", "4.5", "5"];
 
 function escapeXml(value: string) {
-  return value.replace(/[<>&'"]/g, (ch) => ({ "<": "&lt;", ">": "&gt;", "&": "&amp;", "'": "&apos;", '"': "&quot;" }[ch] ?? ch));
+  return value.replace(
+    /[<>&'"]/g,
+    (ch) => ({ "<": "&lt;", ">": "&gt;", "&": "&amp;", "'": "&apos;", '"': "&quot;" })[ch] ?? ch
+  );
 }
 
 function escapeCsv(value: unknown) {
@@ -66,7 +71,6 @@ function downloadBlob(fileName: string, content: string, mimeType: string) {
 
 function LogbookContent() {
   const searchParams = useSearchParams();
-  const router = useRouter();
 
   const [q, setQ] = useState(() => searchParams.get("q") ?? "");
   const [cacheType, setCacheType] = useState(() => searchParams.get("cacheType") ?? "");
@@ -81,7 +85,7 @@ function LogbookContent() {
   const [owner, setOwner] = useState(() => searchParams.get("owner") ?? "");
   const [ftfOnly, setFtfOnly] = useState(() => searchParams.get("ftfOnly") === "true");
   const [sort, setSort] = useState(() => searchParams.get("sort") ?? "foundAt_desc");
-  const [offset, setOffset] = useState(0);
+  const [offset, setOffset] = useState(() => Math.max(0, Number.parseInt(searchParams.get("offset") ?? "0", 10) || 0));
 
   const [data, setData] = useState<LogbookResponse | null>(null);
   const [loading, setLoading] = useState(true);
@@ -108,13 +112,31 @@ function LogbookContent() {
       params.set("limit", "50");
       return params;
     },
-    [q, cacheType, country, region, county, year, difficulty, terrain, foundMonthDay, hiddenYearMonth, owner, ftfOnly, sort]
+    [
+      q,
+      cacheType,
+      country,
+      region,
+      county,
+      year,
+      difficulty,
+      terrain,
+      foundMonthDay,
+      hiddenYearMonth,
+      owner,
+      ftfOnly,
+      sort
+    ]
   );
 
   useEffect(() => {
     let active = true;
     const timeout = window.setTimeout(() => {
       const params = buildParams(offset);
+      const visible = new URLSearchParams(params);
+      visible.delete("limit");
+      const url = visible.size ? "/logbook?" + visible : "/logbook";
+      if (location.pathname + location.search !== url) window.history.replaceState(null, "", url);
       setLoading(true);
       setError(null);
       void apiFetch<LogbookResponse>(`/stats/finds?${params.toString()}`)
@@ -155,10 +177,15 @@ function LogbookContent() {
     setFtfOnly(false);
     setSort("foundAt_desc");
     setOffset(0);
-    router.replace("/logbook");
   }
 
   const activeBadges = [
+    cacheType ? { label: cacheType, clear: () => setCacheType("") } : null,
+    country ? { label: country, clear: () => setCountry("") } : null,
+    year ? { label: year, clear: () => setYear("") } : null,
+    difficulty ? { label: "D " + difficulty, clear: () => setDifficulty("") } : null,
+    terrain ? { label: "T " + terrain, clear: () => setTerrain("") } : null,
+    ftfOnly ? { label: "FTFs only", clear: () => setFtfOnly(false) } : null,
     foundMonthDay ? { label: `Calendar day: ${foundMonthDay}`, clear: () => setFoundMonthDay("") } : null,
     hiddenYearMonth ? { label: `Jasmer month: ${hiddenYearMonth}`, clear: () => setHiddenYearMonth("") } : null,
     region ? { label: `Region: ${region}`, clear: () => setRegion("") } : null,
@@ -168,7 +195,21 @@ function LogbookContent() {
 
   function exportCsv() {
     if (!data?.finds.length) return;
-    const header = ["GC Code", "Name", "Found Date", "Type", "Difficulty", "Terrain", "Size", "Country", "Region", "County", "Owner", "FTF", "Log Text"];
+    const header = [
+      "GC Code",
+      "Name",
+      "Found Date",
+      "Type",
+      "Difficulty",
+      "Terrain",
+      "Size",
+      "Country",
+      "Region",
+      "County",
+      "Owner",
+      "FTF",
+      "Log Text"
+    ];
     const rows = data.finds.map((find) =>
       [
         find.gcCode,
@@ -191,9 +232,10 @@ function LogbookContent() {
     downloadBlob("geostats-logbook-current-page.csv", [header.join(","), ...rows].join("\n"), "text/csv;charset=utf-8");
   }
 
+  const located = data?.finds.filter(isValidMapPoint) ?? [];
   function exportGpx() {
-    if (!data?.finds.length) return;
-    const waypoints = data.finds
+    if (!located.length) return;
+    const waypoints = located
       .map(
         (find) =>
           `  <wpt lat="${find.latitude}" lon="${find.longitude}"><name>${escapeXml(find.gcCode)}</name><desc>${escapeXml(find.name)}</desc></wpt>`
@@ -213,7 +255,19 @@ function LogbookContent() {
   }
 
   const hasAnyFilter = Boolean(
-    q || cacheType || country || region || county || year || difficulty || terrain || foundMonthDay || hiddenYearMonth || owner || ftfOnly
+    sort !== "foundAt_desc" ||
+    q ||
+    cacheType ||
+    country ||
+    region ||
+    county ||
+    year ||
+    difficulty ||
+    terrain ||
+    foundMonthDay ||
+    hiddenYearMonth ||
+    owner ||
+    ftfOnly
   );
 
   return (
@@ -224,126 +278,189 @@ function LogbookContent() {
           <h1>Logbook</h1>
         </div>
         <div className="logbook-header-actions">
-          <button className="secondary-button" type="button" disabled={!data?.finds.length} onClick={exportCsv}>
-            <Download size={16} /> Export page as CSV
+          <button
+            className="secondary-button"
+            type="button"
+            disabled={loading || Boolean(error) || !data?.finds.length}
+            onClick={exportCsv}
+          >
+            <Download size={16} /> CSV (this page)
           </button>
-          <button className="secondary-button" type="button" disabled={!data?.finds.length} onClick={exportGpx}>
-            <Download size={16} /> Export page as GPX
+          <button
+            className="secondary-button"
+            type="button"
+            disabled={loading || Boolean(error) || !located.length}
+            onClick={exportGpx}
+          >
+            <Download size={16} /> GPX (this page)
           </button>
         </div>
       </header>
 
-      <section className="panel">
-        <div className="map-filter-heading">
-          <div>
-            <h2>Search & filter finds</h2>
-            <p className="muted">Search cache names, GC codes, owners, or anything you wrote in your find logs.</p>
-          </div>
-          {hasAnyFilter ? (
-            <button className="secondary-button" type="button" onClick={clearFilters}>
-              Clear filters
-            </button>
-          ) : null}
-        </div>
-
-        <div className="map-filter-grid">
-          <label className="map-filter-search">
-            <span>Search logs, names, GC codes</span>
-            <input
-              type="search"
-              placeholder="e.g. bridge, GC9..., FTF, buddy name"
-              value={q}
-              onChange={(event) => {
-                setQ(event.target.value);
-                setOffset(0);
-              }}
-            />
-          </label>
-          <label>
-            <span>Cache type</span>
-            <select value={cacheType} onChange={(event) => { setCacheType(event.target.value); setOffset(0); }}>
-              <option value="">All types</option>
-              {(data?.facets.cacheTypes ?? []).map((type) => (
-                <option key={type} value={type}>{type}</option>
+      <FilterBar
+        label="Search finds"
+        placeholder="Search finds, GC codes or logs"
+        query={q}
+        onQuery={(value) => {
+          setQ(value);
+          setOffset(0);
+        }}
+        active={hasAnyFilter}
+        onClear={clearFilters}
+        chips={
+          activeBadges.length > 0 ? (
+            <div className="logbook-drilldown-chips">
+              {activeBadges.map((badge, index) => (
+                <button
+                  key={index + badge.label}
+                  type="button"
+                  className="logbook-chip"
+                  onClick={() => {
+                    badge.clear();
+                    setOffset(0);
+                  }}
+                >
+                  <span>{badge.label}</span>
+                  <X size={13} />
+                </button>
               ))}
-            </select>
-          </label>
-          <label>
-            <span>Country</span>
-            <select value={country} onChange={(event) => { setCountry(event.target.value); setOffset(0); }}>
-              <option value="">All countries</option>
-              {(data?.facets.countries ?? []).map((item) => (
-                <option key={item} value={item}>{item}</option>
-              ))}
-            </select>
-          </label>
-          <label>
-            <span>Year</span>
-            <select value={year} onChange={(event) => { setYear(event.target.value); setOffset(0); }}>
-              <option value="">All years</option>
-              {(data?.facets.years ?? []).map((item) => (
-                <option key={item} value={item}>{item}</option>
-              ))}
-            </select>
-          </label>
-          <label>
-            <span>Difficulty</span>
-            <select value={difficulty} onChange={(event) => { setDifficulty(event.target.value); setOffset(0); }}>
-              <option value="">Any D</option>
-              {RATINGS.map((rating) => (
-                <option key={rating} value={rating}>D {rating}</option>
-              ))}
-            </select>
-          </label>
-          <label>
-            <span>Terrain</span>
-            <select value={terrain} onChange={(event) => { setTerrain(event.target.value); setOffset(0); }}>
-              <option value="">Any T</option>
-              {RATINGS.map((rating) => (
-                <option key={rating} value={rating}>T {rating}</option>
-              ))}
-            </select>
-          </label>
-          <label>
-            <span>Sort by</span>
-            <select value={sort} onChange={(event) => { setSort(event.target.value); setOffset(0); }}>
-              <option value="foundAt_desc">Newest finds first</option>
-              <option value="foundAt_asc">Oldest finds first</option>
-              <option value="dt_desc">Highest D+T first</option>
-              <option value="logLength_desc">Longest log text first</option>
-            </select>
-          </label>
-          <label className="logbook-checkbox-field">
-            <input type="checkbox" checked={ftfOnly} onChange={(event) => { setFtfOnly(event.target.checked); setOffset(0); }} />
-            <span>FTFs only</span>
-          </label>
-        </div>
-
-        {activeBadges.length > 0 ? (
-          <div className="logbook-drilldown-chips">
-            {activeBadges.map((badge) => (
-              <button key={badge.label} type="button" className="logbook-chip" onClick={() => { badge.clear(); setOffset(0); }}>
-                <span>{badge.label}</span>
-                <X size={13} />
-              </button>
+            </div>
+          ) : null
+        }
+      >
+        <label>
+          <span>Cache type</span>
+          <select
+            value={cacheType}
+            onChange={(event) => {
+              setCacheType(event.target.value);
+              setOffset(0);
+            }}
+          >
+            <option value="">All types</option>
+            {(data?.facets.cacheTypes ?? []).map((type) => (
+              <option key={type} value={type}>
+                {type}
+              </option>
             ))}
-          </div>
-        ) : null}
-      </section>
+          </select>
+        </label>
+        <label>
+          <span>Country</span>
+          <select
+            value={country}
+            onChange={(event) => {
+              setCountry(event.target.value);
+              setOffset(0);
+            }}
+          >
+            <option value="">All countries</option>
+            {(data?.facets.countries ?? []).map((item) => (
+              <option key={item} value={item}>
+                {item}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label>
+          <span>Year</span>
+          <select
+            value={year}
+            onChange={(event) => {
+              setYear(event.target.value);
+              setOffset(0);
+            }}
+          >
+            <option value="">All years</option>
+            {(data?.facets.years ?? []).map((item) => (
+              <option key={item} value={item}>
+                {item}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label>
+          <span>Difficulty</span>
+          <select
+            value={difficulty}
+            onChange={(event) => {
+              setDifficulty(event.target.value);
+              setOffset(0);
+            }}
+          >
+            <option value="">Any D</option>
+            {RATINGS.map((rating) => (
+              <option key={rating} value={rating}>
+                D {rating}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label>
+          <span>Terrain</span>
+          <select
+            value={terrain}
+            onChange={(event) => {
+              setTerrain(event.target.value);
+              setOffset(0);
+            }}
+          >
+            <option value="">Any T</option>
+            {RATINGS.map((rating) => (
+              <option key={rating} value={rating}>
+                T {rating}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label>
+          <span>Sort by</span>
+          <select
+            value={sort}
+            onChange={(event) => {
+              setSort(event.target.value);
+              setOffset(0);
+            }}
+          >
+            <option value="foundAt_desc">Newest finds first</option>
+            <option value="foundAt_asc">Oldest finds first</option>
+            <option value="dt_desc">Highest D+T first</option>
+            <option value="logLength_desc">Longest log text first</option>
+          </select>
+        </label>
+        <label className="logbook-checkbox-field">
+          <input
+            type="checkbox"
+            checked={ftfOnly}
+            onChange={(event) => {
+              setFtfOnly(event.target.checked);
+              setOffset(0);
+            }}
+          />
+          <span>FTFs only</span>
+        </label>
+      </FilterBar>
 
       <section className="panel">
         <div className="panel-heading">
           <h2>
             <BookOpen size={18} style={{ verticalAlign: "-3px", marginRight: 8 }} />
-            {loading ? "Loading finds…" : `${(data?.total ?? 0).toLocaleString()} matching finds`}
+            {loading ? "Loading finds…" : `${(data?.total ?? 0).toLocaleString()} matching ${data?.total === 1 ? "find" : "finds"}`}
           </h2>
           {data && data.total > 0 ? (
             <small className="muted">
-              Showing {data.offset + 1}–{Math.min(data.offset + data.finds.length, data.total)} of {data.total.toLocaleString()}
+              Showing {data.offset + 1}–{Math.min(data.offset + data.finds.length, data.total)} of{" "}
+              {data.total.toLocaleString()}
             </small>
           ) : null}
         </div>
 
+        {data && !loading && located.length < data.finds.length && (
+          <p className="muted">
+            GPX excludes {data.finds.length - located.length} {data.finds.length - located.length === 1 ? "record" : "records"} without coordinates.{" "}
+            <Link href="/upload">Import cache data</Link>
+          </p>
+        )}
         {error ? <p className="notice error">{error}</p> : null}
 
         {!loading && data && data.finds.length === 0 ? (
@@ -366,8 +483,13 @@ function LogbookContent() {
                       <Link href={`/cache/${encodeURIComponent(find.gcCode)}`}>
                         <strong>{find.gcCode}</strong>
                       </Link>
-                      <h3>{find.name}</h3>
-                      <a href={`https://coord.info/${find.gcCode}`} target="_blank" rel="noreferrer" aria-label={`Open ${find.gcCode} on Geocaching.com`}>
+                      {find.name !== find.gcCode && <h3>{find.name}</h3>}
+                      <a
+                        href={`https://coord.info/${find.gcCode}`}
+                        target="_blank"
+                        rel="noreferrer"
+                        aria-label={`Open ${find.gcCode} on Geocaching.com`}
+                      >
                         <ExternalLink size={13} />
                       </a>
                       {find.isFtf ? (
@@ -378,7 +500,9 @@ function LogbookContent() {
                     </div>
                     <p className="muted logbook-card-meta">
                       {find.cacheType ?? "Unknown type"}
-                      {find.difficulty != null && find.terrain != null ? ` · D${find.difficulty} / T${find.terrain}` : ""}
+                      {find.difficulty != null && find.terrain != null
+                        ? ` · D${find.difficulty} / T${find.terrain}`
+                        : ""}
                       {find.size ? ` · ${find.size}` : ""}
                       {find.country ? ` · ${[find.county, find.region, find.country].filter(Boolean).join(", ")}` : ""}
                       {find.ownerName ? ` · by ${find.ownerName}` : ""}
@@ -408,10 +532,20 @@ function LogbookContent() {
 
         {data && (data.offset > 0 || data.hasMore) ? (
           <div className="logbook-pagination">
-            <button className="secondary-button" type="button" disabled={offset === 0} onClick={() => setOffset((current) => Math.max(0, current - 50))}>
+            <button
+              className="secondary-button"
+              type="button"
+              disabled={offset === 0}
+              onClick={() => setOffset((current) => Math.max(0, current - 50))}
+            >
               Previous
             </button>
-            <button className="secondary-button" type="button" disabled={!data.hasMore} onClick={() => setOffset((current) => current + 50)}>
+            <button
+              className="secondary-button"
+              type="button"
+              disabled={!data.hasMore}
+              onClick={() => setOffset((current) => current + 50)}
+            >
               Next page
             </button>
           </div>
@@ -420,7 +554,8 @@ function LogbookContent() {
 
       <section className="panel">
         <p className="muted">
-          Tip: Click any filled cell in the <Link href="/stats">Stats</Link> D/T matrix, 366 calendar, or Jasmer grid to jump straight to those finds here.
+          Tip: Click any filled cell in the <Link href="/stats">Stats</Link> D/T matrix, 366 calendar, or Jasmer grid to
+          jump straight to those finds here.
         </p>
       </section>
     </AppShell>
@@ -429,7 +564,13 @@ function LogbookContent() {
 
 export default function LogbookPage() {
   return (
-    <Suspense fallback={<AppShell><p className="muted">Loading logbook…</p></AppShell>}>
+    <Suspense
+      fallback={
+        <AppShell>
+          <p className="muted">Loading logbook…</p>
+        </AppShell>
+      }
+    >
       <LogbookContent />
     </Suspense>
   );

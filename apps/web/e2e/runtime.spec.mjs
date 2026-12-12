@@ -295,7 +295,7 @@ test("GSAK download clears the banner despite an older in-flight poll and later 
 });
 
 
-test("the Field sidebar link detects an unrecorded legacy helper on first visit and soft-navigates once verified", async ({ page }) => {
+test("the Mysteries sidebar link detects an unrecorded legacy helper on first visit and soft-navigates once verified", async ({ page }) => {
   const installation = installations[0];
   const origin = `http://127.0.0.1:${installation.port}`;
   await page.route(`${installation.apiUrl}/**`, async (route) => {
@@ -326,7 +326,7 @@ test("the Field sidebar link detects an unrecorded legacy helper on first visit 
   await page.goto(`${origin}/imports`);
   await expect(page.getByRole("heading", { name: "Import history" })).toBeVisible();
   const navigation = page.waitForEvent("request", (request) => request.isNavigationRequest() && request.url() === `${origin}/mysteries`);
-  await page.getByRole("navigation", { name: "Primary", exact: true }).getByRole("link", { name: "Field", exact: true }).click();
+  await page.getByRole("navigation", { name: "Primary", exact: true }).getByRole("link", { name: "Mysteries", exact: true }).click();
   await navigation;
   await expect(page.getByRole("status", { name: "Geocaching helper update" })).toBeVisible();
 
@@ -342,7 +342,7 @@ test("the Field sidebar link detects an unrecorded legacy helper on first visit 
     if (request.isNavigationRequest() && request.url() === `${origin}/mysteries`) hardNavigated = true;
   };
   page.on("request", onRequest);
-  await page.getByRole("navigation", { name: "Primary", exact: true }).getByRole("link", { name: "Field", exact: true }).click();
+  await page.getByRole("navigation", { name: "Primary", exact: true }).getByRole("link", { name: "Mysteries", exact: true }).click();
   await expect(page).toHaveURL(`${origin}/mysteries`);
   expect(hardNavigated).toBe(false);
   page.off("request", onRequest);
@@ -657,7 +657,7 @@ test("dropping a GPX file opens the import dialog over the map cache drawer", as
     });
   });
   await page.goto(`${origin}/map`);
-  await expect(page.getByText("1 points shown")).toBeVisible();
+  await expect(page.getByText("1 point shown")).toBeVisible();
   const canvas = page.locator(".maplibregl-canvas");
   await canvas.scrollIntoViewIfNeeded();
   await expect.poll(async () => {
@@ -681,4 +681,201 @@ test("dropping a GPX file opens the import dialog over the map cache drawer", as
   await page.keyboard.press("Escape");
   await expect(prompt).toHaveCount(0);
   await expect(drawer.getByRole("button", { name: "Close cache inspector" })).toBeFocused();
+});
+
+test("mobile dashboard drills into the logbook and opens a statistics report", async ({ page }) => {
+  const { port, apiUrl } = installations[0];
+  const origin = "http://127.0.0.1:" + port;
+  const find = { id: "1", name: "Ridge", gcCode: "GC1234", cacheType: "Traditional Cache", foundDate: "2025-12-10" };
+  const errors = [];
+  page.on("pageerror", error => errors.push(error.message));
+  await page.setViewportSize({ width: 375, height: 812 });
+  await page.route(apiUrl + "/**", route => {
+    const responses = {
+      "/profile": { profile: { userId: "user-1" } },
+      "/auth/me": { user: { id: "user-1" } },
+      "/imports": { imports: [] },
+      "/stats/summary": { stats: {
+        totalFinds: 1, cacheTypes: [{ key: find.cacheType, count: 1 }],
+        findsByMonth: [{ key: "2025-12", count: 1 }], countryBadges: []
+      } },
+      "/stats/finds": {
+        finds: [find], total: 1, offset: 0, hasMore: false,
+        facets: { cacheTypes: [find.cacheType], countries: [], years: ["2025"] }
+      }
+    };
+    return route.fulfill({
+      headers: { "access-control-allow-origin": origin, "access-control-allow-credentials": "true" },
+      json: responses[new URL(route.request().url()).pathname] ?? {}
+    });
+  });
+  await page.goto(origin + "/dashboard");
+  await page.getByLabel("Activity period").selectOption("2025");
+  await page.getByRole("button", { name: /Dec 2025, 1 find/ }).click();
+  await expect(page.getByText("Dec 2025 · 1 find")).toBeVisible();
+  await expect(page.getByRole("link", { name: "Open 2025 logbook" })).toHaveAttribute("href", "/logbook?year=2025");
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(375);
+  await page.getByRole("link", { name: /Traditional/ }).click();
+  await expect(page.getByRole("heading", { name: "Ridge" })).toBeVisible();
+  await page.getByRole("button", { name: "Filters", exact: true }).click();
+  await expect(page.getByRole("combobox", { name: "Cache type", exact: true })).toHaveValue(find.cacheType);
+  await page.getByRole("button", { name: "Clear filters" }).click();
+  await expect(page).toHaveURL(origin + "/logbook");
+  await page.getByRole("button", { name: "Open menu" }).click();
+  await page.getByRole("link", { name: "Statistics", exact: true }).click();
+  await page.getByRole("link", { name: "Difficulty & terrain" }).click();
+  await expect(page.getByRole("heading", { name: "Difficulty / Terrain" })).toBeVisible();
+  await page.reload();
+  await expect(page.getByRole("heading", { name: "Difficulty / Terrain" })).toBeVisible();
+  await page.keyboard.press("Control+k");
+  await page.getByRole("textbox", { name: "Search pages and finds" }).fill("dashboard");
+  await page.keyboard.press("Enter");
+  await expect(page.getByRole("heading", { name: "Dashboard" })).toBeVisible();
+  expect(errors).toEqual([]);
+});
+
+test("dashboard separates missing history from a failed summary and retries in place", async ({ page }) => {
+  const { port, apiUrl } = installations[0];
+  const origin = "http://127.0.0.1:" + port;
+  let unavailable = true;
+  await page.route(apiUrl + "/**", route => {
+    const path = new URL(route.request().url()).pathname;
+    const responses = {
+      "/profile": { profile: { userId: "user-1" } },
+      "/auth/me": { user: { id: "user-1" } },
+      "/imports": { imports: [] },
+      "/stats/summary": { stats: { totalFinds: 0, countryBadges: [] } },
+      "/stats/finds": { finds: [] }
+    };
+    return route.fulfill({
+      status: unavailable && path === "/stats/summary" ? 503 : 200,
+      headers: { "access-control-allow-origin": origin, "access-control-allow-credentials": "true" },
+      json: responses[path] ?? {}
+    });
+  });
+  await page.goto(origin + "/dashboard");
+  await expect(page.getByText("Couldn’t load your statistics.", { exact: false })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Start your logbook" })).toHaveCount(0);
+  unavailable = false;
+  await page.getByRole("button", { name: "Try again" }).click();
+  await expect(page.getByRole("heading", { name: "Start your logbook" })).toBeVisible();
+  await expect(page.getByRole("link", { name: "Choose a file" })).toHaveAttribute("href", "/upload");
+});
+
+test("incomplete listings use real find years and skip missing GPX coordinates", async ({ page }) => {
+  const { port, apiUrl } = installations[0];
+  const origin = "http://127.0.0.1:" + port;
+  const find = { id: "1", name: "GC1234", gcCode: "GC1234", cacheType: null, foundDate: "2025-12-10", latitude: 0, longitude: 0 };
+  await page.route(apiUrl + "/**", route => {
+    const responses = {
+      "/profile": { profile: { userId: "user-1" } },
+      "/auth/me": { user: { id: "user-1" } },
+      "/imports": { imports: [] },
+      "/stats/summary": { stats: {
+        totalFinds: 1, cacheTypes: [{ key: "Unknown", count: 1 }], countries: [{ key: "Unknown", count: 1 }],
+        findsByYear: [{ key: "2025", count: 1 }], findsByMonth: [{ key: "2025-12", count: 1 }], countryBadges: []
+      } },
+      "/stats/finds": { finds: [find], total: 1, offset: 0, hasMore: false, facets: { cacheTypes: [], countries: [], years: ["2025"] } }
+    };
+    return route.fulfill({
+      headers: { "access-control-allow-origin": origin, "access-control-allow-credentials": "true" },
+      json: responses[new URL(route.request().url()).pathname] ?? {}
+    });
+  });
+  await page.goto(origin + "/dashboard");
+  await expect(page.getByRole("heading", { name: "Finds by year" })).toBeVisible();
+  await page.getByRole("link", { name: "2025 1" }).click();
+  await expect(page.getByText(/GPX excludes/)).toBeVisible();
+  await expect(page.getByRole("button", { name: /GPX \(this page\)/ })).toBeDisabled();
+  await expect(page.getByRole("button", { name: /CSV \(this page\)/ })).toBeEnabled();
+});
+
+test("mobile menu closes when Admin is already the current page", async ({ page }) => {
+  const installation = installations[0];
+  const origin = `http://127.0.0.1:${installation.port}`;
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.route(`${installation.apiUrl}/**`, async (route) => {
+    const path = new URL(route.request().url()).pathname;
+    const responses = {
+      "/profile": { profile: { userId: "user-1" } },
+      "/admin/access": { isAdmin: true },
+      "/imports": { imports: [] }
+    };
+    await route.fulfill({
+      headers: { "access-control-allow-origin": origin, "access-control-allow-credentials": "true" },
+      status: responses[path] ? 200 : 403,
+      json: responses[path] ?? { error: "Unavailable" }
+    });
+  });
+  await page.goto(`${origin}/admin`);
+  await page.getByRole("button", { name: "Open menu" }).click();
+  const menu = page.getByRole("dialog", { name: "Menu" });
+  await menu.getByRole("link", { name: "Admin", exact: true }).click();
+  await expect(menu).toBeHidden();
+  await expect(page).toHaveURL(`${origin}/admin`);
+});
+
+test("Field Kit opens the file picker without widening the page", async ({ page }) => {
+  const installation = installations[0];
+  const origin = `http://127.0.0.1:${installation.port}`;
+  await page.route(`${installation.apiUrl}/**`, (route) =>
+    route.fulfill({
+      headers: { "access-control-allow-origin": origin, "access-control-allow-credentials": "true" },
+      json: { user: { id: "user-1" }, profile: { userId: "user-1" }, imports: [], isAdmin: false }
+    })
+  );
+  await page.goto(`${origin}/field-kit`);
+  const preview = page.getByRole("button", { name: "Preview GPX or CSV" });
+  await expect(preview).toBeVisible();
+  for (const width of [390, 1366]) {
+    await page.setViewportSize({ width, height: 850 });
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width);
+  }
+  const chooser = page.waitForEvent("filechooser");
+  await preview.click();
+  expect(await (await chooser).element().getAttribute("accept")).toBe(".gpx,.csv");
+});
+
+test("statistics keeps country and region when switching reports", async ({ page }) => {
+  const { port, apiUrl } = installations[0];
+  const origin = `http://127.0.0.1:${port}`;
+  const requests = [];
+  await page.route(apiUrl + "/**", (route) => {
+    const { pathname, searchParams } = new URL(route.request().url());
+    const responses = {
+      "/profile": { profile: { userId: "user-1" } },
+      "/auth/me": { user: { id: "user-1" } },
+      "/imports": { imports: [] },
+      "/stats/summary": { stats: { totalFinds: 1 } }
+    };
+    if (pathname === "/stats/extreme-caches") {
+      const selectedCountry = searchParams.get("country");
+      requests.push(searchParams.toString());
+      responses[pathname] = {
+        countries: ["Norway", "Sweden"],
+        selectedCountry,
+        referenceRegions: selectedCountry === "Sweden" ? ["Skåne"] : []
+      };
+    }
+    return route.fulfill({
+      headers: { "access-control-allow-origin": origin, "access-control-allow-credentials": "true" },
+      json: responses[pathname] ?? {}
+    });
+  });
+  await page.goto(origin + "/stats#ratings");
+  await expect(page.getByRole("heading", { name: "Difficulty / Terrain" })).toBeVisible();
+  expect(requests).toEqual([]);
+  const places = page.getByRole("link", { name: "Distance & extremes" });
+  await places.click();
+  const country = page.getByRole("combobox", { name: "Country", exact: true });
+  const region = page.getByRole("combobox", { name: "Region", exact: true });
+  await country.selectOption("Sweden");
+  await region.selectOption("Skåne");
+  await expect.poll(() => requests.length).toBe(3);
+  await page.getByRole("link", { name: "Difficulty & terrain" }).click();
+  await expect(country).toBeHidden();
+  await page.goBack();
+  await expect(country).toHaveValue("Sweden");
+  await expect(region).toHaveValue("Skåne");
+  expect(requests).toEqual(["", "country=Sweden", "country=Sweden&region=Sk%C3%A5ne"]);
 });

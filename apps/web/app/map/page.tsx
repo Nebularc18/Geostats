@@ -3,6 +3,8 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { Download } from "lucide-react";
+import { isValidMapPoint } from "../../lib/map-bounds";
+import { FilterBar } from "../../components/filter-bar";
 import { AppShell } from "../../components/app-shell";
 import { CacheMap, CacheMapPoint, getCacheTypeColor, type MapBasemapStyle, type MapDisplayMode } from "../../components/cache-map";
 import { CacheDrawer } from "../../components/ui/cache-drawer";
@@ -196,7 +198,8 @@ export default function MapPage() {
     () => mapFilterValues(filters.country ? filterOptionPoints.filter((point) => point.country === filters.country) : filterOptionPoints, "region"),
     [filterOptionPoints, filters.country]
   );
-  const filteredPoints = useMemo(() => filterMapPoints(points, loadedFilters), [loadedFilters, points]);
+  const matchingPoints = useMemo(() => filterMapPoints(points, loadedFilters), [loadedFilters, points]);
+  const filteredPoints = useMemo(() => matchingPoints.filter(isValidMapPoint), [matchingPoints]);
   const filteredMysteryPoints = useMemo(
     () => showSolvedMysteries ? filterMapPoints(mysteryPoints, loadedFilters) : [],
     [loadedFilters, mysteryPoints, showSolvedMysteries]
@@ -211,6 +214,7 @@ export default function MapPage() {
   );
   const findCount = useMemo(() => filteredPoints.filter((point) => !point.isOwnHide).length, [filteredPoints]);
   const ownHideCount = filteredPoints.length - findCount;
+  const missingCoordinates = matchingPoints.length - filteredPoints.length;
   const visiblePoints = useMemo(() => [...combinedPoints].sort((a, b) => mapPointTime(b) - mapPointTime(a)).slice(0, 20), [combinedPoints]);
   const activeFilterCount = activeMapFilterCount(filters);
   const mapLoading = loading || filters.query !== debouncedQuery;
@@ -269,116 +273,114 @@ export default function MapPage() {
           <h1>Map</h1>
         </div>
       </header>
-      <section className="panel map-filter-panel" aria-labelledby="map-filter-heading">
-        <div className="map-filter-heading">
-          <div>
-            <h2 id="map-filter-heading">Filter map points</h2>
-            <p className="muted">Combine filters to narrow the map and recent-points list.</p>
-          </div>
-          <button className="secondary-button" disabled={activeFilterCount === 0} onClick={() => setFilters(EMPTY_MAP_FILTERS)} type="button">
-            Clear{activeFilterCount > 0 ? ` (${activeFilterCount})` : ""}
-          </button>
-        </div>
-        <div className="map-filter-grid">
-          <label className="map-filter-search">
-            <span>Name or GC code</span>
-            <input onChange={(event) => setFilter("query", event.target.value)} placeholder="Search caches" type="search" value={filters.query} />
-          </label>
-          <label>
-            <span>Show</span>
-            <select onChange={(event) => setFilter("source", event.target.value as MapFilters["source"])} value={filters.source}>
-              <option value="all">Finds and own hides</option>
-              <option value="finds">Finds only</option>
-              <option value="hides">Own hides only</option>
-            </select>
-          </label>
-          <label>
-            <span>Cache type</span>
-            <select onChange={(event) => setFilter("cacheType", event.target.value)} value={filters.cacheType}>
-              <option value="">All types</option>
-              {cacheTypes.map((value) => (
-                <option key={value}>{value}</option>
-              ))}
-            </select>
-          </label>
-          <label>
-            <span>Size</span>
-            <select onChange={(event) => setFilter("size", event.target.value)} value={filters.size}>
-              <option value="">All sizes</option>
-              {sizes.map((value) => (
-                <option key={value}>{value}</option>
-              ))}
-            </select>
-          </label>
-          <label>
-            <span>Country</span>
-            <select
-              onChange={(event) =>
-                setFilters((current) => ({
-                  ...current,
-                  country: event.target.value,
-                  region: ""
-                }))
-              }
-              value={filters.country}
-            >
-              <option value="">All countries</option>
-              {countries.map((value) => (
-                <option key={value}>{value}</option>
-              ))}
-            </select>
-          </label>
-          <label>
-            <span>Region</span>
-            <select onChange={(event) => setFilter("region", event.target.value)} value={filters.region}>
-              <option value="">All regions</option>
-              {regions.map((value) => (
-                <option key={value}>{value}</option>
-              ))}
-            </select>
-          </label>
-          <fieldset className="map-range-filter">
-            <legend>Difficulty</legend>
-            <select aria-label="Minimum difficulty" onChange={(event) => setFilter("difficultyMin", event.target.value)} value={filters.difficultyMin}>
-              <option value="">Min</option>
-              {ratings.map((value) => (
-                <option key={value}>{value}</option>
-              ))}
-            </select>
-            <span>to</span>
-            <select aria-label="Maximum difficulty" onChange={(event) => setFilter("difficultyMax", event.target.value)} value={filters.difficultyMax}>
-              <option value="">Max</option>
-              {ratings.map((value) => (
-                <option key={value}>{value}</option>
-              ))}
-            </select>
-          </fieldset>
-          <fieldset className="map-range-filter">
-            <legend>Terrain</legend>
-            <select aria-label="Minimum terrain" onChange={(event) => setFilter("terrainMin", event.target.value)} value={filters.terrainMin}>
-              <option value="">Min</option>
-              {ratings.map((value) => (
-                <option key={value}>{value}</option>
-              ))}
-            </select>
-            <span>to</span>
-            <select aria-label="Maximum terrain" onChange={(event) => setFilter("terrainMax", event.target.value)} value={filters.terrainMax}>
-              <option value="">Max</option>
-              {ratings.map((value) => (
-                <option key={value}>{value}</option>
-              ))}
-            </select>
-          </fieldset>
-          <label>
-            <span>Found or placed after</span>
-            <input onChange={(event) => setFilter("dateFrom", event.target.value)} type="date" value={filters.dateFrom} />
-          </label>
-          <label>
-            <span>Found or placed before</span>
-            <input onChange={(event) => setFilter("dateTo", event.target.value)} type="date" value={filters.dateTo} />
-          </label>
-        </div>
-      </section>
+      <FilterBar
+        label="Search map"
+        placeholder="Search by name or GC code"
+        query={filters.query}
+        onQuery={value => setFilter("query", value)}
+        active={activeFilterCount > 0}
+        onClear={() => setFilters(EMPTY_MAP_FILTERS)}
+      >
+        <label>
+          <span>Show</span>
+          <select onChange={(event) => setFilter("source", event.target.value as MapFilters["source"])} value={filters.source}>
+            <option value="all">Finds and own hides</option>
+            <option value="finds">Finds only</option>
+            <option value="hides">Own hides only</option>
+          </select>
+        </label>
+        <label>
+          <span>Cache type</span>
+          <select onChange={(event) => setFilter("cacheType", event.target.value)} value={filters.cacheType}>
+            <option value="">All types</option>
+            {cacheTypes.map((value) => (
+              <option key={value}>{value}</option>
+            ))}
+          </select>
+        </label>
+        <label>
+          <span>Size</span>
+          <select onChange={(event) => setFilter("size", event.target.value)} value={filters.size}>
+            <option value="">All sizes</option>
+            {sizes.map((value) => (
+              <option key={value}>{value}</option>
+            ))}
+          </select>
+        </label>
+        <label>
+          <span>Country</span>
+          <select
+            onChange={(event) =>
+              setFilters((current) => ({
+                ...current,
+                country: event.target.value,
+                region: ""
+              }))
+            }
+            value={filters.country}
+          >
+            <option value="">All countries</option>
+            {countries.map((value) => (
+              <option key={value}>{value}</option>
+            ))}
+          </select>
+        </label>
+        <label>
+          <span>Region</span>
+          <select onChange={(event) => setFilter("region", event.target.value)} value={filters.region}>
+            <option value="">All regions</option>
+            {regions.map((value) => (
+              <option key={value}>{value}</option>
+            ))}
+          </select>
+        </label>
+        <fieldset className="map-range-filter">
+          <legend>Difficulty</legend>
+          <select aria-label="Minimum difficulty" onChange={(event) => setFilter("difficultyMin", event.target.value)} value={filters.difficultyMin}>
+            <option value="">Min</option>
+            {ratings.map((value) => (
+              <option key={value}>{value}</option>
+            ))}
+          </select>
+          <span>to</span>
+          <select aria-label="Maximum difficulty" onChange={(event) => setFilter("difficultyMax", event.target.value)} value={filters.difficultyMax}>
+            <option value="">Max</option>
+            {ratings.map((value) => (
+              <option key={value}>{value}</option>
+            ))}
+          </select>
+        </fieldset>
+        <fieldset className="map-range-filter">
+          <legend>Terrain</legend>
+          <select aria-label="Minimum terrain" onChange={(event) => setFilter("terrainMin", event.target.value)} value={filters.terrainMin}>
+            <option value="">Min</option>
+            {ratings.map((value) => (
+              <option key={value}>{value}</option>
+            ))}
+          </select>
+          <span>to</span>
+          <select aria-label="Maximum terrain" onChange={(event) => setFilter("terrainMax", event.target.value)} value={filters.terrainMax}>
+            <option value="">Max</option>
+            {ratings.map((value) => (
+              <option key={value}>{value}</option>
+            ))}
+          </select>
+        </fieldset>
+        <label>
+          <span>Found or placed after</span>
+          <input onChange={(event) => setFilter("dateFrom", event.target.value)} type="date" value={filters.dateFrom} />
+        </label>
+        <label>
+          <span>Found or placed before</span>
+          <input onChange={(event) => setFilter("dateTo", event.target.value)} type="date" value={filters.dateTo} />
+        </label>
+      </FilterBar>
+      {missingCoordinates > 0 && (
+        <p className="notice">
+          The map and exports skip {missingCoordinates} {missingCoordinates === 1 ? "record" : "records"} without coordinates.{" "}
+          <Link href="/upload">Import cache data</Link>
+        </p>
+      )}
       {error ? <p className="notice error">{error}</p> : null}
       {historyTruncated ? <p className="notice">Unfiltered map history is capped at {MAX_MAP_POINTS.toLocaleString()} points to keep the browser responsive. Use a filter to search the complete matching history.</p> : null}
       {showUnfoundCaches && unfoundError ? <p className="notice error">Could not load unfound caches. Turn the overlay off and on to retry.</p> : null}
@@ -393,11 +395,11 @@ export default function MapPage() {
       <section className="map-stage">
         <div className="map-toolbar">
           <div className="map-toolbar-summary">
-            <strong aria-live="polite">{mapLoading ? "Loading map points..." : `${combinedPoints.length.toLocaleString()} points shown`}</strong>
+            <strong aria-live="polite">{mapLoading ? "Loading map points..." : `${combinedPoints.length.toLocaleString()} ${combinedPoints.length === 1 ? "point" : "points"} shown`}</strong>
             <small className="muted">
               {[
-                `${findCount} finds`,
-                `${ownHideCount} own hides`,
+                `${findCount} ${findCount === 1 ? "find" : "finds"}`,
+                `${ownHideCount} own ${ownHideCount === 1 ? "hide" : "hides"}`,
                 showSolvedMysteries && filteredMysteryPoints.length ? `${filteredMysteryPoints.length} solved ${filteredMysteryPoints.length === 1 ? "mystery" : "mysteries"}` : null,
                 showUnfoundCaches && filteredUnfoundPoints.length ? `${filteredUnfoundPoints.length} unfound` : null
               ]
@@ -431,12 +433,14 @@ export default function MapPage() {
               <input type="checkbox" checked={showUnfoundCaches} onChange={(event) => setShowUnfoundCaches(event.target.checked)} />
               <span>Unfound{unfound ? ` (${unfound.totalCount.toLocaleString()})` : ""}</span>
             </label>
-            <button type="button" className="secondary-button" disabled={!combinedPoints.length} onClick={exportMapGpx}>
-              <Download size={14} /> GPX
-            </button>
-            <button type="button" className="secondary-button" disabled={!combinedPoints.length} onClick={exportMapCsv}>
-              <Download size={14} /> CSV
-            </button>
+            <div className="map-exports">
+              <button type="button" className="secondary-button" disabled={!combinedPoints.length} onClick={exportMapGpx}>
+                <Download size={14} /> GPX
+              </button>
+              <button type="button" className="secondary-button" disabled={!combinedPoints.length} onClick={exportMapCsv}>
+                <Download size={14} /> CSV
+              </button>
+            </div>
           </div>
         </div>
         <CacheMap points={combinedPoints} displayMode={displayMode} basemap={basemap} onSelectCache={setSelectedGcCode} />

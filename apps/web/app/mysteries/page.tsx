@@ -2191,15 +2191,15 @@ function MysteryWorkspace({ session, onAuthRejected }: {
         </div>
       </header>
 
-      <section className="panel mystery-code-import" aria-labelledby="gc-import-heading">
-        <h2 id="gc-import-heading">Add with a GC code</h2>
+      <details className="panel mystery-code-import">
+        <summary>Add with a GC code</summary>
         <p>Open a cache in your signed-in browser, then use Import to Geostats in the browser helper.</p>
         <form className="mystery-code-import-form" onSubmit={(event) => { event.preventDefault(); void importGcCode(quickGcCode); }}>
           <label htmlFor="quick-gc-code">GC code<input id="quick-gc-code" value={quickGcCode} onChange={(event) => setQuickGcCode(event.target.value)} placeholder="GC12345" autoCapitalize="characters" autoCorrect="off" required maxLength={20} /></label>
           <button className="primary-button" type="submit">Open cache to import</button>
           <button className="secondary-button" type="button" onClick={() => setShowBrowserImport(true)}>Set up browser helper</button>
         </form>
-      </section>
+      </details>
 
       <MysteryHelperUpdateBanner />
 

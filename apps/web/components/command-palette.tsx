@@ -1,9 +1,16 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
+import { destinations as PAGES } from "./destinations";
 import { useRouter } from "next/navigation";
-import { ArrowRight, BookOpen, Compass, Flag, Footprints, Globe2, Goal, Home, KeyRound, Map, Navigation, Puzzle, Search, Settings, ShieldCheck, Trophy, Upload, Users, X } from "lucide-react";
-import { formatCoordinateDd, formatCoordinateDdm, formatCoordinateDms, parseAnyCoordinate, rot13 } from "@geostats/shared";
+import { ArrowRight, Compass, KeyRound, Navigation, Search, X } from "lucide-react";
+import {
+  formatCoordinateDd,
+  formatCoordinateDdm,
+  formatCoordinateDms,
+  parseAnyCoordinate,
+  rot13
+} from "@geostats/shared";
 import { apiFetch } from "../lib/api";
 import { Modal } from "./ui/modal";
 import { shouldUseDocumentNavigationForMysteries } from "../lib/mystery-helper-navigation";
@@ -15,27 +22,6 @@ type SearchFind = {
   foundDate: string;
   cacheType: string | null;
 };
-
-const PAGES = [
-  { href: "/dashboard", label: "Dashboard", group: "Workspace", icon: Home },
-  { href: "/map", label: "Map (Spatial Hub)", group: "Workspace", icon: Map },
-  { href: "/stats", label: "Statistics", group: "Stats", icon: Compass },
-  { href: "/logbook", label: "Logbook", group: "Stats", icon: BookOpen },
-  { href: "/goals", label: "Goals", group: "Stats", icon: Goal },
-  { href: "/milestones", label: "Milestones", group: "Stats", icon: Flag },
-  { href: "/ftf", label: "FTF", group: "Stats", icon: Trophy },
-  { href: "/scratch", label: "Scratch Map", group: "Stats", icon: Globe2 },
-  { href: "/profile-html", label: "Profile HTML", group: "Stats", icon: Compass },
-  { href: "/mysteries", label: "Mysteries & Solver Toolkit", group: "Field", icon: Puzzle },
-  { href: "/travel", label: "Travel Planner", group: "Field", icon: Navigation },
-  { href: "/challenge-checkers", label: "Challenge Checkers", group: "Field", icon: ShieldCheck },
-  { href: "/trackables", label: "Trackables", group: "Field", icon: Footprints },
-  { href: "/hides", label: "Hides & Maintenance", group: "Community", icon: Flag },
-  { href: "/friends", label: "Friends & Leaderboard", group: "Community", icon: Users },
-  { href: "/upload", label: "Upload GPX / ZIP", group: "Data", icon: Upload },
-  { href: "/imports", label: "Import History", group: "Data", icon: Upload },
-  { href: "/settings/profile", label: "Profile Settings", group: "Account", icon: Settings }
-];
 
 export function CommandPalette({ open, onClose }: { open: boolean; onClose: () => void }) {
   const router = useRouter();
@@ -52,14 +38,15 @@ export function CommandPalette({ open, onClose }: { open: boolean; onClose: () =
 
   useEffect(() => {
     if (!open) return;
+    setSearching(false);
+    setFinds([]);
     const trimmed = query.trim();
     if (trimmed.length < 2) {
-      setFinds([]);
       return;
     }
     let active = true;
+    setSearching(true);
     const timer = window.setTimeout(() => {
-      setSearching(true);
       void apiFetch<{ finds: SearchFind[] }>(`/stats/finds?q=${encodeURIComponent(trimmed)}&limit=6&facets=false`)
         .then((res) => {
           if (active) setFinds(res.finds ?? []);
@@ -93,14 +80,19 @@ export function CommandPalette({ open, onClose }: { open: boolean; onClose: () =
   const matchedPages = useMemo(() => {
     if (!trimmed) return PAGES.slice(0, 8);
     const q = trimmed.toLowerCase();
-    return PAGES.filter((page) => page.label.toLowerCase().includes(q) || page.group.toLowerCase().includes(q)).slice(0, 8);
+    return PAGES.filter(
+      (page) => page.label.toLowerCase().includes(q) || page.href.includes(q) || page.group.toLowerCase().includes(q)
+    ).slice(0, 8);
   }, [trimmed]);
 
   if (!open) return null;
 
   function go(href: string) {
     onClose();
-    if (href === "/mysteries" && shouldUseDocumentNavigationForMysteries(document.documentElement, window.localStorage)) {
+    if (
+      href === "/mysteries" &&
+      shouldUseDocumentNavigationForMysteries(document.documentElement, window.localStorage)
+    ) {
       window.location.href = href;
       return;
     }
@@ -109,10 +101,27 @@ export function CommandPalette({ open, onClose }: { open: boolean; onClose: () =
 
   return (
     <Modal className="ds-cmdk-backdrop" label="Quick command palette" onClose={onClose}>
-      <div className="ds-cmdk-dialog">
+      <div
+        className="ds-cmdk-dialog"
+        onKeyDown={(event) => {
+          if (!["ArrowDown", "ArrowUp", "Enter"].includes(event.key) || event.nativeEvent.isComposing) return;
+          const items = Array.from(event.currentTarget.querySelectorAll<HTMLButtonElement>(".ds-cmdk-item"));
+          const index = items.findIndex((item) => item === event.target);
+          if (!items.length) return;
+          if (event.key === "Enter") {
+            if (event.target instanceof HTMLInputElement) items[0]?.click();
+            return;
+          }
+          event.preventDefault();
+          const next =
+            event.key === "ArrowDown" ? (index + 1) % items.length : index <= 0 ? items.length - 1 : index - 1;
+          items[next]?.focus();
+        }}
+      >
         <div className="ds-cmdk-input-row">
           <Search size={18} />
           <input
+            aria-label="Search pages and finds"
             autoFocus
             value={query}
             onChange={(event) => setQuery(event.target.value)}
@@ -125,14 +134,20 @@ export function CommandPalette({ open, onClose }: { open: boolean; onClose: () =
         <div className="ds-cmdk-results">
           {rot13Preview ? (
             <div className="ds-cmdk-instant">
-              <span><KeyRound size={14} style={{ verticalAlign: "-2px", marginRight: 6 }} />ROT13 Decode</span>
+              <span>
+                <KeyRound size={14} style={{ verticalAlign: "-2px", marginRight: 6 }} />
+                ROT13 Decode
+              </span>
               <code>{rot13Preview}</code>
             </div>
           ) : null}
 
           {parsedCoord ? (
             <div className="ds-cmdk-instant">
-              <span><Compass size={14} style={{ verticalAlign: "-2px", marginRight: 6 }} />Coordinate Converter</span>
+              <span>
+                <Compass size={14} style={{ verticalAlign: "-2px", marginRight: 6 }} />
+                Coordinate Converter
+              </span>
               <code>DDM: {formatCoordinateDdm(parsedCoord.latitude, parsedCoord.longitude)}</code>
               <code>DD: {formatCoordinateDd(parsedCoord.latitude, parsedCoord.longitude)}</code>
               <code>DMS: {formatCoordinateDms(parsedCoord.latitude, parsedCoord.longitude)}</code>
@@ -159,7 +174,12 @@ export function CommandPalette({ open, onClose }: { open: boolean; onClose: () =
               <p className="ds-cmdk-group-label">Matching Finds {searching ? "…" : ""}</p>
               <div className="ds-cmdk-list">
                 {finds.map((find) => (
-                  <button key={find.id} type="button" className="ds-cmdk-item" onClick={() => go(`/cache/${find.gcCode}`)}>
+                  <button
+                    key={find.id}
+                    type="button"
+                    className="ds-cmdk-item"
+                    onClick={() => go(`/cache/${find.gcCode}`)}
+                  >
                     <span className="ds-cmdk-item-main">
                       <strong>{find.gcCode}</strong>
                       <span>{find.name}</span>
@@ -171,6 +191,11 @@ export function CommandPalette({ open, onClose }: { open: boolean; onClose: () =
             </div>
           ) : null}
 
+          {trimmed && !matchedPages.length && !finds.length && !directGcCode && !parsedCoord && !rot13Preview && (
+            <p className="muted" role="status">
+              {searching ? "Searching…" : "No matching pages or finds."}
+            </p>
+          )}
           {matchedPages.length > 0 ? (
             <div>
               <p className="ds-cmdk-group-label">Navigation</p>

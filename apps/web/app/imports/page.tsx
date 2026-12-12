@@ -74,7 +74,7 @@ export default function ImportsPage() {
     <AppShell>
       <header className="page-header">
         <div>
-          <p className="eyebrow">Background jobs</p>
+          <p className="eyebrow">Data imports</p>
           <h1>Import history</h1>
         </div>
       </header>

@@ -1,218 +1,338 @@
 "use client";
 
+import styles from "./dashboard.module.css";
+
 import { useEffect, useState } from "react";
 import Link from "next/link";
+import {
+  ArrowRight,
+  BookOpen,
+  CalendarDays,
+  ChevronRight,
+  Flame,
+  Globe2,
+  Layers,
+  Map as MapIcon,
+  MapPin,
+  Upload
+} from "lucide-react";
 import { AchievementBadges } from "../../components/achievement-badges";
 import { AppShell } from "../../components/app-shell";
-import { CountBarChart } from "../../components/charts";
-import { StatCard } from "../../components/stat-card";
 import { apiFetch, getStatsSummary, StatsSummaryStaleError, subscribeStatsSummaryCache } from "../../lib/api";
 
-const monthLabels = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
-const isDevelopment = process.env.NODE_ENV === "development";
-const developmentGpxStats = {
-  totalFinds: 5,
-  cacheTypes: [{ key: "Traditional Cache", count: 5 }],
-  sizes: [
-    { key: "Micro", count: 2 },
-    { key: "Small", count: 3 }
-  ],
-  countries: [
-    { key: "Sweden", count: 3 },
-    { key: "Iceland", count: 2 }
-  ],
-  regions: [
-    { key: "Blekinge", count: 3 },
-    { key: "Capital Region", count: 1 },
-    { key: "Southern Region", count: 1 }
-  ],
-  countryBadges: [
-    { name: "Luxembourg", completedRegions: 3, totalRegions: 3, flagCode: "lu" },
-    { name: "Netherlands", completedRegions: 9, totalRegions: 12, flagCode: "nl" },
-    { name: "Finland", completedRegions: 10, totalRegions: 19, flagCode: "fi" },
-    { name: "Portugal", completedRegions: 8, totalRegions: 20, flagCode: "pt" },
-    { name: "Greece", completedRegions: 3, totalRegions: 8, flagCode: "gr" },
-    { name: "Iceland", completedRegions: 2, totalRegions: 8, flagCode: "is" },
-    { name: "Denmark", completedRegions: 1, totalRegions: 5, flagCode: "dk" },
-    { name: "Norway", completedRegions: 2, totalRegions: 11, flagCode: "no" },
-    { name: "Sweden", completedRegions: 1, totalRegions: 21, flagCode: "se" }
-  ],
-  findsByMonth: [
-    { key: "2025-11", count: 2 },
-    { key: "2026-03", count: 1 },
-    { key: "2026-04", count: 2 }
-  ],
-  difficultyTerrain: [
-    { difficulty: 1.5, terrain: 1.5, count: 2 },
-    { difficulty: 2, terrain: 3, count: 1 },
-    { difficulty: 3.5, terrain: 1.5, count: 1 },
-    { difficulty: 2, terrain: 1.5, count: 1 }
-  ],
-  streaks: { longest: 1, current: 0 },
-  summaryNumbers: {
-    bestDay: { key: "2026-04-02", count: 1 },
-    bestMonth: { key: "2026-04", count: 2 },
-    cachingDays: 5,
-    findsPerDay: 1
-  },
-  achievementStats: {
-    distinctAttributes: 11,
-    maxCacheTypesInDay: 1,
-    maxDistanceKm: null,
-    longLogsWritten: 0,
-    hostedEventCaches: 0
-  },
-  distanceStats: { averageDistanceKm: null, maxDistanceKm: null, bearingBuckets: [] },
-  ftfStats: { total: 0 },
-  hideStats: { totalHides: 0, totalFavoritePoints: 0, hostedEventCaches: 0 }
+type Bucket = { key: string; count: number };
+type Summary = {
+  totalFinds: number;
+  countries?: Bucket[];
+  cacheTypes?: Bucket[];
+  findsByMonth?: Bucket[];
+  findsByYear?: Bucket[];
+  streaks?: { longest: number };
+  summaryNumbers?: { bestDay?: Bucket | null; bestMonth?: Bucket | null; findsPerDay: number; cachingDays: number };
+  distanceStats?: { averageDistanceKm?: number | null };
 };
+type Find = { id: string; gcCode: string; name: string; foundDate: string; country: string | null };
+const colors = ["#54d4a0", "#69adff", "#ffba62", "#b09aff", "#f18293", "#59c8d6"];
+const number = (value: number) => value.toLocaleString("en-US");
+const date = (key: string) =>
+  new Date(key).toLocaleDateString("en-GB", {
+    month: "short",
+    year: "numeric",
+    day: key.length === 7 ? undefined : "numeric",
+    timeZone: "UTC"
+  });
 
-function monthKey(date: Date) {
-  return `${date.getUTCFullYear()}-${String(date.getUTCMonth() + 1).padStart(2, "0")}`;
-}
-
-function addUtcMonths(date: Date, amount: number) {
-  return new Date(Date.UTC(date.getUTCFullYear(), date.getUTCMonth() + amount, 1));
-}
-
-function latestTwelveMonths(findsByMonth: { key: string; count: number }[] = []) {
-  const countByMonth = new Map(findsByMonth.map((bucket) => [bucket.key, bucket.count]));
-  const lastKey = findsByMonth.at(-1)?.key ?? monthKey(new Date());
-  const [year, month] = lastKey.split("-").map(Number);
-  const lastMonth = new Date(Date.UTC(year, month - 1, 1));
-
-  return Array.from({ length: 12 }, (_, index) => {
-    const date = addUtcMonths(lastMonth, index - 11);
-    const month = monthKey(date);
+function Activity({ months }: { months: Bucket[] }) {
+  const [period, setPeriod] = useState("");
+  const [selected, setSelected] = useState("");
+  const counts = new Map(months.map((m) => [m.key, m.count]));
+  const keys = [...counts.keys()].sort().reverse();
+  const years = [...new Set(keys.map((key) => key.slice(0, 4)))];
+  const year = years.includes(period) ? period : "";
+  const end = new Date(year ? year + "-12-01" : keys[0] + "-01");
+  const bars = Array.from({ length: 12 }, (_, index) => {
+    const month = new Date(Date.UTC(end.getUTCFullYear(), end.getUTCMonth() + index - 11, 1));
+    const key = month.toISOString().slice(0, 7);
     return {
-      key: `${monthLabels[date.getUTCMonth()]} ${String(date.getUTCFullYear()).slice(2)}`,
-      count: countByMonth.get(month) ?? 0
+      key,
+      count: counts.get(key) ?? 0,
+      label: month.toLocaleString("en-US", { month: "short", timeZone: "UTC" })
     };
   });
+  const peak = Math.max(...bars.map((m) => m.count));
+  const step = Math.max(1, Math.ceil(peak / 4));
+  const detail = bars.find((m) => m.key === selected);
+  const total = bars.reduce((sum, m) => sum + m.count, 0);
+  return (
+    <section className={`panel ${styles.activity}`}>
+      <header>
+        <h2>Find activity</h2>
+        <select
+          aria-label="Activity period"
+          value={year}
+          onChange={(event) => {
+            setPeriod(event.target.value);
+            setSelected("");
+          }}
+        >
+          <option value="">Latest 12 months</option>
+          {years.map((value) => (
+            <option key={value}>{value}</option>
+          ))}
+        </select>
+      </header>
+      <p aria-live="polite">
+        {detail ? date(detail.key) : date(bars[0]!.key) + " – " + date(bars[11]!.key)} ·{" "}
+        <b>
+          {number(detail?.count ?? total)} {(detail?.count ?? total) === 1 ? "find" : "finds"}
+        </b>
+      </p>
+      <div className={styles.plot}>
+        {[4, 3, 2, 1, 0].map((tick) => (
+          <div key={tick} className={styles.gridline} style={{ bottom: tick * 25 + "%" }}>
+            <span>{number(tick * step)}</span>
+          </div>
+        ))}
+        {bars.map((bar, index) => (
+          <button
+            key={bar.key}
+            type="button"
+            aria-label={date(bar.key) + ", " + bar.count + (bar.count === 1 ? " find" : " finds")}
+            aria-pressed={selected === bar.key}
+            onClick={() => setSelected(selected === bar.key ? "" : bar.key)}
+          >
+            <i style={{ height: (bar.count / (4 * step)) * 100 + "%" }} />
+            <span className={index % 2 ? styles.offsetLabel : undefined}>{bar.label}</span>
+          </button>
+        ))}
+      </div>
+      {year && (
+        <Link className={styles.link} href={"/logbook?year=" + year}>
+          Open {year} logbook <ArrowRight size={15} />
+        </Link>
+      )}
+    </section>
+  );
 }
 
-function formatImportDate(value?: string) {
-  if (!value) {
-    return "No imports yet";
-  }
+function FindBreakdown({ types, byYear }: { types: Bucket[]; byYear: boolean }) {
+  const sorted = [...types].sort((a, b) => b.count - a.count);
+  const total = sorted.reduce((sum, item) => sum + item.count, 0);
+  let edge = 0;
+  const stops = sorted.map(({ count }, index) => {
+    const start = edge;
+    edge += (count / total) * 100;
+    return colors[index % colors.length] + " " + start + "% " + edge + "%";
+  });
+  return (
+    <section className="panel">
+      <header>
+        <h2>{byYear ? "Finds by year" : "Cache types"}</h2>
+        <Link href="/stats" className={styles.link}>
+          All stats <ArrowRight size={15} />
+        </Link>
+      </header>
+      <div className={styles.breakdown}>
+        <div className={styles.ring} style={{ background: "conic-gradient(" + stops.join(",") + ")" }}>
+          <div>
+            <strong>{types.length}</strong>
+            {byYear ? (types.length === 1 ? "Year" : "Years") : types.length === 1 ? "Type" : "Types"}
+          </div>
+        </div>
+        <div className={styles.breakdownList}>
+          {sorted.map(({ key, count }, index) => (
+            <Link key={key} href={(byYear ? "/logbook?year=" : "/logbook?cacheType=") + encodeURIComponent(key)}>
+              <i style={{ background: colors[index % colors.length] }} />
+              <span>{key.replace(/ Cache$/, "")}</span>
+              <b>{number(count)}</b>
+            </Link>
+          ))}
+        </div>
+      </div>
+    </section>
+  );
+}
 
-  return new Intl.DateTimeFormat(undefined, {
-    dateStyle: "medium",
-    timeStyle: "short"
-  }).format(new Date(value));
+function Overview({ stats, finds }: { stats: Summary; finds: Find[] | null }) {
+  const summary = stats.summaryNumbers;
+  const types = stats.cacheTypes?.filter((item) => item.key !== "Unknown") ?? [];
+  const countries = stats.countries?.filter((item) => item.key !== "Unknown") ?? [];
+  const missing = stats.cacheTypes?.find((item) => item.key === "Unknown")?.count ?? 0;
+  const km = missing ? null : stats.distanceStats?.averageDistanceKm;
+  const cards = [
+    { label: "Total finds", value: stats.totalFinds, icon: MapPin, tone: undefined, href: "/logbook" },
+    { label: "Countries", value: countries.length || null, icon: Globe2, tone: styles.countries, href: "/scratch" },
+    { label: "Caching days", value: summary?.cachingDays, icon: CalendarDays, tone: styles.days, href: "/stats" },
+    { label: "Longest streak", value: stats.streaks?.longest, icon: Flame, tone: styles.streak, href: "/stats" }
+  ];
+  return (
+    <>
+      <div className={styles.metrics}>
+        {cards.map(({ label, value, icon: Icon, tone, href }) => (
+          <Link key={label} href={href}>
+            <i className={tone}>
+              <Icon size={22} />
+            </i>
+            <div>
+              {label}
+              <strong>
+                {value == null ? "—" : number(value)}
+                {label === "Longest streak" && value != null && <small>{value === 1 ? "day" : "days"}</small>}
+              </strong>
+            </div>
+          </Link>
+        ))}
+      </div>
+      {missing > 0 && (
+        <div className={styles.missing}>
+          <span>
+            {number(missing)} {missing === 1 ? "find has" : "finds have"} no cache type. Import your My Finds GPX to
+            fill in missing details.
+          </span>
+          <Link className={styles.link} href="/upload">
+            Import GPX <ArrowRight size={15} />
+          </Link>
+        </div>
+      )}
+      <div className={styles.grid}>
+        {!!stats.findsByMonth?.length && <Activity months={stats.findsByMonth} />}
+        {types.length > 0 ? (
+          <FindBreakdown types={types} byYear={false} />
+        ) : (
+          !!stats.findsByYear?.length && <FindBreakdown types={stats.findsByYear} byYear />
+        )}
+        <section className="panel">
+          <header>
+            <h2>Recent finds</h2>
+            <Link className={styles.link} href="/logbook">
+              Logbook <ArrowRight size={15} />
+            </Link>
+          </header>
+          {finds === null ? (
+            <p role="status">Loading finds…</p>
+          ) : finds.length ? (
+            finds.map((find) => (
+              <Link className={styles.find} key={find.id} href={"/cache/" + encodeURIComponent(find.gcCode)}>
+                <BookOpen className={styles.findIcon} size={18} />
+                <div>
+                  <b>{find.name}</b>
+                  {find.name !== find.gcCode && (
+                    <small>{[find.gcCode, find.country].filter(Boolean).join(" · ")}</small>
+                  )}
+                </div>
+                <time>{date(find.foundDate)}</time>
+                <ChevronRight className={styles.findArrow} size={16} />
+              </Link>
+            ))
+          ) : (
+            <p>Recent finds unavailable. Check your logbook.</p>
+          )}
+        </section>
+        <section className={`panel ${styles.records}`}>
+          <header>
+            <h2>Personal records</h2>
+            <Link className={styles.link} href="/milestones">
+              Milestones <ArrowRight size={15} />
+            </Link>
+          </header>
+          {(
+            [
+              ["Best day", summary?.bestDay],
+              ["Best month", summary?.bestMonth]
+            ] as const
+          ).map(([label, bucket]) => (
+            <div key={label}>
+              {label}
+              <b>{bucket ? number(bucket.count) + " · " + date(bucket.key) : "—"}</b>
+            </div>
+          ))}
+          <div>
+            Finds per day<b>{summary?.findsPerDay?.toFixed(2) ?? "—"}</b>
+          </div>
+          <div>
+            Average distance<b>{km == null ? "—" : number(Math.round(km)) + " km"}</b>
+          </div>
+        </section>
+      </div>
+    </>
+  );
 }
 
 export default function DashboardPage() {
-  const [stats, setStats] = useState<any>(isDevelopment ? developmentGpxStats : null);
-  const [imports, setImports] = useState<any[]>([]);
-
+  const [stats, setStats] = useState<Summary | null>(null);
+  const [finds, setFinds] = useState<Find[] | null>(null);
+  const [failed, setFailed] = useState(false);
+  const [attempt, setAttempt] = useState(0);
   useEffect(() => {
-    let active = true;
-    const loadStats = () => {
-      void getStatsSummary<any>()
+    let generation = 0;
+    function load() {
+      const current = ++generation;
+      setFailed(false);
+      void getStatsSummary<Summary>()
         .then((data) => {
-          if (active) {
-            setStats(data.stats);
-          }
+          if (generation === current) setStats(data.stats);
         })
         .catch((error) => {
-          if (active && !isDevelopment && !(error instanceof StatsSummaryStaleError)) {
-            setStats({});
-          }
+          if (generation === current && !(error instanceof StatsSummaryStaleError)) setFailed(true);
         });
-    };
-    const unsubscribe = subscribeStatsSummaryCache(() => {
-      if (active) {
-        loadStats();
-      }
-    });
-    loadStats();
-    void apiFetch<{ imports: any[] }>("/imports")
-      .then((data) => {
-        if (active) {
-          setImports(data.imports);
-        }
-      })
-      .catch(() => {
-        if (active) {
-          setImports([]);
-        }
-      });
+      void apiFetch<{ finds: Find[] }>("/stats/finds?sort=foundAt_desc&limit=4&facets=false")
+        .then((data) => {
+          if (generation === current) setFinds(data.finds ?? []);
+        })
+        .catch(() => {
+          if (generation === current) setFinds([]);
+        });
+    }
+    const unsubscribe = subscribeStatsSummaryCache(load);
+    load();
     return () => {
-      active = false;
+      generation++;
       unsubscribe();
     };
-  }, []);
+  }, [attempt]);
 
   return (
     <AppShell>
-      <header className="page-header">
-        <div>
-          <p className="eyebrow">Private profile stats</p>
-          <h1>Your cache archive</h1>
-        </div>
-        <div className="logbook-header-actions">
-          <Link className="primary-link" href="/upload">
-            Upload GPX or ZIP
-          </Link>
-          <Link className="secondary-button" href="/trackables">
-            Open trackables
-          </Link>
-        </div>
-      </header>
-      <section className="stat-grid">
-        <StatCard label="Total finds" value={stats?.totalFinds ?? 0} />
-        <StatCard label="Cache types" value={stats?.cacheTypes?.length ?? 0} />
-        <StatCard label="Countries" value={stats?.countries?.length ?? 0} />
-        <StatCard label="Longest streak" value={stats?.streaks?.longest ?? 0} detail="days" />
-      </section>
-      <section className="panel">
-        <div className="panel-heading">
-          <h2>At a glance</h2>
-          <small className="muted">Last import: {formatImportDate(imports[0]?.createdAt)}</small>
-        </div>
-        <div className="dashboard-glance">
-          <div>
-            <CountBarChart data={latestTwelveMonths(stats?.findsByMonth ?? [])} />
-            <small className="muted">Latest 12 months</small>
+      <div className={styles.dashboard}>
+        <header className={styles.landscape}>
+          <h1>Dashboard</h1>
+          <p>
+            {stats?.totalFinds === 0 ? "Import your first finds to begin." : "Your geocaching activity at a glance."}
+          </p>
+          <div className={styles.actions}>
+            <Link href="/upload">
+              <Upload size={17} />
+              Import data
+            </Link>
+            <Link className={styles.mapAction} href="/map">
+              <MapIcon size={17} />
+              Open map
+            </Link>
           </div>
-          <div className="stat-table compact">
-            <div>
-              <span>Best day</span>
-              <strong>
-                {stats?.summaryNumbers?.bestDay
-                  ? `${stats.summaryNumbers.bestDay.count} ${stats.summaryNumbers.bestDay.count === 1 ? "find" : "finds"} on ${stats.summaryNumbers.bestDay.key}`
-                  : "-"}
-              </strong>
-            </div>
-            <div>
-              <span>Best month</span>
-              <strong>
-                {stats?.summaryNumbers?.bestMonth
-                  ? `${stats.summaryNumbers.bestMonth.count} ${stats.summaryNumbers.bestMonth.count === 1 ? "find" : "finds"} in ${stats.summaryNumbers.bestMonth.key}`
-                  : "-"}
-              </strong>
-            </div>
-            <div>
-              <span>Cache days</span>
-              <strong>{stats?.summaryNumbers?.cachingDays ?? 0}</strong>
-            </div>
-            <div>
-              <span>Average/day</span>
-              <strong>{stats?.summaryNumbers?.findsPerDay?.toFixed(2) ?? "0.00"}</strong>
-            </div>
-            <div>
-              <span>Average distance</span>
-              <strong>
-                {stats?.distanceStats?.averageDistanceKm == null
-                  ? "-"
-                  : `${Math.round(stats.distanceStats.averageDistanceKm)} km`}
-              </strong>
-            </div>
-          </div>
-        </div>
-      </section>
-      <AchievementBadges stats={stats} variant="dashboard" />
+        </header>
+        {failed ? (
+          <section className="panel" role="alert">
+            Couldn’t load your statistics.{" "}
+            <button className="secondary-button" onClick={() => setAttempt((n) => n + 1)}>
+              Try again
+            </button>
+          </section>
+        ) : !stats ? (
+          <p role="status">Loading your activity…</p>
+        ) : stats.totalFinds ? (
+          <Overview stats={stats} finds={finds} />
+        ) : (
+          <section className="panel">
+            <Layers />
+            <h2>Start your logbook</h2>
+            <p>Upload a My Finds GPX or a Pocket Query ZIP to see your map, find history and badges here.</p>
+            <Link className={styles.link} href="/upload">
+              Choose a file <ArrowRight size={16} />
+            </Link>
+          </section>
+        )}
+        {stats && !failed && <AchievementBadges variant="dashboard" stats={stats} />}
+      </div>
     </AppShell>
   );
 }

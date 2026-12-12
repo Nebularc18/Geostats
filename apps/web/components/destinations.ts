@@ -1,0 +1,41 @@
+import {
+  BarChart3,
+  BookOpen,
+  FileCode,
+  Flag,
+  Footprints,
+  Globe2,
+  Goal,
+  History,
+  LayoutDashboard,
+  Map,
+  MapPinned,
+  Puzzle,
+  Route,
+  Settings,
+  ShieldCheck,
+  Trophy,
+  Upload,
+  Users
+} from "lucide-react";
+
+export const destinations = [
+  { href: "/dashboard", label: "Dashboard", group: "Overview", icon: LayoutDashboard },
+  { href: "/logbook", label: "Logbook", group: "Overview", icon: BookOpen },
+  { href: "/map", label: "Map", group: "Overview", icon: Map },
+  { href: "/stats", label: "Statistics", group: "Overview", icon: BarChart3 },
+  { href: "/scratch", label: "Scratch map", group: "Overview", icon: Globe2 },
+  { href: "/travel", label: "Travel planner", group: "Field tools", icon: Route },
+  { href: "/mysteries", label: "Mysteries", group: "Field tools", icon: Puzzle },
+  { href: "/trackables", label: "Trackables", group: "Field tools", icon: Footprints },
+  { href: "/challenge-checkers", label: "Challenge checkers", group: "Field tools", icon: ShieldCheck },
+  { href: "/goals", label: "Goals", group: "Progress", icon: Goal },
+  { href: "/milestones", label: "Milestones", group: "Progress", icon: Flag },
+  { href: "/ftf", label: "First to find", group: "Progress", icon: Trophy },
+  { href: "/hides", label: "My hides", group: "Community", icon: MapPinned },
+  { href: "/friends", label: "Friends", group: "Community", icon: Users },
+  { href: "/profile-html", label: "Profile HTML", group: "Community", icon: FileCode },
+  { href: "/upload", label: "Upload files", group: "Data", icon: Upload },
+  { href: "/imports", label: "Import history", group: "Data", icon: History },
+  { href: "/settings/profile", label: "Profile settings", group: "Data", icon: Settings }
+];
