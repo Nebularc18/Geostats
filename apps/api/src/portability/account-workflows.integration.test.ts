@@ -1,3 +1,4 @@
+import { MAX_JOURNAL_ENTRIES, MAX_JOURNAL_PHOTO_BYTES } from "../map/journal-capacity";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import test from "node:test";
@@ -77,6 +78,23 @@ test("account trips and private checkers survive a repeat restore, with account 
     assert.equal(journal[0]!.note, "Check the trail");
     assert.equal((await field.photo(source, journal[0]!.id)).photo, null);
     assert.equal((await field.photo(destination, journal[0]!.id)).photo, "data:image/jpeg;base64,YQ==");
+    const entry = { kind: "Trip", title: "Day trip", day: "2026-01-01", note: "" };
+    await prisma.fieldEntry.createMany({
+      data: Array.from({ length: MAX_JOURNAL_ENTRIES - 2 }, () => ({ ...entry, userId: destination.id })),
+    });
+    const attempts = await Promise.allSettled([field.create(destination, entry), field.create(destination, entry)]);
+    assert.equal(attempts.filter(result => result.status === "fulfilled").length, 1);
+    await assert.rejects(field.create(destination, entry), /Journal limit/);
+    await portability.importData(destination, serialized);
+    const extra = structuredClone(backup);
+    extra.data.fieldEntries[0]!.portableId = "extra";
+    await assert.rejects(portability.importData(destination, JSON.stringify(extra)), /Journal limit/);
+    assert.equal(await prisma.fieldEntry.count({ where: { userId: destination.id } }), MAX_JOURNAL_ENTRIES);
+    await prisma.fieldEntry.deleteMany({ where: { userId: destination.id, portableId: null } });
+    await prisma.$executeRaw`UPDATE "FieldEntry" SET photo = repeat('a', ${MAX_JOURNAL_PHOTO_BYTES}::int)
+      WHERE "userId" = ${destination.id}`;
+    await assert.rejects(field.create(destination, { ...entry, photo: "data:image/jpeg;base64,YQ==" }), /24 MiB/);
+    await prisma.fieldEntry.update({ where: { id: journal[0]!.id }, data: { photo: "data:image/jpeg;base64,YQ==" } });
     assert.deepEqual((await trips.list(destination)).plans[0]?.caches, reordered.caches);
     const restored = await prisma.challengeChecker.findFirstOrThrow({ where: { userId: destination.id } });
     assert.equal(restored.publicSlug, null);

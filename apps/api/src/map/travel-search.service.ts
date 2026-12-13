@@ -269,7 +269,7 @@ async function roadRoutes(
     }
     const coordinatesTruncated = routeCoordinates.length > MAX_ROUTE_POINTS;
     return {
-      coordinates: routeCoordinates,
+      coordinates: sampleRouteCoordinates(routeCoordinates),
       distanceMeters: Number(route?.distance ?? 0),
       durationSeconds: Number(route?.duration ?? 0),
       originalCoordinateCount: routeCoordinates.length,
@@ -710,7 +710,7 @@ export class TravelSearchService {
       ...scans[index]!.finish(),
       ...(route &&
         input.compare && {
-          line: sampleRouteCoordinates(route.coordinates).map((p) => [
+          line: route.coordinates.map((p) => [
             p.longitude,
             p.latitude,
           ]),
@@ -723,10 +723,7 @@ export class TravelSearchService {
         ? {
             distanceMeters: route.distanceMeters,
             durationSeconds: route.durationSeconds,
-            geometryPointCount: Math.min(
-              MAX_ROUTE_POINTS,
-              route.coordinates.length,
-            ),
+            geometryPointCount: route.coordinates.length,
             originalGeometryPointCount: route.originalCoordinateCount,
             geometryTruncated: route.coordinatesTruncated,
           }

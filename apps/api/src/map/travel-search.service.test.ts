@@ -95,9 +95,11 @@ test("route sampling preserves endpoints and uses a bounded number of points", (
   assert.deepEqual(sampled.at(-1), coordinates.at(-1));
 });
 
-test("travel search reports route-geometry truncation", async () => {
+test("travel search bounds route geometry before coverage and ranking", async () => {
   const originalFetch = globalThis.fetch;
   const geometry = Array.from({ length: 2001 }, (_, index) => [index / 1000, index / 1000] as [number, number]);
+  // The skipped midpoint would add thousands of kilometres to the coverage scan.
+  geometry[1000] = [40, 40];
   globalThis.fetch = async () => new Response(JSON.stringify({
     code: "Ok",
     routes: [{ distance: 1234, duration: 567, geometry: { coordinates: geometry } }]
@@ -135,6 +137,7 @@ test("travel search reports route-geometry truncation", async () => {
 
     assert.equal(result.importedCacheCount, 1);
     assert.equal(result.poolTruncated, false);
+    assert.equal(result.coverage?.sections.length, 8);
     assert.deepEqual(result.route, {
       distanceMeters: 1234,
       durationSeconds: 567,

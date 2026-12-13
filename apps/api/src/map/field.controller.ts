@@ -16,6 +16,8 @@ import { AuthGuard } from "../auth/auth.guard";
 import { CurrentUser } from "../auth/current-user.decorator";
 import { PrismaService } from "../common/prisma.service";
 
+import { lockImportAccount } from "../imports/import-storage";
+import { checkJournalCapacity } from "./journal-capacity";
 import { text, codes, entryData } from "./field-data";
 @Controller("field")
 @UseGuards(AuthGuard)
@@ -59,9 +61,14 @@ export class FieldController {
   @Post()
   async create(@CurrentUser() user: AuthUser, @Body() body: Record<string, unknown>) {
     const { kind, day, title, note, photo } = entryData(body);
-    return this.prisma.fieldEntry.create({
-      data: { userId: user.id, kind, day, title, note, photo },
-      select: { id: true },
+    return this.prisma.$transaction(async (tx) => {
+      await lockImportAccount(tx, user.id);
+      const entry = await tx.fieldEntry.create({
+        data: { userId: user.id, kind, day, title, note, photo },
+        select: { id: true },
+      });
+      await checkJournalCapacity(tx, user.id);
+      return entry;
     });
   }
   @Delete("entries/:id")

@@ -1,3 +1,4 @@
+import { checkJournalCapacity } from "../map/journal-capacity";
 import {entryData,text as fieldText} from "../map/field-data";
 import {
   BadRequestException,
@@ -572,6 +573,7 @@ export class PortabilityService implements OnModuleInit, OnModuleDestroy {
     try {
       return await this.prisma.$transaction(
         async (tx) => {
+          if (data.fieldEntries.length) await lockImportAccount(tx, user.id);
           if (data.profile) {
             const profile = data.profile;
             const gcUsername = text(
@@ -967,6 +969,7 @@ export class PortabilityService implements OnModuleInit, OnModuleDestroy {
             const rows=batch.filter(r=>!ids.has(r.portableId)).map(r=>({...r,userId:user.id}))
             if(rows.length)await tx.fieldEntry.createMany({data:rows,skipDuplicates:true})
           }
+          if (data.fieldEntries.length) await checkJournalCapacity(tx, user.id);
           let restoredPlans = 0;
           for (const batch of batches(data.travelPlans)) {
             restoredPlans += (await tx.travelPlan.createMany({
