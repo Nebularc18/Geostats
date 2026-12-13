@@ -1080,6 +1080,9 @@ test("cache library reviews visible coordinates and compares route coverage", as
   await page.getByRole("button",{name:/Choose route/}).click();
   expect((await refresh).postDataJSON().locks).toEqual(["GCABC"]);
   await expect(page.locator(".chosen-drive h3")).toHaveText("1850 km · 20 h 50 min");
-  await expect(page.getByRole("button",{name:"Unlock stop"})).toBeVisible();
+  const lockedStop = page.locator(".travel-recommendation-list label").filter({ hasText: item.gcCode });
+  await expect(lockedStop.getByRole("button", { name: "Unlock", exact: true })).toBeVisible();
+  await expect(lockedStop.getByRole("checkbox")).toBeChecked();
+  await expect(lockedStop.getByRole("checkbox")).toBeDisabled();
   expect(errors).toEqual([]);
 });
