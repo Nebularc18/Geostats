@@ -196,3 +196,15 @@ test("travel checks current stats and finds gaps for an imported pool with no hi
   });
   assert.deepEqual(result.recommendations[0]?.fillsGaps, ["Missing D/T 2.0/3.0", "Missing Jasmer 2002-07", "New county: Blekinge"]);
 });
+
+test("an exact target is applied before ranking, with personal mystery coordinates and listing metadata",async()=>{
+ const listing={gcCode:"GC123",difficulty:2,terrain:3,metadataTrusted:true,userData:[{raw:{}}],finds:[],hides:[],hiddenDate:new Date("2003-05-01")}
+ const prisma={cache:{findMany:async()=>[listing]},userCacheData:{findMany:async()=>[]}}
+ const service=new TravelSearchService(prisma as never,{snapshotForUser:async()=>({})} as never)
+ const input={mode:"nearby" as const,origin:"Town",originPlace:{label:"Town",latitude:56,longitude:15},includeFound:false,radiusKm:10,mysteryCaches:[{id:"mine",name:"Puzzle",gcCode:"GC123",latitude:56.01,longitude:15}]}
+ for(const target of ["2003-05","2.0/3.0"]){
+ const result=await service.search("one",{...input,target})
+ assert.equal(result.recommendations[0]?.latitude,56.01)
+ }
+ assert.equal((await service.search("one",{...input,target:"2004-01"})).recommendations.length,0)
+})

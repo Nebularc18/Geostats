@@ -120,6 +120,7 @@ export function GsakImportPanel({ onImportActivity }: GsakImportPanelProps) {
       <div className="form">
         <div>
           <h2>Import from GSAK</h2>
+          <p>Run the updated macro manually to add unfound caches, the current filter or the whole database. Refresh existing sends database batches and updates only codes already in your library. Library modes skip log sync and omit user notes.</p>
           <p className="muted">
             Install the connector once on your Windows PC. The import button
             opens GSAK and closes it after a successful sync. The first run

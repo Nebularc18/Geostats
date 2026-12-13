@@ -64,17 +64,19 @@ function normalizeScratchMapData(data: Partial<ScratchMapData> | null | undefine
 }
 
 function LocationTile({
+  href,
   bucket,
   max,
   total
 }: {
+  href:string;
   bucket: ScratchLocationBucket;
   max: number;
   total: number;
 }) {
   return (
     <div className="scratch-tile" style={{ "--scratch-color": scratchColor(bucket.count, max) } as React.CSSProperties}>
-      <strong>{bucket.name}</strong>
+      <strong><a href={href}>{bucket.name}</a></strong>
       <span>
         {bucket.count} finds - {findPercent(bucket.count, total)}%
       </span>
@@ -381,7 +383,7 @@ export default function ScratchPage() {
             <div className="scratch-drilldown-heading">
               <span>
                 <h3>{activeCountry?.name ?? "No country yet"}</h3>
-                <small>{activeCountry ? `${activeCountry.count} logged finds` : "Upload finds to start coverage"}</small>
+                <small>{activeCountry ? `${activeCountry.count} logged finds` : scratch?.totalFinds ? "Import country details to see coverage" : "Upload finds to start coverage"}</small>
               </span>
             </div>
             {mapLevel === "regions" ? (
@@ -390,7 +392,7 @@ export default function ScratchPage() {
                   <h4>Regions</h4>
                   <div className="scratch-tile-grid">
                     {(activeCountry?.regions ?? []).map((region) => (
-                      <LocationTile key={region.name} bucket={region} max={maxRegionCount} total={activeCountry?.count ?? 0} />
+                      <LocationTile href={"/logbook?"+new URLSearchParams({country:activeCountry?.name??"",region:region.name})} key={region.name} bucket={region} max={maxRegionCount} total={activeCountry?.count ?? 0} />
                     ))}
                   </div>
                 </div>
@@ -402,7 +404,7 @@ export default function ScratchPage() {
                   <h4>Counties</h4>
                   <div className="scratch-tile-grid">
                     {(activeCountry?.counties ?? []).map((county) => (
-                      <LocationTile key={county.name} bucket={county} max={maxCountyCount} total={activeCountry?.count ?? 0} />
+                      <LocationTile href={"/logbook?"+new URLSearchParams({country:activeCountry?.name??"",county:county.name})} key={county.name} bucket={county} max={maxCountyCount} total={activeCountry?.count ?? 0} />
                     ))}
                   </div>
                 </div>

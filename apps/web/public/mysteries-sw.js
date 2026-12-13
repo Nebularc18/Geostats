@@ -1,5 +1,5 @@
-const CACHE_NAME = "geostats-mysteries-v2";
-const OFFLINE_FILES = ["/mysteries", "/geostats-icon.svg", "/manifest.webmanifest"];
+const CACHE_NAME = "geostats-mysteries-v3";
+const OFFLINE_FILES = ["/offline.html","/mysteries", "/geostats-icon.svg", "/manifest.webmanifest"];
 
 self.addEventListener("install", (event) => {
   event.waitUntil(caches.open(CACHE_NAME).then((cache) => cache.addAll(OFFLINE_FILES)));
@@ -18,7 +18,10 @@ self.addEventListener("fetch", (event) => {
   const url = new URL(event.request.url);
   if (url.origin !== self.location.origin) return;
   const cacheable = url.pathname === "/mysteries" || url.pathname.startsWith("/_next/static/") || OFFLINE_FILES.includes(url.pathname);
-  if (!cacheable) return;
+  if (!cacheable) {
+    if (event.request.mode === "navigate") event.respondWith(fetch(event.request).catch(async()=>await caches.match("/offline.html")||Response.error()));
+    return;
+  }
 
   event.respondWith(
     fetch(event.request)

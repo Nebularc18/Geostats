@@ -96,7 +96,12 @@ export class StatsController {
     @Query("sort") sort?: string,
     @Query("offset") offset?: string,
     @Query("limit") limit?: string,
-    @Query("facets") facets?: string
+    @Query("facets") facets?: string,
+    @Query("foundYearMonth") foundYearMonth?: string,
+    @Query("month") month?: string,
+    @Query("weekday") weekday?: string,
+    @Query("placedYear") placedYear?: string,
+    @Query("hiddenMonthDay") hiddenMonthDay?: string
   ) {
     return this.stats.findsForUser(user.id, {
       q,
@@ -107,7 +112,7 @@ export class StatsController {
       county,
       difficulty: difficulty ? Number(difficulty) : undefined,
       terrain: terrain ? Number(terrain) : undefined,
-      foundMonthDay,
+      foundMonthDay, foundYearMonth, month, weekday, placedYear, hiddenMonthDay,
       hiddenYearMonth,
       year,
       owner,

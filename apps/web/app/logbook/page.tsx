@@ -1,5 +1,6 @@
 "use client";
 
+import {CacheMap} from "../../components/cache-map";
 import { Suspense, useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
@@ -72,6 +73,10 @@ function downloadBlob(fileName: string, content: string, mimeType: string) {
 function LogbookContent() {
   const searchParams = useSearchParams();
 
+  const [drill,setDrill]=useState(()=>["size","month","weekday","placedYear","hiddenMonthDay","foundYearMonth"].flatMap(key=>{
+    const value=searchParams.get(key)
+    return value?[{key,value}]:[]
+  }))
   const [q, setQ] = useState(() => searchParams.get("q") ?? "");
   const [cacheType, setCacheType] = useState(() => searchParams.get("cacheType") ?? "");
   const [country, setCountry] = useState(() => searchParams.get("country") ?? "");
@@ -95,6 +100,7 @@ function LogbookContent() {
   const buildParams = useCallback(
     (nextOffset: number) => {
       const params = new URLSearchParams();
+      drill.forEach(({key,value})=>params.set(key,value))
       if (q.trim()) params.set("q", q.trim());
       if (cacheType) params.set("cacheType", cacheType);
       if (country) params.set("country", country);
@@ -113,7 +119,7 @@ function LogbookContent() {
       return params;
     },
     [
-      q,
+      q,drill,
       cacheType,
       country,
       region,
@@ -163,6 +169,7 @@ function LogbookContent() {
   }, [buildParams, offset]);
 
   function clearFilters() {
+    setDrill([])
     setQ("");
     setCacheType("");
     setCountry("");
@@ -180,6 +187,7 @@ function LogbookContent() {
   }
 
   const activeBadges = [
+    ...drill.map(item=>({label:item.key.replace(/([A-Z])/g," $1")+" · "+item.value, clear:()=>setDrill(drill.filter(d=>d!==item))})),
     cacheType ? { label: cacheType, clear: () => setCacheType("") } : null,
     country ? { label: country, clear: () => setCountry("") } : null,
     year ? { label: year, clear: () => setYear("") } : null,
@@ -257,7 +265,7 @@ function LogbookContent() {
   const hasAnyFilter = Boolean(
     sort !== "foundAt_desc" ||
     q ||
-    cacheType ||
+    drill.length || cacheType ||
     country ||
     region ||
     county ||
@@ -297,6 +305,7 @@ function LogbookContent() {
         </div>
       </header>
 
+      {!!located.length&&!loading&&!error&&<details className="panel"><summary>Show this page on map ({located.length})</summary><CacheMap points={located}/></details>}
       <FilterBar
         label="Search finds"
         placeholder="Search finds, GC codes or logs"

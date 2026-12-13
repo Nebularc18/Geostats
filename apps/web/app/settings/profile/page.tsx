@@ -3,6 +3,7 @@
 import { ChangeEvent, FormEvent, useEffect, useMemo, useState } from "react";
 import { Copy, ExternalLink, FileDown, Globe, KeyRound, Trash2, UploadCloud } from "lucide-react";
 import { AppShell } from "../../../components/app-shell";
+import { copyText } from "../../../lib/copy-text";
 import { API_URL, apiFetch } from "../../../lib/api";
 import { defaultFtfTerms, defaultTimeZone, parseOptionalNumber, supportedTimeZones } from "../../../lib/profile";
 
@@ -183,7 +184,7 @@ export default function ProfilePage() {
 
   async function copyWorldTravelerValue(kind: "feedUrl" | "token" | "deepLink", value: string) {
     try {
-      await navigator.clipboard.writeText(value);
+      if (!(await copyText(value))) throw new Error("Copy failed");
       setWorldTravelerCopied(kind);
     } catch {
       setWorldTravelerCopied(null);
@@ -243,9 +244,10 @@ export default function ProfilePage() {
       return;
     }
     try {
-      await navigator.clipboard.writeText(
+      const success = await copyText(
         mode === "csv" ? hidesCsvCommand(token.token) : mode === "project-gc" ? projectGcCommand(token.token) : mode === "ai-solver" ? aiSolverInstructions(token.token) : hidesCommand(token.token)
       );
+      if (!success) throw new Error("Copy failed");
       setCopiedCommandId(`${token.id}:${mode}`);
       setMessage(null);
     } catch {

@@ -4,6 +4,7 @@ import test from "node:test";
 import { PrismaClient } from "@geostats/db";
 import { normalizeTravelPlan, travelPlanGpx } from "@geostats/shared";
 import { PrismaService } from "../common/prisma.service";
+import { FieldController } from "../map/field.controller";
 import { TravelPlansController } from "../map/travel-plans.controller";
 import { MysteriesController } from "../mysteries/mysteries.controller";
 import { PortabilityService } from "./portability.service";
@@ -48,7 +49,19 @@ test("account trips and private checkers survive a repeat restore, with account 
       userId: source.id, gcCode, name: "Find one", publicSlug: `published-${suffix}`,
       publishedAt: new Date(), rules: [{ type: "PROJECT_GC_NUMBER", minimum: 1, filters: [{ regions: legacyRegions }] }]
     } });
+    const field = new FieldController(prisma);
+    await field.create(source, { kind: "DNF", title: gcCode, day: "2026-01-03", note: "Check the trail", photo: "data:image/jpeg;base64,YQ==" });
+    assert.deepEqual(await field.entries(destination), []);
+    const club = await field.start(source, { title: "Test outing", codes: [gcCode] });
+    const invite = (await field.list(source))[0]!.invite!;
+    await assert.rejects(field.vote(destination, club.id, { votes: [gcCode], completed: [], message: "" }));
+    await field.join(destination, { invite });
+    await field.vote(destination, club.id, { votes: [gcCode], completed: [], message: "Ready" });
+    assert.equal((await field.list(destination))[0]!.invite, undefined);
+    assert.equal((await field.list(source))[0]!.members.length, 2);
     const backup = await portability.exportData(source);
+    assert.equal(backup.data.fieldEntries.length, 1);
+    assert.ok(!JSON.stringify(backup).includes(invite));
     assert.equal(backup.version, 2);
     assert.deepEqual(backup.data.travelPlans, [reordered]);
     assert.ok(!JSON.stringify(backup).includes(`published-${suffix}`));
@@ -59,6 +72,11 @@ test("account trips and private checkers survive a repeat restore, with account 
     const repeated = await portability.importData(destination, serialized);
     assert.equal(repeated.imported.challengeCheckers, 0);
     assert.equal(repeated.imported.travelPlans, 0);
+    const journal = await field.entries(destination);
+    assert.equal(journal.length, 1);
+    assert.equal(journal[0]!.note, "Check the trail");
+    assert.equal((await field.photo(source, journal[0]!.id)).photo, null);
+    assert.equal((await field.photo(destination, journal[0]!.id)).photo, "data:image/jpeg;base64,YQ==");
     assert.deepEqual((await trips.list(destination)).plans[0]?.caches, reordered.caches);
     const restored = await prisma.challengeChecker.findFirstOrThrow({ where: { userId: destination.id } });
     assert.equal(restored.publicSlug, null);

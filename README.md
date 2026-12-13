@@ -214,9 +214,9 @@ Kinds are `approach`, `keyword`, and `coordinate`. States are `planned` (not tri
 
 Every signed-in user can download a server-independent JSON backup from **Settings → Profile → Back up or move account data** and import it into an account on another Geostats server.
 
-The version 2 `geostats-portable-data` format includes the geocaching profile, finds and log text, hides and received logs, trackable history, associated cache metadata, corrected coordinates, finder-country statistics, stat snapshots, owned mystery workspaces, saved account trips, and challenge checker definitions. Version 1 backups can still be restored. Restore updates matching records for the original categories. Geostats rebuilds statistics from the restored records when they are next requested. Matching trips and checkers on the destination account take precedence. Restored checkers start private and receive a new link when published.
+The version 2 `geostats-portable-data` format includes the geocaching profile, finds and log text, hides and received logs, trackable history, personal cache library and associated metadata, corrected coordinates, finder-country statistics, stat snapshots, owned mystery workspaces, saved account trips, and challenge checker definitions. Version 1 backups can still be restored. Restore updates matching records for the original categories. Geostats rebuilds statistics from the restored records when they are next requested. Matching trips and checkers on the destination account take precedence. Restored checkers start private and receive a new link when published.
 
-Use **Travel → Review browser trips** to move trips kept in the current browser into your account before backing up. On Android, opening Travel while connected caches the account trips for offline access. Keep original uploads and standalone cache lists separately.
+Use **Travel → Review browser trips** to move trips kept in the current browser into your account before backing up. On Android, opening Travel while connected caches the account trips for offline access. Keep original uploads separately. Account backups include standalone library entries.
 
 Password hashes, OAuth links, login sessions, collector tokens, object-storage keys, and Mystery sharing grants stay on their original server. The export includes account identity only as informational metadata and never changes the destination account's email or username.
 
@@ -492,7 +492,7 @@ The quickest way to add a mystery on your phone is **Geocaching → Share → Ge
 
 Geostats does not require or use Geocaching API partner access. For a new GC code, the phone app opens the cache in an on-device browser. Sign in on Geocaching there if needed. The listing imports automatically when its name, coordinates, and description are available, or you can tap **Import this page**. Puzzle text, hints as shown, and image links are included for AI sharing. Sign-in and membership restrictions remain in effect; the app never invents missing coordinates.
 
-The Geocaching session stays on the phone. The capture reads cache-page content, not cookies, passwords, tokens, or browser storage. Only the selected cache data is saved through your existing private mystery sync. On the web, enter a GC code to open its Geocaching page and use **Import to Geostats** from the browser helper. Helper 2.14.0 also supports **Alt+Shift+G** on a cache page. Review and confirm the proposed listing changes in Geostats. Refreshing a listing preserves existing solutions, notes, clues, and attempts.
+The Geocaching session stays on the phone. The capture reads cache-page content, not cookies, passwords, tokens, or browser storage. Only the selected cache data is saved through your existing private mystery sync. On the web, enter a GC code to open its Geocaching page and use **Import to Geostats** from the browser helper. The helper also supports **Alt+Shift+G** on a cache page. Review and confirm the proposed listing changes in Geostats. Refreshing a listing preserves existing solutions, notes, clues, and attempts.
 
 For bulk imports, expand **Import a GPX file** and tap **Choose GPX file**. Use a downloaded Geocaching GPX or an extracted Pocket Query GPX. Mystery/Unknown caches, published coordinates, puzzle text, and hints are imported. For existing owned mysteries, a nonempty GPX description refreshes puzzle text and new hints are added. Solutions, notes, clues, images and attempts are preserved. Shared puzzles are unchanged. Files must be under 10 MB; listings that exceed the account sync limit are skipped. Bulk import waits for account sync to load and uses only the remaining space within the 500 owned-mystery limit. Excess entries are reported and are not queued for endless sync retries.
 
@@ -611,17 +611,72 @@ builds do not create a release.
 - Object storage uses S3-compatible environment variables (Garage by default in Compose) so it can be replaced with cloud S3 later.
 - The mobile app uses the same API contracts and shared packages as web.
 
-## Work in progress
+## Planning an outing
 
-- Direct Geocaching API synchronization and richer editing for individual
-  movement log entries.
-- Shared trip lists so friends can collect solved mysteries, vote on stops, and
-  open one route on caching day.
-- Personal goals for yearly find counts, Jasmer months, D/T grid cells, counties,
-  cache types, and streaks.
-- Owner maintenance board with disabled-cache reminders, maintenance history,
-  supply notes, and a route across caches that need attention.
-- Opt-in group challenges and small leaderboards for clubs, trips, and events.
+1. Import **My Finds** so Travel can exclude caches you have logged. In
+   **Cache library**, import GPX or Pocket Query ZIP files as **Cache list**.
+   Several files can be reviewed together. Each GC code has one record per
+   account. The update date describes your record, not a live listing check.
+2. With GSAK connector 1.15, run the macro manually to choose normal sync,
+   unfound caches, the active filter, the whole database or a library refresh.
+   Refresh sends database batches but only updates existing library entries.
+   Library modes omit user notes and skip log sync. One-click sync continues
+   to use the normal finds, hides and trackable workflow.
+3. In **Travel planner**, choose **Along a route**, set the corridor width
+   and search. You can plan with an empty library. OSRM receives the start,
+   finish and via coordinates. It may return just one route. Add towns,
+   overnight stops or scenic places in order and recalculate to compare
+   another drive. Avoid stops excludes caches within 5 km of a place.
+   Road exclusions depend on routing support.
+4. Open **Route coverage**. For a Malmö to Kiruna trip, start with sections
+   that have few recent matches. Each section suggests a Pocket Query centre
+   and radius if your membership supports that feature. Import the resulting
+   files, then recalculate. Review marks and remembered route preferences
+   stay on this device for your account.
+5. For smaller additions, install browser helper 2.15.1 from **Cache library**.
+   While signed in to Geocaching, open a map marker or search results and
+   choose **Review visible caches**. If only a name and code are visible,
+   open the listing, scroll to the coordinates and choose **Add to cache
+   library**. Review up to 100 entries and confirm. Only
+   visible names, codes and coordinates are passed to the library. Existing
+   records are skipped. A code alone can open the listing.
+6. Compare routes using matches from your imports and solved mysteries.
+   Results exclude known disabled and archived caches. A section with no
+   matches may still contain caches. Route scores count unfound matches,
+   add five points per distinct gap and two per solved unfound mystery.
+   Route counts cover all matches. The shortlist spreads up to 100 stops
+   across the drive. Lock stops to retain them when they remain eligible.
+   **Suggest stops** estimates time, distance and gaps. Verify current access
+   before leaving.
+7. Save the selected stops. For offline use, download the GPX before leaving
+   and visit the web app while online to install the offline reader. Reopen
+   the GPX on an offline launch. Checkmarks reset on reload.
+
+## Outings
+
+- **Calendar** shows missing days, including February 29. Schedule trips and
+  reminders in the journal. Goal deadlines are reminders you set yourself.
+- **Trips** groups finds by imported date. Extend the end date for a multi-day
+  outing. Lines follow log order and distances are straight-line estimates.
+  **Year in review** and Trips export a square PNG without names of individual
+  caches, notes, photos, coordinates or routes.
+- **Journal** stores private entries and optional resized photos. DNFs are
+  redeemed by a find on or after the attempt date. Use one supply per line.
+  Journal entries are included in account backups. Dashboard layout, pinned
+  pages, recent caches, saved map views and supply checkmarks are device-local.
+- **Data quality** flags records for review. A repeat find is not necessarily a
+  duplicate. Event, DNF and listing checks use the map's unfound sample of up
+  to 2,500 records. Travel searches the geographic subset of the full import.
+- **Groups** uses invitation codes. Anyone with the code can join. Members see
+  usernames, shared GC codes, votes, posted updates and self-reported finds.
+  Each member's map uses their own available listings and solved coordinates.
+  Groups are live shared records and are excluded from personal backups.
+- Run saved **Challenge checkers** to filter by progress. Almost there means
+  every unmet rule has at least 80% of its numerical requirement. Completed
+  requires qualification and an imported find on the linked cache.
+
+Apply migration `000052_field` before using the updated API. The deployment
+command is `pnpm --filter @geostats/db db:deploy`.
 
 ### GSAK connector setup and updates
 
@@ -632,6 +687,14 @@ On the Windows PC running GSAK, download the connector from Imports, open the
 Geostats and allow the browser to open GSAK if prompted. The first import runs a
 full sync, and later clicks use Quick sync. GSAK closes after a successful
 button-launched import. To choose Full sync again, run the macro from GSAK.
+
+Development deployments (`NODE_ENV=development` or `AUTH_MODE=dev`) use
+`Geostats-DEV-Import.gsk` and `Geostats-DEV-Admin-Fill-Missing-Cache-Details.gsk`.
+Their descriptions start with DEV. The launch link targets the DEV macro and
+the sync cursor lives in `GeostatsDEVImportSync.xml`. Production names stay
+unchanged. Download and install each connector from its own server. Set
+`GSAK_IMPORT_ORIGIN` to the gateway address reachable from the Windows PC,
+using the standard HTTP port for GSAK 9 compatibility.
 
 The GSAK import panel compares the version last downloaded by the user with
 `GSAK_IMPORT_SCRIPT_VERSION` in `apps/api/src/collector/collector.controller.ts`.

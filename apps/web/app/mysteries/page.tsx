@@ -725,6 +725,7 @@ function MysteryWorkspace({ session, onAuthRejected }: {
   const [persistedForSync, setPersistedForSync] = useState<MysteryCache[] | null>(null);
   const [serverSyncReady, setServerSyncReady] = useState(false);
   const [serverLoadAttempt, setServerLoadAttempt] = useState(0);
+  const [boardFound,setBoardFound]=useState<string[]>([]);
   const [selectedId, setSelectedId] = useState("");
   const [ready, setReady] = useState(false);
   const [offlineReady, setOfflineReady] = useState(false);
@@ -2191,6 +2192,10 @@ function MysteryWorkspace({ session, onAuthRejected }: {
         </div>
       </header>
 
+      <details className="panel outing" onToggle={e=>{if(e.currentTarget.open)void request<string[]>("/field/found-mysteries").then(rows=>setBoardFound(Array.isArray(rows)?rows:[])).catch(()=>setNotice("Unable to check imported finds."))}}><summary>Solving board</summary>
+        <div className="outing-grid">{["Unstarted","Investigating","Partially solved","Solved","Planned","Found","Archived"].map(stage=><article key={stage}><h3>{stage}</h3>
+        {filteredCaches.filter(c=>(boardFound.includes(c.gcCode)?"Found":c.status==="archived"?"Archived":c.status==="planned"?"Planned":finalCoordinate(c)||c.status==="solved"?"Solved":c.clues.length?"Partially solved":c.attempts.length||c.notes?"Investigating":"Unstarted")===stage).map(c=><p key={c.id}><button className="text-button" onClick={()=>setSelectedId(c.id)}>{c.name}</button></p>)}</article>)}</div>
+      </details>
       <details className="panel mystery-code-import">
         <summary>Add with a GC code</summary>
         <p>Open a cache in your signed-in browser, then use Import to Geostats in the browser helper.</p>
@@ -2300,7 +2305,7 @@ function MysteryWorkspace({ session, onAuthRejected }: {
               {!selected.sharedBy && <button className="add-clue" type="button" onClick={addClue}><Plus size={13} /> Add clue</button>}
             </div>
 
-            <MysteryToolkit
+            <MysteryToolkit key={"toolkit-"+selected.id} onSave={selected.sharedBy?undefined:saveClue}
               publishedLatitude={selected.publishedLatitude}
               publishedLongitude={selected.publishedLongitude}
               onUseCoordinate={selected.sharedBy ? undefined : (lat, lon) => {

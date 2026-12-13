@@ -1,3 +1,4 @@
+import { isDeepStrictEqual } from "node:util";
 import { BadRequestException, Injectable } from "@nestjs/common";
 import { Prisma, privateCacheRaw } from "@geostats/db";
 import { parseCsvRows, ImportFileType, ImportSource, ImportStatus, canonicalCacheTypeName } from "@geostats/shared";
@@ -277,7 +278,8 @@ function cacheRaw(existing: unknown, row: CacheRow) {
       "gsak:FTF": row.isFtf,
       "gsak:Status": row.status,
       "gsak:IsPremium": row.isPremium,
-      "gsak:UserNote": row.userNote,
+      "gsak:IsOwner": row.isOwner,
+      ...(row.userNote && {"gsak:UserNote": row.userNote}),
     },
   };
 }
@@ -588,8 +590,8 @@ export class GsakImportService {
   }
 
   async importBatch(userId: string, kind: unknown, csv: unknown) {
-    if (kind === "caches")
-      return this.importCaches(userId, gsakCsvRecords(csv).map(cacheRow));
+    if (kind === "caches" || kind === "library" || kind === "library-refresh")
+      return this.importCaches(userId, gsakCsvRecords(csv).map(cacheRow), kind);
     if (kind === "logs")
       return this.importLogs(userId, gsakCsvRecords(csv).map(logRow));
     if (kind === "known-owned-logs")
@@ -612,7 +614,7 @@ export class GsakImportService {
       return { completed: true };
     }
     throw new BadRequestException(
-      "GSAK import kind must be caches, logs, known-owned-logs, or complete",
+      "GSAK import kind must be caches, library, library-refresh, logs, known-owned-logs, or complete",
     );
   }
 
@@ -645,7 +647,7 @@ export class GsakImportService {
     return { knownLogIds: matches.join(",") };
   }
 
-  private async importCaches(userId: string, rows: CacheRow[]) {
+  private async importCaches(userId: string, rows: CacheRow[], kind: string) {
     const existing = await this.prisma.cache.findMany({
       where: { gcCode: { in: rows.map((row) => row.gcCode) } },
       include: { userData: { where: { userId }, take: 1 } },
@@ -653,6 +655,7 @@ export class GsakImportService {
     const existingByCode = new Map(
       existing.map((cache) => [cache.gcCode, cache]),
     );
+    if (kind === "library-refresh") rows = rows.filter(row => existingByCode.get(row.gcCode)?.userData.length);
     let hides = 0;
     let corrections = 0;
     await this.prisma.$transaction(async (tx) => {
@@ -673,7 +676,8 @@ export class GsakImportService {
           },
           update: {},
         });
-        await tx.userCacheData.upsert({
+        const previous=existingByCode.get(row.gcCode)?.userData?.[0]?.raw;
+        if(!previous || !isDeepStrictEqual(previous, JSON.parse(JSON.stringify(raw)))) await tx.userCacheData.upsert({
           where: { userId_cacheId: { userId, cacheId: cache.id } },
           create: { userId, cacheId: cache.id, raw },
           update: { raw },
@@ -687,7 +691,7 @@ export class GsakImportService {
             data: { cacheId: cache.id },
           });
         }
-        if (row.isOwner) {
+        if (row.isOwner && kind === "caches") {
           await tx.hide.upsert({
             where: { userId_cacheId: { userId, cacheId: cache.id } },
             create: {
@@ -715,10 +719,10 @@ export class GsakImportService {
               longitude: row.correctedLongitude,
               note: row.userNote,
             },
-            update: {
+            update: kind !== "caches" ? {} : {
               latitude: row.correctedLatitude,
               longitude: row.correctedLongitude,
-              note: row.userNote,
+              note: row.userNote ?? undefined,
             },
           });
           corrections += 1;

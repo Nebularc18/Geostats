@@ -1,5 +1,6 @@
 "use client";
 
+import {usePreference} from "../lib/preferences";
 import styles from "./app-shell.module.css";
 
 import { useEffect, useRef, useState, type MouseEvent } from "react";
@@ -58,6 +59,13 @@ const CLERK_ENABLED = isClerkEnabled(RUNTIME_CONFIG);
 
 export function AppShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
+  const [pins,pin]=usePreference<string[]>("favourites",[])
+  const [recent,remember,ready]=usePreference<string[]>("recent",[])
+  useEffect(()=>{
+    if(ready&&/^\/cache\/GC[A-Z0-9]+$/i.test(pathname)&&recent[0]!==pathname)remember([pathname,...recent.filter(p=>p!==pathname)].slice(0,6))
+  },[ready,pathname,recent])
+  useEffect(()=>{if("serviceWorker" in navigator&&process.env.NODE_ENV==="production")void navigator.serviceWorker.register("/mysteries-sw.js").catch(()=>{})},[])
+
   const router = useRouter();
   const [profileChecked, setProfileChecked] = useState(hasCompletedProfileCheck || DEV_OFFLINE);
   const [adminAccess, setAdminAccess] = useState(DEV_OFFLINE);
@@ -335,6 +343,9 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           )}
         </button>
         <nav aria-label="Primary">
+          {!compact&&<div><button className="text-button" onClick={()=>pin(pins.includes(pathname)?pins.filter(p=>p!==pathname):[...pins,pathname])}>{pins.includes(pathname)?"★ Unpin page":"☆ Pin page"}</button>
+          {pins.filter(p=>p.startsWith("/")&&!p.startsWith("//")).map(p=><Link key={p} href={p}>★ {destinations.find(d=>d.href===p)?.label??p.split("/").pop()}</Link>)}
+          {!!recent.length&&<details><summary>Recent caches</summary>{recent.filter(p=>/^\/cache\/GC[A-Z0-9]+$/i.test(p)).map(p=><Link key={p} href={p}>{p.split("/").pop()}</Link>)}</details>}</div>}
           {groups.map((group) => (
             <div key={group}>
               {!compact && <h2>{group}</h2>}

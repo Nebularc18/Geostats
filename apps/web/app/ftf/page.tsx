@@ -151,6 +151,10 @@ function formatCoordinate(row: FtfRow | null) {
   return `${row.latitude.toFixed(5)}, ${row.longitude.toFixed(5)}`;
 }
 
+function cacheLabel(row: FtfRow) {
+  return row.name === row.gcCode ? row.gcCode : `${row.name} (${row.gcCode})`;
+}
+
 function summaryRows(stats: FtfStats | null) {
   const rows: [string, string][] = [];
   if (!stats) {
@@ -170,31 +174,31 @@ function summaryRows(stats: FtfStats | null) {
     ]);
   }
   if (stats.slowest?.intervalDays != null) {
-    rows.push(["Slowest FTF", `${stats.slowest.intervalDays} days, ${stats.slowest.name} ${stats.slowest.gcCode}`]);
+    rows.push(["Slowest FTF", `${stats.slowest.intervalDays} days, ${cacheLabel(stats.slowest)}`]);
   }
   if (stats.nearest?.distanceKm != null) {
-    rows.push(["Nearest FTF", `${formatDistance(stats.nearest.distanceKm)}, ${stats.nearest.name} ${stats.nearest.gcCode}`]);
+    rows.push(["Nearest FTF", `${formatDistance(stats.nearest.distanceKm)}, ${cacheLabel(stats.nearest)}`]);
   }
   if (stats.furthest?.distanceKm != null) {
-    rows.push(["Furthest FTF", `${formatDistance(stats.furthest.distanceKm)}, ${stats.furthest.name} ${stats.furthest.gcCode}`]);
+    rows.push(["Furthest FTF", `${formatDistance(stats.furthest.distanceKm)}, ${cacheLabel(stats.furthest)}`]);
   }
   if (stats.mostNorthern?.latitude != null && stats.mostNorthern.longitude != null) {
-    rows.push(["Most northerly FTF", `${formatCoordinate(stats.mostNorthern)}, ${stats.mostNorthern.name} ${stats.mostNorthern.gcCode}`]);
+    rows.push(["Most northerly FTF", `${formatCoordinate(stats.mostNorthern)}, ${cacheLabel(stats.mostNorthern)}`]);
   }
   if (stats.mostSouthern?.latitude != null && stats.mostSouthern.longitude != null) {
-    rows.push(["Most southerly FTF", `${formatCoordinate(stats.mostSouthern)}, ${stats.mostSouthern.name} ${stats.mostSouthern.gcCode}`]);
+    rows.push(["Most southerly FTF", `${formatCoordinate(stats.mostSouthern)}, ${cacheLabel(stats.mostSouthern)}`]);
   }
   if (stats.mostEastern?.latitude != null && stats.mostEastern.longitude != null) {
-    rows.push(["Most easterly FTF", `${formatCoordinate(stats.mostEastern)}, ${stats.mostEastern.name} ${stats.mostEastern.gcCode}`]);
+    rows.push(["Most easterly FTF", `${formatCoordinate(stats.mostEastern)}, ${cacheLabel(stats.mostEastern)}`]);
   }
   if (stats.mostWestern?.latitude != null && stats.mostWestern.longitude != null) {
-    rows.push(["Most westerly FTF", `${formatCoordinate(stats.mostWestern)}, ${stats.mostWestern.name} ${stats.mostWestern.gcCode}`]);
+    rows.push(["Most westerly FTF", `${formatCoordinate(stats.mostWestern)}, ${cacheLabel(stats.mostWestern)}`]);
   }
   if (stats.highest?.elevationMeters != null) {
-    rows.push(["Highest elevated FTF", `${Math.round(stats.highest.elevationMeters)} m, ${stats.highest.name} ${stats.highest.gcCode}`]);
+    rows.push(["Highest elevated FTF", `${Math.round(stats.highest.elevationMeters)} m, ${cacheLabel(stats.highest)}`]);
   }
   if (stats.lowest?.elevationMeters != null) {
-    rows.push(["Lowest elevated FTF", `${Math.round(stats.lowest.elevationMeters)} m, ${stats.lowest.name} ${stats.lowest.gcCode}`]);
+    rows.push(["Lowest elevated FTF", `${Math.round(stats.lowest.elevationMeters)} m, ${cacheLabel(stats.lowest)}`]);
   }
   if (stats.centroid) {
     rows.push([
@@ -485,7 +489,7 @@ function FindPicker({
             <input checked={find.isFtf} type="checkbox" onChange={(event) => onToggle(find, event.target.checked)} />
             <span>
               <strong>
-                {find.cache.gcCode} - {find.cache.name}
+                {find.cache.gcCode}{find.cache.name !== find.cache.gcCode && " - " + find.cache.name}
               </strong>
               <small>
                 {formatDateTime(find.foundAt)} - {find.cache.cacheType ?? "Unknown"}

@@ -153,6 +153,16 @@ test("gsakImportBaseUrl falls back to the normal API origin", () => {
   );
 });
 
+test("only manual GSAK runs offer library imports and preserve the finds cursor", () => {
+  const macro = gsakImportMacro("https://api.geostats.example", "gst_secret");
+  assert.ok(macro.includes('If $_RunMode <> "URI;"\n  Choose Msg="What do you want to send to Geostats?"'));
+  const library = macro.slice(macro.indexOf('$batchKind = "library"'), macro.indexOf('ShowStatus msg="Sending caches'));
+  assert.ok(library.includes("MacroFlag Type=Set Range=Filter"));
+  assert.ok(library.includes('$batchKind = "library-refresh"'));
+  assert.ok(library.includes("$noteSql = \"''\""));
+  assert.ok(macro.indexOf("Library import complete") < macro.indexOf("MacSettings Type=S"));
+});
+
 test("GSAK macro syncs recent finds after a successful full import", () => {
   const macro = gsakImportMacro("https://api.geostats.example", "gst_secret");
 
@@ -1235,4 +1245,39 @@ test("GSAK update status compares the downloaded script with the current release
     assert.equal(status.latestScriptVersion, GSAK_IMPORT_SCRIPT_VERSION);
     assert.equal(Boolean(status.launchUrl), Boolean(token && !expectedUpdate));
   }
+});
+
+test("dev connectors use separate GSAK filenames, settings and launch links", async () => {
+  let token = { scriptVersion: GSAK_IMPORT_SCRIPT_VERSION, tokenHash: "existing" };
+  const controller = new CollectorController({
+    $transaction: async (run: any) => run({ collectorToken: {
+      deleteMany: async () => {},
+      create: async ({ data }: any) => { token = data; },
+    }}),
+    collectorToken: { findFirst: async () => token },
+    import: { findFirst: async () => null },
+  } as any, {} as any);
+  const user = { id: "test", username: "test", email: "test@example.com" };
+  await withAsyncEnv({
+    NODE_ENV: "development", AUTH_MODE: "password",
+    COLLECTOR_TOKEN_ENCRYPTION_KEY: "test-key", GSAK_IMPORT_ORIGIN: "http://dev.example:8088",
+  }, async () => {
+    const before = await controller.gsakStatus(user);
+    assert.equal(before.launchUrl, null);
+    assert.equal(before.updateAvailable, true);
+    const setup = await controller.setupGsak(user, {});
+    assert.equal(setup.fileName, "Geostats-DEV-Import.gsk");
+    assert.ok(setup.macro.includes("# MacFileName = " + setup.fileName));
+    assert.ok(setup.macro.startsWith("# MacDescription = DEV - "));
+    assert.equal(setup.macro.match(/File=GeostatsDEVImportSync.xml/g)?.length, 2);
+    assert.ok(setup.launchUrl.startsWith("gsak://%FF/macro/Geostats-DEV-Import?"));
+    assert.equal((await controller.gsakStatus(user)).launchUrl, setup.launchUrl);
+    const admin = gsakMissingCacheMacro("http://dev.example", "test-token");
+    assert.ok(admin.includes("# MacFileName = Geostats-DEV-Admin-Fill-Missing-Cache-Details.gsk"));
+    assert.ok(admin.startsWith("# MacDescription = DEV - "));
+  });
+  await withAsyncEnv({NODE_ENV:"production",AUTH_MODE:"password"}, async () => {
+    assert.equal((await controller.gsakStatus(user)).launchUrl,null);
+    assert.ok(gsakImportMacro("https://prod.example","test").includes("# MacFileName = Geostats-Import.gsk"));
+  });
 });

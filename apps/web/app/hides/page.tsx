@@ -218,7 +218,7 @@ function MaintenanceQueuePanel({ items }: { items: NonNullable<HideStats["mainte
                     <a href={`https://coord.info/${item.gcCode}`} rel="noreferrer" target="_blank">
                       <strong>{item.gcCode}</strong>
                     </a>
-                    <strong>{item.name}</strong>
+                    {item.name !== item.gcCode && <strong>{item.name}</strong>}
                   </div>
                   <p className="muted">
                     {item.reasons.join(" · ")}
@@ -294,6 +294,16 @@ function RecentReceivedLogs({ rows }: { rows: HideStats["recentReceivedLogs"] })
   return (
     <section className="panel hide-report-section">
       <h2>Recent imported logs</h2>
+      <details className="outing"><summary>Finder feedback by cache</summary>
+      {Array.from(new Set(rows.map(r=>r.gcCode))).map(code=>{
+        const timeline=rows.filter(r=>r.gcCode===code).sort((a,b)=>b.date.localeCompare(a.date))
+        const months=new Map<string,number>()
+        for(const row of timeline){const key=row.date.slice(0,7);months.set(key,(months.get(key)??0)+1)}
+        return <details key={code}><summary>{code}{timeline[0]?.cacheName && timeline[0].cacheName !== code && " · " + timeline[0].cacheName} · {timeline.length} logs</summary>
+        <Link href={"/outings?tab=Journal&kind=Maintenance&code="+code}>Record maintenance</Link>
+        {[...months].map(([month,n])=><p key={month}>{month} <meter value={n} max={Math.max(...months.values())}/> {n} logs</p>)}
+        {timeline.map((row,i)=><p key={i}>{row.date} · {row.finder} · {row.type} · {row.text}</p>)}</details>
+      })}</details>
       <div className="hide-recent-log-table">
         <span>Date</span>
         <span>Type</span>
@@ -447,7 +457,7 @@ export default function HidesPage() {
       <header className="page-header">
         <div>
           <p className="eyebrow">Owner statistics</p>
-          <h1>Hides</h1>
+          <h1>Hides</h1><div className="outing-row"><Link href="/outings?tab=Journal&kind=Maintenance">Maintenance history</Link><Link href="/outings?tab=Journal&kind=Supplies">Supplies</Link><a href="/logsheet.html" target="_blank" rel="noreferrer">Print log sheets & labels</a></div>
         </div>
       </header>
       <section className="stat-grid">

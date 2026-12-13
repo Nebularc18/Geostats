@@ -355,3 +355,42 @@ test("origin-scoped helper holds sync receipts until the user navigates to /myst
   assert.deepEqual(script.receipts, [receipt]);
   assert.equal(script.storage.has("geostats-coordinate-sync-receipt:token-1"), false);
 });
+
+test("helper runs on the search landing page, redirected results and map", () => {
+  const script = userscript("https://geostats.example");
+  for (const page of ["search", "results", "map"]) {
+    assert.ok(script.includes(`// @match        https://www.geocaching.com/play/${page}*`));
+  }
+});
+
+test("map helper only reads visible cards after a click and transfers no notes or cookies",()=>{
+  const visible={
+    getClientRects:()=>[{}],getBoundingClientRect:()=>({left:1,top:2,right:80,bottom:40}),
+    closest:()=>null
+  };
+  const coords={...visible,innerText:"N 60° 30.000 E 015° 15.000"};
+  function link(code:string,field:typeof coords|null){
+    const row={...visible,innerText:"Cache "+code,pathname:"/geocache/"+code+"_test",notes:"Private",
+      closest:(selector:string):unknown=>selector.startsWith("tr")?{querySelector:()=>field,querySelectorAll:()=>[row]}:null};
+    return row;
+  }
+  const links=[link("GCONE",coords),link("GCONE",null),link("GCTWO",null),{...link("GCHIDDEN",coords),getClientRects:()=>[]}];
+  let click=()=>{},opened="";
+  runInNewContext(userscript("https://geostats.example"),{
+    location:{origin:"https://www.geocaching.com",pathname:"/play/map",hash:""},URLSearchParams,
+    innerHeight:800,innerWidth:1000,getComputedStyle:()=>({visibility:"visible",opacity:"1"}),
+    window:{open:(url:string)=>{opened=url}},
+    document:{
+      get cookie(){throw Error("cookie access")},
+      getElementById:()=>null,querySelectorAll:()=>links,
+      createElement:()=>({style:{},addEventListener:(_:string,handler:()=>void)=>{click=handler}}),
+      body:{appendChild:()=>{}}
+    }
+  });
+  assert.equal(opened,"");click();
+  assert.ok(opened.startsWith("https://geostats.example/library#capture="));
+  assert.deepEqual(JSON.parse(decodeURIComponent(new URL(opened).hash.slice(9))),[
+    {gcCode:"GCONE",name:"Cache GCONE",latitude:60.5,longitude:15.25},
+    {gcCode:"GCTWO",name:"Cache GCTWO"}
+  ]);
+});

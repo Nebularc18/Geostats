@@ -60,10 +60,14 @@ function elevationFromRaw(raw: unknown): number | null {
 }
 
 function statsCache(cache: CacheWithUserData) {
-  const metadata = { ...cache, ...personalCacheMetadata(cache, cache.userData[0]?.raw) };
+  const personal = personalCacheMetadata(cache, cache.userData[0]?.raw);
+  const metadata = { ...cache, ...personal };
+  // Unverified shared rows carry neutral coordinates. Only an actual listing
+  // or a correction supplies a location, even when that location is 0,0.
+  const point = cache.corrections[0] ?? (cache.metadataTrusted === false ? personal : cache);
   return {
-    latitude: Number(cache.corrections[0]?.latitude ?? metadata.latitude),
-    longitude: Number(cache.corrections[0]?.longitude ?? metadata.longitude),
+    latitude: point.latitude == null ? null : Number(point.latitude),
+    longitude: point.longitude == null ? null : Number(point.longitude),
     gcCode: cache.gcCode,
     name: metadata.name,
     cacheType: metadata.cacheType,

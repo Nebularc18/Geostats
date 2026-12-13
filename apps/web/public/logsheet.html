@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="en">
+  <meta charset="utf-8" /><title>Geostats • Replacement logs</title>
+  <style>
+    body {
+      font: 12px system-ui;
+      margin: 1cm;
+    }
+    main {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 4mm;
+    }
+    section {
+      border: 1px dashed;
+      padding: 3mm;
+      break-inside: avoid;
+    }
+    p {
+      border-bottom: 1px solid;
+      height: 5mm;
+      margin: 0;
+    }
+    @media print {
+      header {
+        display: none;
+      }
+    }
+  </style>
+  <header>
+    <h1>Replacement logs</h1>
+    <label>Cache name or GC code <input maxlength="40" /></label><button onclick="print()">Print</button>
+  </header>
+  <main></main>
+  <script>
+    for (let i = 0; i < 6; i++)
+      document.querySelector("main").innerHTML +=
+        "<section><b>Geocache</b><br>Official game piece • Please leave in place<hr>Date &nbsp; / &nbsp; Cacher" +
+        "<p></p>".repeat(16) +
+        "</section>";
+    document.querySelector("input").oninput = (e) =>
+      document.querySelectorAll("b").forEach((el) => (el.textContent = "Geocache • " + e.target.value));
+  </script>
+</html>

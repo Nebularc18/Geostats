@@ -927,3 +927,151 @@ test("multi-file review confirms staged bytes once and skips the next file", asy
   await expect.poll(() => posts.filter(path => path.endsWith("/discard")).sort()).toEqual(["/imports/2/discard", "/imports/3/discard"]);
   expect(posts.filter(path => path.endsWith("/confirm") || path.endsWith("/upload"))).toEqual(["/imports/1/confirm"]);
 });
+
+test("outings uses local dates, hides recap details and redeems imported finds", async ({page})=>{
+  const installation=installations[0];
+  const origin=`http://127.0.0.1:${installation.port}`;
+  const errors=[];
+  page.on("pageerror",error=>errors.push(error.message));
+  await page.route(installation.apiUrl+"/**",route=>{
+    const point={id:"p",gcCode:"GC123",name:"Private place",latitude:56,longitude:15,foundDate:"2024-02-29",foundAt:"2024-02-28T23:10:00Z",cacheType:"Traditional Cache"};
+    const responses={
+      "/profile":{profile:{userId:"one"}},"/auth/me":{user:{id:"one"}},"/imports":{imports:[]},
+      "/map/caches":{points:[point],totalCount:1,snapshot:"fixture",snapshotRevision:"1"},
+      "/map/unfound":{points:[]},"/travel-plans":{plans:[]},
+      "/field":[{id:"1",day:"2024-02-25",kind:"DNF",title:"GC123",note:"Try again"}]
+    };
+    return route.fulfill({headers:{"access-control-allow-origin":origin,"access-control-allow-credentials":"true","access-control-allow-headers":"Content-Type, X-Geostats-Account-Id"},json:responses[new URL(route.request().url()).pathname]??{}});
+  });
+  await page.goto(origin+"/outings");
+  await expect(page.getByTitle("02-29 · 1 find")).toHaveAttribute("href","/logbook?foundMonthDay=02-29");
+  await page.getByRole("button",{name:"Journal",exact:true}).click();
+  await expect(page.getByText(/longest wait 4 days/)).toBeVisible();
+  await page.getByRole("button",{name:"Year in review"}).click();
+  await expect(page.getByText("2024 in review")).toBeVisible();
+  await expect(page.getByText(/Private place/)).toHaveCount(0);
+  const [file]=await Promise.all([page.waitForEvent("download"),page.getByText("Save summary PNG").click()]);
+  expect(file.suggestedFilename()).toBe("geostats-recap.png");
+  expect(errors).toEqual([]);
+});
+
+test("offline launch opens a local GPX with no server session", async ({ page, context }) => {
+  const installation = installations[0];
+  const origin = `http://127.0.0.1:${installation.port}`;
+  await page.route(installation.apiUrl + "/**", route => {
+    const path = new URL(route.request().url()).pathname;
+    const responses = {
+      "/profile": { profile: { userId: "one" } },
+      "/imports": { imports: [] },
+      "/goals": { goals: [], cacheTypes: [] }
+    };
+    return route.fulfill({
+      headers: { "access-control-allow-origin": origin, "access-control-allow-credentials": "true" },
+      json: responses[path] ?? {}
+    });
+  });
+  await page.goto(origin + "/goals");
+  await page.evaluate(async () => { await navigator.serviceWorker.ready; });
+  await context.setOffline(true);
+  await page.goto(origin + "/dashboard");
+  await expect(page.getByRole("heading", { name: /Offline trips/ })).toBeVisible();
+  await page.getByLabel("Trip GPX").setInputFiles({
+    name: "test.gpx",
+    mimeType: "application/gpx+xml",
+    buffer: Buffer.from('<gpx xmlns="http://www.topografix.com/GPX/1/1"><wpt lat="56" lon="15"><name>GCLOCAL</name></wpt></gpx>')
+  });
+  await page.getByRole("checkbox", { name: /GCLOCAL/ }).check();
+  await expect(page.getByRole("checkbox")).toBeChecked();
+});
+
+test("saving a map search restores the filter after reload", async ({ page }) => {
+  const installation = installations[0];
+  const origin = `http://127.0.0.1:${installation.port}`;
+  await page.route(installation.apiUrl + "/**", route => {
+    const empty = { points: [], totalCount: 0, snapshot: "fixture", snapshotRevision: "1" };
+    const responses = {
+      "/profile": { profile: { userId: "map-owner" } }, "/imports": { imports: [] },
+      "/map/caches": empty, "/map/hides": empty, "/map/mysteries": empty
+    };
+    return route.fulfill({
+      headers: { "access-control-allow-origin": origin, "access-control-allow-credentials": "true" },
+      json: responses[new URL(route.request().url()).pathname] ?? {}
+    });
+  });
+  await page.goto(origin + "/map");
+  await page.getByText(/Saved searches & areas/).click();
+  const search = page.getByPlaceholder("Search by name or GC code");
+  await search.fill("GC123");
+  await page.getByLabel("Search name").fill("Weekend");
+  await page.getByRole("button", { name: "Save view on device" }).click();
+  await page.reload();
+  await page.getByText(/Saved searches & areas/).click();
+  await page.getByRole("button", { name: "Weekend" }).click();
+  await expect(search).toHaveValue("GC123");
+});
+
+test("cache library reviews visible coordinates and compares route coverage", async ({ page }) => {
+  const errors = []; page.on("pageerror",error=>errors.push(error.message));
+  const installation = installations[0];
+  const origin = "http://127.0.0.1:" + installation.port;
+  const item = { gcCode: "GCABC", name: "Northern stop", latitude: 64, longitude: 18 };
+  const entry = { ...item, id:"stop", country:"Sweden", state:"Active", updatedAt:new Date().toISOString(), logs:[], attributes:[], cacheType:"Traditional Cache", distanceKm:0.2, found:false, source:"imported" };
+  const drive = {
+    mode:"route", radiusKm:2, recommendations:[entry], origin:{label:"Malmö",latitude:55.6,longitude:13},
+    destination:{label:"Kiruna",latitude:67.85,longitude:20.2}, route:{distanceMeters:1850000,durationSeconds:75000},
+    coverage:{matches:1,unfound:1,dt:0,jasmer:0,counties:0,solved:0,score:1,sections:[{start:0,end:40,latitude:56,longitude:13,radius:22,matches:1,recent:1}]},
+    importedCacheCount:1,mysteryCacheCount:0,line:[[13,55.6],[18,64],[20.2,67.85]]
+  };
+  let saved=false;
+  await page.route(installation.apiUrl+"/**",async route=>{
+    const req=route.request(),path=new URL(req.url()).pathname;
+    const headers={"access-control-allow-origin":origin,"access-control-allow-credentials":"true","access-control-allow-methods":"GET, POST, OPTIONS","access-control-allow-headers":"content-type, x-geostats-account-id"};
+    if(req.method()==="OPTIONS")return route.fulfill({headers,status:204});
+    if(path==="/library/capture"){
+      expect(req.postDataJSON()).toEqual({caches:[item]});
+      expect(req.headers()["x-geostats-account-id"]).toBe("user-1");
+      saved=true;
+    }
+    if(path==="/map/travel-search")expect(req.postDataJSON().compare).toBe(true);
+    const fixture={
+      "/auth/me":{user:{id:"user-1"}},"/admin/access":{isAdmin:false},"/profile":{profile:{userId:"user-1"}},
+      "/library":{caches:saved?[entry]:[],after:null},"/library/capture":{added:1,existing:0},
+      "/map/place-suggestions":{suggestions:[]},"/map/travel-pool":{total:1,found:0,unfound:1,types:[]},"/mysteries/owned":{mysteries:[],deletedClientIds:[]},
+      "/travel-plans":{plans:[]},"/map/travel-search":{...drive,alternatives:[{...drive,route:{distanceMeters:1900000,durationSeconds:80000}}]}
+    };
+    return route.fulfill({headers,json:fixture[path]??{}});
+  });
+  await page.goto(origin+"/library#capture="+encodeURIComponent(JSON.stringify([{...item,notes:"do not send"},{gcCode:"GCCODE",name:"Code only"}])));
+  const importLink = page.getByRole("link", { name: "Import GPX or Pocket Queries" });
+  await expect(importLink).toHaveAttribute("href", "/upload?purpose=travel#travel-cache-import");
+  for (const theme of ["light", "dark"]) {
+    await page.evaluate(value => { document.documentElement.dataset.theme = value; }, theme);
+    await expect.poll(() => importLink.evaluate(link => {
+      const style = getComputedStyle(link);
+      function luminance(color) {
+        const [r, g, b] = color.match(/[0-9]+/g).map(Number).map(n => n / 255)
+          .map(c => c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4);
+        return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+      }
+      const text = luminance(style.color);
+      const background = luminance(style.backgroundColor);
+      return (Math.max(text, background) + 0.05) / (Math.min(text, background) + 0.05);
+    })).toBeGreaterThanOrEqual(4.5);
+  }
+  await page.getByRole("button",{name:"Add 1 to library"}).click();
+  await expect(page.getByText("1 added",{exact:false})).toBeVisible();
+  expect(new URL(page.url()).hash).toBe("");
+  await expect(page.getByText("Northern stop",{exact:true})).toBeVisible();
+  await page.goto(origin+"/travel");
+  await page.getByRole("button",{name:/Along a route/}).click();
+  await page.getByPlaceholder("Starting town or address").fill("Malmö");
+  await page.getByPlaceholder("Destination town or address").fill("Kiruna");
+  await page.getByRole("button",{name:"Find caches",exact:true}).click();
+  await page.getByRole("button",{name:/Choose route/}).click();
+  await page.getByText(/Route coverage ·/).click();
+  await page.getByRole("checkbox",{name:"Reviewed"}).check();
+  await expect(page.getByText(/1 of 1 sections with matches · 1 reviewed/)).toBeVisible();
+  await page.getByRole("button",{name:"Lock stop"}).click();
+  await expect(page.getByText("GCABC · Locked",{exact:false})).toBeVisible();
+  expect(errors).toEqual([]);
+});

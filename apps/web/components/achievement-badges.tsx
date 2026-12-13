@@ -1,5 +1,6 @@
 "use client";
 
+import {thresholds} from "../lib/progress";
 import { useEffect, useMemo, useState, type CSSProperties } from "react";
 import {
   BadgeCheck,
@@ -188,7 +189,7 @@ function buildBadges(stats: StatsSummary | null): BadgeDefinition[] {
       name: "The Matrix Cacher",
       metric: "D/T combinations",
       current: Math.max(stats?.wayTo81?.length ?? 0, uniqueDifficultyTerrain(stats?.difficultyTerrain)),
-      thresholds: [25, 35, 50, 60, 70, 78, 80, 81],
+      thresholds: thresholds.matrix,
       icon: Grid3X3
     },
     {
@@ -196,7 +197,7 @@ function buildBadges(stats: StatsSummary | null): BadgeDefinition[] {
       name: "The Jasmer Cacher",
       metric: "Hidden months",
       current: stats?.hiddenMonthMatrix?.length ?? 0,
-      thresholds: [36, 72, 144, 216, 283, 298, 308, 313],
+      thresholds: thresholds.jasmer,
       icon: CalendarDays
     },
     {
@@ -404,7 +405,7 @@ function buildBadges(stats: StatsSummary | null): BadgeDefinition[] {
       name: "The Geocacher",
       metric: "Total finds",
       current: stats?.totalFinds ?? 0,
-      thresholds: [500, 1000, 2000, 3000, 5000, 8000, 12000, 18000],
+      thresholds: thresholds.geocacher,
       icon: Trophy
     },
     {
@@ -412,7 +413,7 @@ function buildBadges(stats: StatsSummary | null): BadgeDefinition[] {
       name: "The Calendar Cacher",
       metric: "Calendar days",
       current: stats?.foundDateMatrix?.length ?? 0,
-      thresholds: [90, 150, 220, 280, 330, 350, 365, 366],
+      thresholds: thresholds.calendar,
       icon: CalendarCheck
     },
     {
@@ -777,6 +778,7 @@ export function AchievementBadges({
                   </div>
                   <div className="country-badge-ribbon">
                     <strong>{badge.name}</strong>
+                  <a href={"/logbook?country="+encodeURIComponent(badge.name)}>View country finds</a>
                   </div>
                   <small className="country-badge-regions">
                     {badge.totalRegions
@@ -829,6 +831,10 @@ export function AchievementBadges({
                 </span>
                 <span>
                   <strong>{badge.name}</strong>
+                  {stats?.cacheTypes?.filter(t=>cacheTypeAliases[badge.id]?.includes(t.key.toLowerCase())).map(t=><a key={t.key} href={"/logbook?cacheType="+encodeURIComponent(t.key)}>View finds</a>)}
+                  {badge.id==="matrix"&&<a href="/travel?gapFilter=missing_dt">Find missing combinations</a>}
+                  {badge.id==="jasmer"&&<a href="/travel?gapFilter=missing_jasmer">Find missing months</a>}
+                  {badge.id==="calendar"&&<a href="/outings">View calendar</a>}
                   <small>
                     {tier} - {badge.metric}
                   </small>

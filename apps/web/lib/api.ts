@@ -55,6 +55,14 @@ let statsSummaryGeneration = 0;
 let statsSummarySessionEpoch = 0;
 let lastImportStatuses: Map<string, string> | null = null;
 
+const accountListeners=new Set<()=>void>()
+export function subscribeAccount(fn:()=>void){accountListeners.add(fn);return ()=>{accountListeners.delete(fn)}}
+export function currentAccount(){return statsSummaryAccountKey}
+function updateAccount(value:string|null){
+ statsSummaryAccountKey=value
+ for(const listener of accountListeners)listener()
+}
+
 export function getApiSessionEpoch() {
   return statsSummarySessionEpoch;
 }
@@ -172,7 +180,7 @@ export function setStatsSummaryAccount(accountId: string | null | undefined) {
     const previousKey = statsSummaryKey();
     const cached = statsSummaryCache.get(previousKey);
     const inFlight = statsSummaryInFlight.get(previousKey);
-    statsSummaryAccountKey = nextAccountKey;
+    updateAccount(nextAccountKey);
     const nextKey = statsSummaryKey();
     if (cached) {
       statsSummaryCache.set(nextKey, cached);
@@ -186,7 +194,7 @@ export function setStatsSummaryAccount(accountId: string | null | undefined) {
   }
 
   statsSummarySessionEpoch += 1;
-  statsSummaryAccountKey = nextAccountKey;
+  updateAccount(nextAccountKey);
   clearStatsSummaryCache(true);
 }
 
@@ -244,6 +252,7 @@ export async function apiFetch<T>(path: string, options: RequestInit = {}): Prom
     credentials: "include",
     headers: {
       ...(options.body instanceof FormData ? {} : { "Content-Type": "application/json" }),
+      ...(path.startsWith("/field")&&statsSummaryAccountKey?{"X-Geostats-Account-Id":statsSummaryAccountKey}:{}),
       ...options.headers
     }
   });
@@ -261,7 +270,7 @@ export async function apiFetch<T>(path: string, options: RequestInit = {}): Prom
   if (!["GET", "HEAD", "OPTIONS"].includes(method) && requestSessionEpoch === statsSummarySessionEpoch) {
     if (normalizedPath === "/auth/logout") {
       statsSummarySessionEpoch += 1;
-      statsSummaryAccountKey = null;
+      updateAccount(null);
       clearStatsSummaryCache(true);
     } else if (normalizedPath !== "/imports/preview") {
       invalidateStatsSummaryCache();
