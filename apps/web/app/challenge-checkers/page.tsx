@@ -31,7 +31,7 @@ type Rule =
   | { type: "ALPHABET"; letters: string[]; field: "cache_name" | "county"; filters: Array<Record<string, unknown>>; filterLabel: string };
 type Checker = { id: string; name: string; gcCode: string | null; description: string | null; rules: Rule[]; publicSlug: string | null; publishedAt: string | null; updatedAt: string };
 type Evidence = { date: string; gcCode: string; name: string };
-type Result = { passed: boolean; username: string; checkedAt: string; dataUpdatedAt: string | null; proofText: string; rules: Array<{ label: string; current: number; required: number; passed: boolean; detail: string; evidence: Evidence[]; evidenceLimited: boolean; calendar?: CalendarGridData }> };
+type Result = { found?:boolean; passed: boolean; username: string; checkedAt: string; dataUpdatedAt: string | null; proofText: string; rules: Array<{ label: string; current: number; required: number; passed: boolean; detail: string; evidence: Evidence[]; evidenceLimited: boolean; calendar?: CalendarGridData }> };
 type LocationCountry = { name: string; regions: Array<{ name: string; counties: string[] }> };
 type CacheTypeOption = { id: string; label: string; aliases: string[]; imported: boolean };
 type AttributeOption = { id: string; label: string };
@@ -285,10 +285,16 @@ export default function ChallengeCheckersPage() {
 
   function shareUrl(checker: Checker) { return `${window.location.origin}/challenge/${encodeURIComponent(accountUsername)}/${encodeURIComponent(checker.gcCode!)}`; }
 
+  const [stage,setStage]=useState("")
+  function progressOf(result?:Result){
+    if(!result)return "Not run"
+    if(result.passed)return result.found?"Completed":"Qualified"
+    return result.rules.every(r=>r.passed||r.current>=r.required*.8)?"Almost there":"In progress"
+  }
   const visibleCheckers = useMemo(() => {
     const query = checkerSearch.trim().toLocaleLowerCase();
     const filtered = query ? checkers.filter((checker) => [checker.gcCode, checker.name, checker.description].some((value) => value?.toLocaleLowerCase().includes(query))) : [...checkers];
-    return filtered.sort((left, right) => {
+    return filtered.filter(c=>!stage||progressOf(results[c.id])===stage).sort((left, right) => {
       if (checkerSort === "name-asc") return left.name.localeCompare(right.name, undefined, { sensitivity: "base" });
       if (checkerSort === "code-asc") return (left.gcCode ?? "").localeCompare(right.gcCode ?? "", undefined, { sensitivity: "base", numeric: true });
       if (checkerSort === "status") {
@@ -297,7 +303,7 @@ export default function ChallengeCheckersPage() {
       }
       return new Date(right.updatedAt).getTime() - new Date(left.updatedAt).getTime();
     });
-  }, [checkerSearch, checkerSort, checkers, results]);
+  }, [checkerSearch, checkerSort, checkers, results,stage]);
 
   function toggleSelected(id: string) {
     setSelectedIds((current) => { const next = new Set(current); if (next.has(id)) next.delete(id); else next.add(id); return next; });
@@ -418,6 +424,7 @@ export default function ChallengeCheckersPage() {
     {!!checkers.length && <section className="panel challenge-checker-toolbar">
       <div className="challenge-checker-filters">
         <label className="challenge-checker-search"><span>Search caches</span><div><Search size={17} /><input type="search" value={checkerSearch} onChange={(event) => setCheckerSearch(event.target.value)} placeholder="GC code, name, or description…" /></div></label>
+        <label><span>Progress after running</span><select value={stage} onChange={e=>setStage(e.target.value)}><option value="">All</option>{["Not run","Qualified","Almost there","In progress","Completed"].map(s=><option key={s}>{s}</option>)}</select></label>
         <label><span>Sort by</span><select value={checkerSort} onChange={(event) => setCheckerSort(event.target.value)}><option value="updated-desc">Recently edited</option><option value="name-asc">Name A–Z</option><option value="code-asc">GC code</option><option value="status">Result status</option></select></label>
       </div>
       <div className="challenge-actions challenge-batch-actions">
@@ -430,9 +437,9 @@ export default function ChallengeCheckersPage() {
     </section>}
     <section className="challenge-list">
       {visibleCheckers.map((checker) => { const result = results[checker.id]; return <article className={`panel challenge-card ${selectedIds.has(checker.id) ? "selected" : ""}`} key={checker.id}>
-        <div className="challenge-card-heading"><div className="challenge-card-title"><label className="challenge-card-selector"><input type="checkbox" checked={selectedIds.has(checker.id)} onChange={() => toggleSelected(checker.id)} aria-label={`Select ${checker.gcCode ?? checker.name}`} /></label><div><p className="eyebrow">{checker.gcCode || "Unlinked checker"}</p><h2>{checker.name}</h2>{checker.description && <p className="muted">{checker.description}</p>}</div></div><span className={`challenge-status ${result ? result.passed ? "pass" : "fail" : ""}`}>{result ? result.passed ? <><Check size={18} />Qualified</> : <><X size={18} />Not yet</> : "Not run"}</span></div>
+        <div className="challenge-card-heading"><div className="challenge-card-title"><label className="challenge-card-selector"><input type="checkbox" checked={selectedIds.has(checker.id)} onChange={() => toggleSelected(checker.id)} aria-label={`Select ${checker.gcCode ?? checker.name}`} /></label><div><p className="eyebrow">{checker.gcCode || "Unlinked checker"}</p><h2>{checker.name}</h2>{checker.description && <p className="muted">{checker.description}</p>}</div></div><span className={`challenge-status ${result ? result.passed ? "pass" : "fail" : ""}`}>{result ? result.passed ? <><Check size={18} />{progressOf(result)}</> : <><X size={18} />{progressOf(result)}</> : "Not run"}</span></div>
         <div className="challenge-actions"><button className="primary-button" disabled={busy !== null} onClick={() => void run(checker)}><Play size={17} />{busy === checker.id ? "Running…" : "Run checker"}</button><button className="ghost-button challenge-small-button" disabled={busy !== null} onClick={() => edit(checker)}><Pencil size={17} />Edit</button><button className="ghost-button challenge-small-button" disabled={busy !== null} onClick={() => void publish(checker)}><Globe2 size={17} />{checker.publishedAt ? "Unpublish" : "Publish result"}</button>{checker.publishedAt && checker.gcCode && <button className="ghost-button challenge-small-button" disabled={busy !== null} onClick={() => void copy(shareUrl(checker), `url-${checker.id}`)}><Clipboard size={17} />{copied === `url-${checker.id}` ? "Copied" : "Copy public link"}</button>}<button className="challenge-icon-button danger" disabled={busy !== null} aria-label="Delete checker" onClick={() => void remove(checker)}><Trash2 size={17} /></button></div>
-        {result && <div className="challenge-result"><div className="challenge-result-rules">{result.rules.map((rule, index) => <div key={index}><span>{rule.passed ? <Check size={17} /> : <X size={17} />}{rule.label}</span><strong>{rule.current.toLocaleString()} / {rule.required.toLocaleString()}</strong><small>{rule.detail}</small><EvidenceList evidence={rule.evidence} limited={rule.evidenceLimited} />{rule.calendar && <CalendarGrid calendar={rule.calendar} />}</div>)}</div><label>Proof for your log or cache owner<textarea readOnly value={result.proofText} /></label><button className="ghost-button challenge-small-button" onClick={() => void copy(result.proofText, `proof-${checker.id}`)}><Clipboard size={17} />{copied === `proof-${checker.id}` ? "Copied" : "Copy proof"}</button></div>}
+        {result && <div className="challenge-result"><div className="challenge-result-rules">{result.rules.map((rule, index) => <div key={index}><span>{rule.passed ? <Check size={17} /> : <X size={17} />}{rule.label}</span><strong>{rule.current.toLocaleString()} / {rule.required.toLocaleString()}</strong><small>{rule.detail}</small>{!rule.passed&&<small>{Math.max(0,rule.required-rule.current)} remaining · <a href={checker.rules[index]?.type==="DIFFICULTY_TERRAIN"?"/travel?gapFilter=missing_dt":checker.rules[index]?.type==="PLACED_MONTHS"?"/travel?gapFilter=missing_jasmer":"/travel"}>Explore stops</a></small>}<EvidenceList evidence={rule.evidence} limited={rule.evidenceLimited} />{rule.calendar && <CalendarGrid calendar={rule.calendar} />}</div>)}</div><label>Proof for your log or cache owner<textarea readOnly value={result.proofText} /></label><button className="ghost-button challenge-small-button" onClick={() => void copy(result.proofText, `proof-${checker.id}`)}><Clipboard size={17} />{copied === `proof-${checker.id}` ? "Copied" : "Copy proof"}</button></div>}
       </article>; })}
       {!checkers.length && <div className="panel muted">No saved checkers yet. Create one above and run it against your imported finds.</div>}
       {!!checkers.length && !visibleCheckers.length && <div className="panel muted">No challenge caches match “{checkerSearch}”.</div>}

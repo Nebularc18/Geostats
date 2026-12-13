@@ -5,7 +5,7 @@ import { locationFromCachePageMetadata } from "./mystery-area.ts";
 import { locationFromPageSources } from "./mystery-page-location.ts";
 import { personalCacheNoteEditorFromPage, personalCacheNoteFromPage } from "./mystery-personal-note.ts";
 
-export const MYSTERY_USERSCRIPT_VERSION = "2.14.0";
+export const MYSTERY_USERSCRIPT_VERSION = "2.15.1";
 
 export function userscript(appOrigin: string) {
   return `// ==UserScript==
@@ -13,6 +13,9 @@ export function userscript(appOrigin: string) {
 // @namespace    ${appOrigin}
 // @version      ${MYSTERY_USERSCRIPT_VERSION}
 // @description  Import mystery caches and sync corrected coordinates and personal cache notes with Geostats.
+// @match        https://www.geocaching.com/play/map*
+// @match        https://www.geocaching.com/play/search*
+// @match        https://www.geocaching.com/play/results*
 // @match        https://www.geocaching.com/geocache/*
 // @match        https://www.geocaching.com/seek/cache_details.aspx*
 // @match        ${appOrigin}/*
@@ -931,6 +934,50 @@ export function userscript(appOrigin: string) {
     Object.assign(button.style, { position: "fixed", right: "22px", bottom: "22px", zIndex: "2147483646", padding: "12px 17px", border: "1px solid #79d99d", borderRadius: "9px", color: "#07110b", background: "#5fbf85", boxShadow: "0 12px 35px rgba(0,0,0,.3)", cursor: "pointer", font: "700 14px system-ui" });
     document.body.appendChild(button);
   }
+
+  const browsing = location.pathname?.startsWith("/play/");
+  function captureLibrary() {
+    const rows = new Map();
+    function visible(node) {
+      if (!node || !node.getClientRects().length || node.closest("[hidden],[aria-hidden=true]")) return false;
+      const style = getComputedStyle(node);
+      const rect = node.getBoundingClientRect();
+      return style.visibility === "visible" && style.opacity !== "0" && rect.bottom > 0 && rect.top < innerHeight && rect.right > 0 && rect.left < innerWidth;
+    }
+    function add(gcCode, name, node) {
+      if (!/^GC[A-Z0-9]{1,15}$/.test(gcCode)) return;
+      const coordinates = visible(node) ? parseCoordinates(node.innerText) : null;
+      if (!rows.has(gcCode) || coordinates) rows.set(gcCode, { gcCode, name: (name || gcCode).trim().slice(0,200), ...coordinates });
+    }
+    if (browsing) {
+      for (const link of document.querySelectorAll('a[href*="/geocache/"]')) {
+        if (!visible(link)) continue;
+        const code = link.pathname.match(/geocache[/](GC[A-Z0-9]+)/i)?.[1]?.toUpperCase();
+        if (!code) continue;
+        const card = link.closest("tr,article,li,[role=row],[data-testid=cache-card]");
+        const field = card?.querySelector('[data-testid="coordinates"],.coordinates');
+        const unique = card && Array.from(card.querySelectorAll('a[href*="/geocache/"]')).every(a => a.pathname.match(/geocache[/](GC[A-Z0-9]+)/i)?.[1]?.toUpperCase() === code);
+        add(code, link.innerText, unique ? field : null);
+      }
+    } else {
+      const code = (location.pathname.match(/geocache[/](GC[A-Z0-9]+)/i)?.[1] || new URLSearchParams(location.search).get("wp") || textFrom([".CoordInfoCode", "[data-testid='gccode']"])).toUpperCase();
+      add(code, textFrom(["#ctl00_ContentBody_CacheName","[data-testid='cache-name']","h1"]), document.querySelector('#uxLatLon,[data-testid="coordinates"],.coordinates'));
+    }
+    if (!rows.size) return toast("Open a cache marker, show search results, or open a listing to review visible caches.", true);
+    window.open(GEOSTATS_ORIGIN + "/library#capture=" + encodeURIComponent(JSON.stringify([...rows.values()].slice(0,100))), "_blank", "noopener,noreferrer");
+  }
+  function libraryButton() {
+    if (document.getElementById("geostats-library")) return;
+    const button = document.createElement("button");
+    button.id = "geostats-library";
+    button.type = "button";
+    button.textContent = browsing ? "Review visible caches" : "Add to cache library";
+    button.addEventListener("click",captureLibrary);
+    Object.assign(button.style,{position:"fixed",right:"22px",bottom:browsing?"22px":"76px",zIndex:"2147483645",padding:"10px 16px",borderRadius:"9px",color:"white",background:"#245c3d",cursor:"pointer",font:"600 14px system-ui"});
+    document.body.appendChild(button);
+  }
+  libraryButton();
+  if (browsing) return;
 
   document.addEventListener("keydown", (event) => {
     if (event.defaultPrevented || event.repeat || !event.altKey || !event.shiftKey || event.code !== "KeyG"

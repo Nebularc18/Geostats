@@ -3,12 +3,14 @@
 import { useEffect, useState } from "react";
 import { Check, Clipboard, Download } from "lucide-react";
 import { AppShell } from "../../components/app-shell";
+import { copyText } from "../../lib/copy-text";
 import { API_URL, apiFetch } from "../../lib/api";
 
 export default function ProfileHtmlPage() {
   const [html, setHtml] = useState("");
   const [profile, setProfile] = useState<any>(null);
   const [error, setError] = useState<string | null>(null);
+  const [copyError, setCopyError] = useState(false);
   const [copied, setCopied] = useState(false);
   const [copiedEmbed, setCopiedEmbed] = useState(false);
   const [publicStatsBusy, setPublicStatsBusy] = useState(false);
@@ -70,7 +72,9 @@ export default function ProfileHtmlPage() {
     if (!html) {
       return;
     }
-    await navigator.clipboard.writeText(html);
+    const success = await copyText(html);
+    setCopyError(!success);
+    if (!success) return;
     setCopied(true);
     window.setTimeout(() => setCopied(false), 1800);
   }
@@ -79,7 +83,9 @@ export default function ProfileHtmlPage() {
     if (!embedHtml) {
       return;
     }
-    await navigator.clipboard.writeText(embedHtml);
+    const success = await copyText(embedHtml);
+    setCopyError(!success);
+    if (!success) return;
     setCopiedEmbed(true);
     window.setTimeout(() => setCopiedEmbed(false), 1800);
   }
@@ -140,6 +146,7 @@ export default function ProfileHtmlPage() {
         <p className="muted">The exported HTML uses the same GSAK-style renderer as the Statistics page.</p>
       </section>
 
+      {copyError && <p role="status">Copy failed. Select the text manually or download the HTML file.</p>}
       {error ? <p className="stats-html-error">{error}</p> : null}
       {!html && !error ? <p className="stats-html-loading">Loading profile HTML…</p> : null}
 
@@ -154,7 +161,7 @@ export default function ProfileHtmlPage() {
             {copiedEmbed ? "Copied" : "Copy snippet"}
           </button>
         </div>
-        <label>
+        <label className="sharing-toggle">
           <input
             type="checkbox"
             checked={profile?.publicStatsEnabled === true}

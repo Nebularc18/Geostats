@@ -1,6 +1,9 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
+import {usePreference} from "../../lib/preferences"
+import {inside,distance,type Vertex} from "../../lib/outing"
+import {projectCoordinate} from "@geostats/shared"
 import Link from "next/link";
 import { Download } from "lucide-react";
 import { isValidMapPoint } from "../../lib/map-bounds";
@@ -208,12 +211,28 @@ export default function MapPage() {
     () => showUnfoundCaches && unfound ? filterMapPoints(unfound.points, loadedFilters) : [],
     [loadedFilters, showUnfoundCaches, unfound]
   );
-  const combinedPoints = useMemo(
+  const [drawing,draw]=useState(""),[polygon,shape]=useState<Vertex[]>([]),[radius,resize]=useState(5)
+  const [viewName,nameView]=useState("")
+  const view={filters,displayMode,basemap,showSolvedMysteries,showUnfoundCaches,polygon,radius}
+  const [saved,save,ready]=usePreference<Array<typeof view & {name:string}>>("map-views",[])
+  const [undo,setUndo]=useState<typeof saved>()
+  const overlay=useMemo(()=>{
+    const center=polygon[0]
+    if(!center)return undefined
+    if(polygon.length===1&&drawing!=="area")return Array.from({length:73},(_,i)=>{const p=projectCoordinate(center[1],center[0],radius*1000,i*5);return [p.longitude,p.latitude]})
+    return [...polygon,center]
+  },[polygon,radius,drawing])
+  const allPoints = useMemo(
     () => [...filteredPoints, ...filteredMysteryPoints, ...filteredUnfoundPoints],
     [filteredMysteryPoints, filteredPoints, filteredUnfoundPoints]
   );
-  const findCount = useMemo(() => filteredPoints.filter((point) => !point.isOwnHide).length, [filteredPoints]);
-  const ownHideCount = filteredPoints.length - findCount;
+  const combinedPoints=useMemo(()=>{
+    if(drawing||!polygon.length)return allPoints
+    const [longitude,latitude]=polygon[0]!
+    return allPoints.filter(p=>polygon.length===1?distance(p,{latitude,longitude})<=radius:inside(p,polygon))
+  },[allPoints,drawing,polygon,radius])
+  const findCount = useMemo(() => combinedPoints.filter((point) => !point.isOwnHide&&!point.isUnfound&&!point.isSolvedMystery).length, [combinedPoints]);
+  const ownHideCount = combinedPoints.filter(p=>p.isOwnHide).length;
   const missingCoordinates = matchingPoints.length - filteredPoints.length;
   const visiblePoints = useMemo(() => [...combinedPoints].sort((a, b) => mapPointTime(b) - mapPointTime(a)).slice(0, 20), [combinedPoints]);
   const activeFilterCount = activeMapFilterCount(filters);
@@ -273,13 +292,27 @@ export default function MapPage() {
           <h1>Map</h1>
         </div>
       </header>
+      <details className="panel outing"><summary>Saved searches & areas · {saved.length} saved</summary>
+      <div className="outing-row">
+      <button className="secondary-button" onClick={()=>{draw("area");shape([])}}>Draw area</button>
+      <button className="secondary-button" disabled={drawing!=="area"||polygon.length<3} onClick={()=>draw("")}>Apply {polygon.length} corners</button>
+      <label>Radius (km)<input type="number" value={radius} min={.1} max={1000} step={.1} onChange={e=>resize(Math.min(1000,Math.max(.1,Number(e.target.value))))}/></label>
+      <button className="secondary-button" onClick={()=>{draw("circle");shape([])}}>Pick centre</button>
+      <button className="text-button" onClick={()=>{draw("");shape([])}}>Clear area</button>
+      {drawing?<strong>Click the map to set {drawing==="area"?"each corner":"the centre"}.</strong>:<strong>{combinedPoints.length} visible</strong>}
+      </div>
+      <div className="outing-row"><label>Search name<input value={viewName} maxLength={60} onChange={e=>nameView(e.target.value)}/></label>
+      <button className="secondary-button" disabled={!ready||!!drawing||!viewName.trim()} onClick={()=>{setUndo(saved);save([...saved.filter(s=>s.name!==viewName.trim()),{...view,name:viewName.trim()}]);nameView("")}}>Save view on device</button>
+      {undo&&<button className="text-button" onClick={()=>{save(undo);setUndo(undefined)}}>Undo</button>}</div>
+      {saved.map(v=><div className="outing-row" key={v.name}><button className="text-button" onClick={()=>{setFilters(v.filters);setDisplayMode(v.displayMode);setBasemap(v.basemap);setShowSolvedMysteries(v.showSolvedMysteries);setShowUnfoundCaches(v.showUnfoundCaches);draw("");shape(v.polygon);resize(v.radius)}}>{v.name}</button>
+      <button className="text-button" onClick={()=>{setUndo(saved);save(saved.filter(s=>s!==v))}}>Remove</button></div>)}</details>
       <FilterBar
         label="Search map"
         placeholder="Search by name or GC code"
         query={filters.query}
         onQuery={value => setFilter("query", value)}
-        active={activeFilterCount > 0}
-        onClear={() => setFilters(EMPTY_MAP_FILTERS)}
+        active={activeFilterCount > 0||!!polygon.length}
+        onClear={() => {setFilters(EMPTY_MAP_FILTERS);shape([]);draw("")}}
       >
         <label>
           <span>Show</span>
@@ -443,7 +476,7 @@ export default function MapPage() {
             </div>
           </div>
         </div>
-        <CacheMap points={combinedPoints} displayMode={displayMode} basemap={basemap} onSelectCache={setSelectedGcCode} />
+        <CacheMap overlay={overlay} pick={drawing?p=>{if(drawing==="circle"){shape([p]);draw("")}else shape([...polygon,p])}:undefined} points={combinedPoints} displayMode={displayMode} basemap={basemap} onSelectCache={setSelectedGcCode} />
       </section>
       <CacheDrawer gcCode={selectedGcCode} onClose={() => setSelectedGcCode(null)} />
       <section className="panel">

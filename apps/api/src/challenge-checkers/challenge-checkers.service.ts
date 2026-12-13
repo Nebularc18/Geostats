@@ -559,6 +559,7 @@ export class ChallengeCheckersService {
       checkedAt: new Date().toISOString(),
       dataUpdatedAt: latestImport?.updatedAt.toISOString() ?? null,
       ...result,
+      ...(maximumFinds===undefined?{found:Boolean(checker.gcCode&&finds.some(f=>f.cache.gcCode===checker.gcCode))}:{}),
       proofText: proofText(username, checker.name, result)
     };
   }

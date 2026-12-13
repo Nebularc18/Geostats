@@ -1,5 +1,7 @@
 "use client";
 
+import {calculate,decodeBytes} from "../lib/puzzle";
+import {distance as distanceKm} from "../lib/outing";
 import { useMemo, useState } from "react";
 import { Compass, Copy, KeyRound, Plus, Wrench } from "lucide-react";
 import { copyText } from "../lib/copy-text";
@@ -27,12 +29,14 @@ type ToolkitTab = "ciphers" | "project" | "convert";
 export function MysteryToolkit({
   publishedLatitude,
   publishedLongitude,
-  onUseCoordinate
+  onSave,onUseCoordinate
 }: {
   publishedLatitude: number;
   publishedLongitude: number;
+  onSave?:(text:string)=>void;
   onUseCoordinate?: (latitude: number, longitude: number, label: string) => void;
 }) {
+  const [metadata,show]=useState("");
   const [open, setOpen] = useState(false);
   const [tab, setTab] = useState<ToolkitTab>("ciphers");
 
@@ -81,6 +85,12 @@ export function MysteryToolkit({
 
       {open ? (
         <div className="mystery-toolkit-body">
+          <details><summary>Inspect image metadata locally</summary>
+          <input type="file" accept="image/*" onChange={async e=>{
+            const file=e.target.files?.[0];if(!file)return
+            try{const exif=await import("exifr");const data=await exif.parse(file,["Make","Model","DateTimeOriginal","Artist","ImageDescription","GPSLatitude","GPSLongitude","GPSLatitudeRef","GPSLongitudeRef"])
+            show(data?JSON.stringify(data,null,2):"No supported metadata")}catch{show("Unable to read metadata")}
+          }}/><pre style={{whiteSpace:"pre-wrap"}}>{metadata}</pre></details>
           <div className="mystery-toolkit-tabs">
             <button type="button" className={tab === "ciphers" ? "active" : ""} onClick={() => setTab("ciphers")}>
               <KeyRound size={14} /> Ciphers & text
@@ -110,6 +120,9 @@ export function MysteryToolkit({
               {cipherInput.trim() ? (
                 <div className="mystery-toolkit-results">
                   {[
+                    {label:"Arithmetic (+ − * /)",value:String(calculate(cipherInput)??"Enter a formula")},
+                    {label:"Binary → Text",value:decodeBytes(cipherInput,2)},
+                    {label:"Hex → Text",value:decodeBytes(cipherInput,16)},
                     { label: "ROT13", value: rot13(cipherInput) },
                     { label: `Caesar (+${caesarAmount})`, value: caesarShift(cipherInput, caesarAmount) },
                     { label: "Atbash", value: atbash(cipherInput) },
@@ -124,6 +137,7 @@ export function MysteryToolkit({
                     <div key={row.label} className="mystery-toolkit-row">
                       <span>{row.label}</span>
                       <code>{row.value}</code>
+                      {onSave&&row.value&&<button type="button" className="text-button" onClick={()=>onSave(row.label+" · "+cipherInput+" = "+row.value)}>Save clue</button>}
                       <button type="button" className="text-button" onClick={() => copy(row.value)} aria-label={`Copy ${row.label}`}>
                         <Copy size={13} /> {copiedText === row.value ? "Copied" : "Copy"}
                       </button>
@@ -136,6 +150,7 @@ export function MysteryToolkit({
             </div>
           ) : null}
 
+          {tab==="convert"&&converted&&<p>From published coordinates · {distanceKm({latitude:publishedLatitude,longitude:publishedLongitude},converted).toFixed(3)} km</p>}
           {tab === "project" ? (
             <div className="mystery-toolkit-panel">
               <p className="muted">

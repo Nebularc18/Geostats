@@ -228,6 +228,7 @@ export default function GoalsPage() {
                 <div>
                   <span className="goal-kind-pill">{KIND_LABELS[goal.kind]}</span>
                   <h3>{goal.title}</h3>
+                  <Link className="text-button" href={"/outings?tab=Journal&kind=Reminder&title="+encodeURIComponent(goal.title)}>Set calendar deadline</Link>
                 </div>
                 <button
                   type="button"

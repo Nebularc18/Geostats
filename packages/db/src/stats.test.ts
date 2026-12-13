@@ -117,3 +117,28 @@ test("neutral catalog identities retain personal statistics without counting the
   assert.equal(stats.distanceStats?.maxDistanceKm, 0);
   assert.equal(stats.milestoneStats.countMilestones[0]?.name, "Private cache");
 });
+
+test("missing listing coordinates never create a distance, FTF marker or maintenance waypoint", async () => {
+  const snapshot = (metadataTrusted: boolean, raw: unknown) => {
+    const cache = { gcCode: "GCTEST", name: "GCTEST", metadataTrusted, latitude: 0, longitude: 0,
+      corrections: [], userData: [{ raw }] };
+    const tx = {
+      find: { findMany: async () => [{ cache, foundAt: new Date("2024-01-02"), isFtf: true }] },
+      hide: { findMany: async () => [{ cache, placedAt: new Date("2020-01-01"), receivedLogCount: 0,
+        receivedLogsRaw: { "groundspeak:cache": { "groundspeak:logs": { "groundspeak:log": [
+          { "groundspeak:date": "2024-01-01", "groundspeak:type": "Needs Maintenance" }
+        ] } } } }] },
+      ownerFinderCountryStat: { findMany: async () => [] }
+    };
+    return calculateUserStats(tx as unknown as Prisma.TransactionClient, "user", {homeLatitude:59,homeLongitude:18});
+  };
+  const missing = await snapshot(false, {});
+  assert.equal(missing.ftfStats.total, 1);
+  assert.equal(missing.ftfStats.centroid, null);
+  assert.equal(missing.distanceStats?.averageDistanceKm, null);
+  assert.equal(missing.hideStats.maintenanceQueue[0]?.latitude, null);
+  for (const known of [await snapshot(true, {}), await snapshot(false, {lat:"0",lon:"0"})]) {
+    assert.equal(known.ftfStats.centroid?.latitude, 0);
+    assert.ok(known.distanceStats?.averageDistanceKm);
+  }
+});

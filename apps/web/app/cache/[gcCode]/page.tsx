@@ -49,7 +49,7 @@ function CacheDetailContent({ gcCode }: { gcCode: string }) {
       <header className="page-header">
         <div>
           <p className="eyebrow">Unified cache profile · {gcCode}</p>
-          <h1>{detail?.cache.name ?? gcCode}</h1>
+          <h1>{detail?.cache.name ?? gcCode}</h1><Link href={"/outings?tab=Journal&kind=DNF&code="+encodeURIComponent(gcCode)}>Record a DNF</Link>
         </div>
         <div className="logbook-header-actions">
           <Link className="secondary-button" href="/logbook">

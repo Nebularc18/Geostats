@@ -1,0 +1,70 @@
+<!doctype html>
+<html lang="en">
+  <meta charset="utf-8" /><meta name="viewport" content="width=device-width, initial-scale=1" /><title>
+    Offline trips • Geostats
+  </title>
+  <style>
+    body {
+      background: #10231f;
+      color: #e3f3eb;
+      font: 17px/1.5 system-ui;
+      max-width: 42rem;
+      margin: auto;
+      padding: 2rem;
+    }
+    a {
+      color: #8debc4;
+    }
+    li {
+      margin: 1rem 0;
+    }
+    input {
+      max-width: 100%;
+    }
+  </style>
+  <h1>Geostats · Offline trips</h1>
+  <p>
+    Before leaving, download a saved plan as GPX from <a href="/travel">Travel</a>. Open the file here to check off
+    stops without a connection. Files stay on this device. Checkmarks last until you reload.
+  </p>
+  <label>Trip GPX <input type="file" accept=".gpx" /></label>
+  <p role="status"></p>
+  <ol></ol>
+  <script>
+    document.querySelector("input").onchange = async (e) => {
+      const file = e.target.files[0];
+      if (!file) return;
+      const list = document.querySelector("ol"),
+        status = document.querySelector("[role=status]");
+      list.replaceChildren();
+      try {
+        if (file.size > 10000000) throw Error();
+        const xml = new DOMParser().parseFromString(await file.text(), "application/xml");
+        if (xml.querySelector("parsererror")) throw Error();
+        const points = xml.querySelectorAll("wpt");
+        for (const point of points.length ? points : xml.querySelectorAll("rtept")) {
+          const row = document.createElement("li"),
+            label = document.createElement("label"),
+            box = document.createElement("input");
+          box.type = "checkbox";
+          label.append(
+            box,
+            ["name", "desc"]
+              .map((k) => point.querySelector(k)?.textContent)
+              .filter(Boolean)
+              .join(" · "),
+            " · ",
+            point.getAttribute("lat") || "?",
+            ", ",
+            point.getAttribute("lon") || "?",
+          );
+          row.append(label);
+          list.append(row);
+        }
+        status.textContent = list.children.length + " stops";
+      } catch {
+        status.textContent = "Choose a valid GPX under 10 MB.";
+      }
+    };
+  </script>
+</html>

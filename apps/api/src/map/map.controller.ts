@@ -1,3 +1,5 @@
+import { logFindOrdinal, logTimeMinutes } from "@geostats/shared";
+import { latestListingFind } from "./field-data";
 import { BadRequestException, Body, ConflictException, Controller, Get, Post, Query, UseGuards } from "@nestjs/common";
 import { AuthUser, countryNameKey, isTurkeyScratchCountry, mysteryFinalCoordinate, turkeyScratchProvince, worldTerritory } from "@geostats/shared";
 import { countableFindWhere, personalCacheMetadata, Prisma } from "@geostats/db";
@@ -72,6 +74,26 @@ class PlaceSuggestionQueryDto {
 }
 
 class TravelSearchDto {
+  @IsOptional() @IsBoolean() compare?: boolean;
+  @IsOptional() @IsArray() @ArrayMaxSize(12) @ValidateNested({each:true}) @Type(()=>TravelPlaceDto)
+  via?: TravelPlaceDto[];
+  @IsOptional() @IsArray() @ArrayMaxSize(12) @ValidateNested({each:true}) @Type(()=>TravelPlaceDto)
+  avoid?: TravelPlaceDto[];
+  @IsOptional() @IsArray() @ArrayMaxSize(2) @IsIn(["ferry","motorway"],{each:true})
+  exclude?: string[];
+  @IsOptional() @IsArray() @ArrayMaxSize(100) @IsString({each:true}) @MaxLength(20,{each:true})
+  locks?: string[];
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(12)
+  target?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(100)
+  preferredType?: string;
+
   @IsIn(["nearby", "route"])
   mode!: "nearby" | "route";
 
@@ -511,7 +533,9 @@ export class MapController {
       mysteryCaches: body.mysteryCaches ?? [],
       originPlace: body.originPlace,
       destinationPlace: body.destinationPlace,
-      gapFilters: body.gapFilters
+      target: body.target,
+      preferredType: body.preferredType,
+      gapFilters: body.gapFilters,compare:body.compare,via:body.via,avoid:body.avoid,exclude:body.exclude,locks:body.locks
     });
   }
 
@@ -558,7 +582,7 @@ export class MapController {
         where,
         orderBy: { id: "asc" },
         select: {
-          raw: true,
+          raw: true,updatedAt:true,
           cache: {
             select: {
               id: true,
@@ -583,7 +607,7 @@ export class MapController {
       }),
       this.prisma.userCacheData.count({ where })
     ]);
-    const points = records.map(({ cache: shared, raw }) => {
+    const points = records.map(({ cache: shared, raw,updatedAt }) => {
       const merged = { ...shared, ...personalCacheMetadata(shared, raw) };
       const correction = shared.corrections[0];
       return {
@@ -600,7 +624,7 @@ export class MapController {
         region: merged.region,
         county: merged.county,
         hiddenDate: merged.hiddenDate ? merged.hiddenDate.toISOString() : null,
-        isUnfound: true
+        lastListingFind:latestListingFind(raw),listingUpdated:updatedAt?.toISOString(),corrected:Boolean(correction),isUnfound: true
       };
     });
     return { points, totalCount, truncated: totalCount > points.length };
@@ -620,6 +644,7 @@ export class MapController {
         select: {
           id: true,
           foundAt: true,
+          foundDate: true, logText: true,
           cache: {
             select: {
               id: true,
@@ -680,6 +705,8 @@ export class MapController {
         region: find.cache.region,
         county: find.cache.county,
         hiddenDate: find.cache.hiddenDate?.toISOString() ?? null,
+        ordinal: logFindOrdinal(find.logText), logTime: logTimeMinutes(find.logText),
+        foundDate: find.foundDate?.toISOString().slice(0,10), hasLog: Boolean(find.logText?.trim()),
         foundAt: find.foundAt.toISOString()
       }))
     };

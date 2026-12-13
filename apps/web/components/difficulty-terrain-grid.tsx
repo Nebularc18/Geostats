@@ -49,6 +49,7 @@ export function DifficultyTerrainGrid({
                   </Link>
                 );
               }
+              if(cellHref && !count)return <Link key={terrain} className="dt-cell empty dt-cell-link" title="Search imported caches for this gap" href={`/travel?target=${difficulty.toFixed(1)}/${terrain.toFixed(1)}`}>0</Link>;
               return (
                 <div
                   key={`${difficulty}-${terrain}`}

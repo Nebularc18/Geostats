@@ -1,5 +1,6 @@
 "use client";
 
+import {DashboardWidgets,NextSteps} from "../../components/dashboard-widgets";
 import styles from "./dashboard.module.css";
 
 import { useEffect, useState } from "react";
@@ -23,6 +24,8 @@ import { apiFetch, getStatsSummary, StatsSummaryStaleError, subscribeStatsSummar
 type Bucket = { key: string; count: number };
 type Summary = {
   totalFinds: number;
+  foundDateMatrix?:Bucket[];
+  hideStats?:{maintenanceQueue?:unknown[];totalHides?:number};
   countries?: Bucket[];
   cacheTypes?: Bucket[];
   findsByMonth?: Bucket[];
@@ -106,6 +109,7 @@ function Activity({ months }: { months: Bucket[] }) {
           </button>
         ))}
       </div>
+      {detail?.count?<Link className={styles.link} href={"/logbook?foundYearMonth="+detail.key}>View month in Logbook</Link>:null}
       {year && (
         <Link className={styles.link} href={"/logbook?year=" + year}>
           Open {year} logbook <ArrowRight size={15} />
@@ -194,7 +198,7 @@ function Overview({ stats, finds }: { stats: Summary; finds: Find[] | null }) {
           </Link>
         </div>
       )}
-      <div className={styles.grid}>
+      <DashboardWidgets grid={styles.grid}>
         {!!stats.findsByMonth?.length && <Activity months={stats.findsByMonth} />}
         {types.length > 0 ? (
           <FindBreakdown types={types} byYear={false} />
@@ -253,7 +257,8 @@ function Overview({ stats, finds }: { stats: Summary; finds: Find[] | null }) {
             Average distance<b>{km == null ? "—" : number(Math.round(km)) + " km"}</b>
           </div>
         </section>
-      </div>
+        <NextSteps total={stats.totalFinds} calendar={stats.foundDateMatrix} maintenance={stats.hideStats?.maintenanceQueue?.length}/>
+      </DashboardWidgets>
     </>
   );
 }

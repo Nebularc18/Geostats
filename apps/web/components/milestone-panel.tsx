@@ -115,7 +115,7 @@ function CountMilestoneRow({ entry }: { entry: MilestoneEntry }) {
         </a>
       </td>
       <td>{entry.cacheType ?? "Unknown"}</td>
-      <td>{entry.name}</td>
+      <td><a href={"/cache/"+encodeURIComponent(entry.gcCode)}>{entry.name}</a> · <a href={"/logbook?q="+encodeURIComponent(entry.gcCode)}>Log</a></td>
     </tr>
   );
 }
@@ -163,7 +163,7 @@ function FirstMilestoneRow({ entry }: { entry: FirstMilestoneEntry }) {
         </a>
       </td>
       <td>{entry.cacheType ?? "Unknown"}</td>
-      <td>{entry.name}</td>
+      <td><a href={"/cache/"+encodeURIComponent(entry.gcCode)}>{entry.name}</a> · <a href={"/logbook?q="+encodeURIComponent(entry.gcCode)}>Log</a></td>
     </tr>
   );
 }

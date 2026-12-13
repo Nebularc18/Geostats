@@ -22,7 +22,7 @@ type SharedFind = {
 type RichFriendComparison = FriendComparison & {
   sharedFindsCount?: number;
   recentSharedFinds?: SharedFind[];
-  dtOverlap?: { both: number; onlyYou: number; onlyFriend: number };
+  dtOverlap?: { missingTogether?:string[]; both: number; onlyYou: number; onlyFriend: number };
   jasmerOverlap?: { both: number; onlyYou: number; onlyFriend: number };
 };
 
@@ -281,7 +281,7 @@ export default function FriendsPage() {
       <header className="page-header">
         <div>
           <p className="eyebrow">Account-synced friends & group stats</p>
-          <h1>Friends</h1>
+          <h1>Friends</h1><a href="/outings?tab=Groups">Group trips, voting & challenges</a>
         </div>
         {myUsername && friendStatsEnabled ? (
           <button type="button" className="secondary-button" onClick={() => void copyInviteLink()}>
@@ -292,7 +292,7 @@ export default function FriendsPage() {
       </header>
 
       <section className="panel">
-        <label>
+        <label className="sharing-toggle">
           <input type="checkbox" checked={friendStatsEnabled} disabled={!myUsername || !accountId || sharingBusy}
             onChange={(event) => void updateSharing(event.target.checked)} />
           Share my stats with signed-in Geostats users who know my Geocaching username
@@ -437,6 +437,7 @@ export default function FriendsPage() {
                 {comparison.dtOverlap ? (
                   <div className="friend-overlap-card">
                     <h3>D/T Matrix</h3>
+                    {comparison.dtOverlap.missingTogether&&<details><summary>Missing for both ({comparison.dtOverlap.missingTogether.length})</summary><div className="outing-row">{comparison.dtOverlap.missingTogether.map(key=><a key={key} href={"/travel?target="+key}>{key}</a>)}</div></details>}
                     <p>
                       <strong>{comparison.dtOverlap.both}</strong> shared ·{" "}
                       <strong>{comparison.dtOverlap.onlyYou}</strong> only {comparison.you.username} ·{" "}

@@ -1,3 +1,5 @@
+import { checkJournalCapacity } from "../map/journal-capacity";
+import {entryData,text as fieldText} from "../map/field-data";
 import {
   BadRequestException,
   Injectable,
@@ -51,6 +53,7 @@ type PortableChallengeChecker = {
 };
 
 type PortableArchive = {
+  libraryPart?: boolean;
   format: typeof FORMAT;
   version: 1 | 2;
   exportedAt: string;
@@ -68,6 +71,7 @@ type PortableArchive = {
     trackableLogs: any[];
     challengeCheckers: PortableChallengeChecker[];
     travelPlans: TravelPlan[];
+    fieldEntries: Array<ReturnType<typeof entryData> & {portableId:string}>;
   };
 };
 
@@ -246,6 +250,7 @@ export function parsePortableArchive(input: Buffer | string): PortableArchive {
     trackables: recordArray(data.trackables ?? [], "data.trackables"),
     trackableLogs: recordArray(data.trackableLogs ?? [], "data.trackableLogs"),
     challengeCheckers: archive.version === 2 ? recordArray(data.challengeCheckers, "data.challengeCheckers") : [],
+    fieldEntries: recordArray(data.fieldEntries??[],"data.fieldEntries"),
     travelPlans: archive.version === 2 ? recordArray(data.travelPlans, "data.travelPlans") : [],
   };
   const totalRecords = Object.values(recordArrays).reduce(
@@ -287,6 +292,10 @@ export function parsePortableArchive(input: Buffer | string): PortableArchive {
       trackables: records(recordArrays.trackables, "data.trackables"),
       trackableLogs: records(recordArrays.trackableLogs, "data.trackableLogs"),
       challengeCheckers: recordArrays.challengeCheckers.map(portableChecker),
+      fieldEntries: recordArrays.fieldEntries.map(value=>{
+        const row=object(value,"field entry")
+        return {...entryData(row),portableId:fieldText(row.portableId,100)}
+      }),
       travelPlans: recordArrays.travelPlans.map((row, index) => {
         const plan = normalizeTravelPlan(row);
         if (!plan) throw new BadRequestException(`travelPlans[${index}] is invalid`);
@@ -340,7 +349,7 @@ export class PortabilityService implements OnModuleInit, OnModuleDestroy {
       trackables,
       trackableLogs,
       challengeCheckers,
-      travelPlans,
+      travelPlans,fieldEntries,library,
     ] = await Promise.all([
       this.prisma.user.findUniqueOrThrow({
         where: { id: user.id },
@@ -393,14 +402,23 @@ export class PortabilityService implements OnModuleInit, OnModuleDestroy {
         orderBy: { id: "asc" },
         select: { data: true }
       }),
+      this.prisma.fieldEntry?.findMany({where:{userId:user.id}})??[],
+      this.prisma.userCacheData?.findMany({
+        where: { userId:user.id,cache:{
+          finds:{none:{userId:user.id}}, hides:{none:{userId:user.id}}, corrections:{none:{userId:user.id}}
+        }},
+        select:{raw:true,cache:true}
+      }) ?? [],
     ]);
 
     const caches = new Map<string, any>();
     for (const row of [...finds, ...hides, ...corrections])
       caches.set(row.cache.gcCode, row.cache);
     for (const row of trackableLogs) {
-      if (row.cache) caches.set(row.cache.gcCode, row.cache);
+      if (row.cache && !caches.has(row.cache.gcCode)) caches.set(row.cache.gcCode, row.cache);
     }
+    // A journey can also refer to a library entry. Keep its private overlay.
+    for(const {cache,raw} of library) caches.set(cache.gcCode,{...cache,userData:[{raw}]});
     const portableCache = (cache: any) => ({
       gcCode: cache.gcCode,
       name: cache.name,
@@ -478,6 +496,7 @@ export class PortabilityService implements OnModuleInit, OnModuleDestroy {
         challengeCheckers: challengeCheckers.map(({ id, portableId, rules, ...checker }) => ({
           ...checker, sourceId: portableId ?? id, rules: rules as Prisma.InputJsonValue
         })),
+        fieldEntries:fieldEntries.map(({id,portableId,kind,day,title,note,photo})=>({portableId:portableId??id,kind,day,title,note,photo})),
         travelPlans: travelPlans.flatMap(({ data: planData }) => {
           const plan = normalizeTravelPlan(planData);
           return plan ? [plan] : [];
@@ -555,6 +574,7 @@ export class PortabilityService implements OnModuleInit, OnModuleDestroy {
     try {
       return await this.prisma.$transaction(
         async (tx) => {
+          if (data.fieldEntries.length) await lockImportAccount(tx, user.id);
           if (data.profile) {
             const profile = data.profile;
             const gcUsername = text(
@@ -859,7 +879,7 @@ export class PortabilityService implements OnModuleInit, OnModuleDestroy {
             await tx.trackableLog.createMany({ data: batch, skipDuplicates: true });
           }
 
-          await tx.ownerFinderCountryStat.deleteMany({
+          if (!archive.libraryPart) await tx.ownerFinderCountryStat.deleteMany({
             where: { userId: user.id },
           });
           const countryStats = data.ownerFinderCountryStats.map(
@@ -944,6 +964,13 @@ export class PortabilityService implements OnModuleInit, OnModuleDestroy {
               restoredCheckers += (await tx.challengeChecker.createMany({ data: drafts, skipDuplicates: true })).count;
             }
           }
+          for(const batch of batches(data.fieldEntries)){
+            const existing=await tx.fieldEntry.findMany({where:{userId:user.id,id:{in:batch.map(r=>r.portableId)}},select:{id:true}})
+            const ids=new Set(existing.map(r=>r.id))
+            const rows=batch.filter(r=>!ids.has(r.portableId)).map(r=>({...r,userId:user.id}))
+            if(rows.length)await tx.fieldEntry.createMany({data:rows,skipDuplicates:true})
+          }
+          if (data.fieldEntries.length) await checkJournalCapacity(tx, user.id);
           let restoredPlans = 0;
           for (const batch of batches(data.travelPlans)) {
             restoredPlans += (await tx.travelPlan.createMany({

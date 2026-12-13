@@ -75,13 +75,22 @@ const COLLECTOR_CSV_MIME_TYPES = new Set([
   "text/plain",
 ]);
 // Bump this whenever the user-facing GSAK macro changes.
-export const GSAK_IMPORT_SCRIPT_VERSION = "1.13";
-// Use a new name so launch links cannot run older macros that ignore launch parameters.
-const GSAK_IMPORT_MACRO_NAME = "Geostats-Import";
-const GSAK_IMPORT_MACRO_FILENAME = `${GSAK_IMPORT_MACRO_NAME}.gsk`;
+export const GSAK_IMPORT_SCRIPT_VERSION = "1.15";
 const GSAK_IMPORT_SCOPE = "GSAK_IMPORT";
 const GSAK_ADMIN_IMPORT_SCOPE = "GSAK_ADMIN_IMPORT";
-const GSAK_ADMIN_MACRO_FILENAME = "Geostats-Admin-Fill-Missing-Cache-Details.gsk";
+
+function gsakIdentity() {
+  const dev = process.env.NODE_ENV === "development" || process.env.AUTH_MODE === "dev";
+  const prefix = dev ? "Geostats-DEV" : "Geostats";
+  return {
+    importName: prefix + "-Import",
+    adminFile: prefix + "-Admin-Fill-Missing-Cache-Details.gsk",
+    settings: dev ? "GeostatsDEVImportSync.xml" : "GeostatsImportSync.xml",
+    description: dev ? "DEV - " : "",
+    // Keep MacVersion numeric, but require a new download after a deployment changes identity.
+    version: GSAK_IMPORT_SCRIPT_VERSION + (dev ? "-DEV" : ""),
+  };
+}
 
 function tokenHash(token: string) {
   return createHash("sha256").update(token, "utf8").digest("hex");
@@ -92,7 +101,7 @@ function gsakLaunchParameter(connectorTokenHash: string) {
 }
 
 function gsakLaunchUrl(connectorTokenHash: string) {
-  return `gsak://%FF/macro/${GSAK_IMPORT_MACRO_NAME}?${gsakLaunchParameter(connectorTokenHash)}`;
+  return `gsak://%FF/macro/${gsakIdentity().importName}?${gsakLaunchParameter(connectorTokenHash)}`;
 }
 
 function newToken() {
@@ -196,8 +205,8 @@ export function gsakImportMacro(serverUrl: string, token: string) {
   const server = gsakString(serverUrl);
   const credential = gsakString(token);
   const connectorId = tokenHash(token);
-  return `# MacDescription = Send found, owned, and trackable journey caches from GSAK to Geostats
-# MacFileName = ${GSAK_IMPORT_MACRO_FILENAME}
+  return `# MacDescription = ${gsakIdentity().description}Send found, owned, and trackable journey caches from GSAK to Geostats
+# MacFileName = ${gsakIdentity().importName}.gsk
 # MacVersion = ${GSAK_IMPORT_SCRIPT_VERSION}
 # NoVersionCheck
 
@@ -213,6 +222,17 @@ $logBatchSize = 25
 $cacheFilter = "(ifnull(FoundByMeDate,'') <> '' or IsOwner = 1 or Code in (select GeocacheCode from GeostatsTrackableCodes))"
 $logFilter = "(c.IsOwner = 1)"
 
+$libraryMode = 0
+$batchKind = "caches"
+$noteSql = "ifnull((select UserNote from CacheMemo where CacheMemo.Code = Caches.Code),'')"
+If $_RunMode <> "URI;"
+  Choose Msg="What do you want to send to Geostats?" Opt1="Sync finds and hides" Opt2="Add unfound caches" Opt3="Add current filter" Opt4="Add whole database" Opt5="Refresh existing library only"
+  If $Result < 1 OR $Result > 5
+    Cancel
+  EndIf
+  $libraryMode = $Result - 1
+EndIf
+If $libraryMode = 0
 # Make GSAK use the active Geocaching account when identifying finds and hides.
 ShowStatus msg="Checking the active Geocaching account..."
 GcUpdateUserInfo UpdateHome=N UpdateMatching=Y
@@ -230,7 +250,7 @@ $lastSyncConnector = ""
 $lastSyncUser = ""
 $lastSyncDatabase = ""
 $lastSyncStarted = ""
-MacSettings Type=R File=GeostatsImportSync.xml FileCheck=N Vars=lastSyncConnector,lastSyncUser,lastSyncDatabase,lastSyncStarted
+MacSettings Type=R File=${gsakIdentity().settings} FileCheck=N Vars=lastSyncConnector,lastSyncUser,lastSyncDatabase,lastSyncStarted
 $afterDate = ""
 If $lastSyncConnector = $syncConnector AND $lastSyncUser = $currentUser AND $lastSyncDatabase = $syncDatabase
   $afterDate = Sqlite("sql","select ifnull(date(" + SqlQuote($lastSyncStarted) + ",'-7 days'),'') where " + SqlQuote($lastSyncStarted) + " <= " + SqlQuote($syncStarted))
@@ -408,13 +428,30 @@ If $_FilterCount > 0
 EndIf
 MFilter Expression=$d_Found OR IsOwner()
 
+Else
+  $cacheBatchSize = 150
+  $batchKind = "library"
+  $noteSql = "''"
+  $cacheFilter = "Code glob 'GC[A-Z0-9]*' and Code not glob '*[^A-Z0-9]*'"
+  If $libraryMode = 1
+    $cacheFilter = $cacheFilter + " and ifnull(FoundByMeDate,'') = '' and IsOwner = 0"
+  EndIf
+  If $libraryMode = 2
+    MacroFlag Type=Clear Range=All
+    MacroFlag Type=Set Range=Filter
+    $cacheFilter = $cacheFilter + " and MacroFlag = 1"
+  EndIf
+  If $libraryMode = 4
+    $batchKind = "library-refresh"
+  EndIf
+EndIf
 ShowStatus msg="Sending caches to Geostats..."
 $total = Val(Sqlite("sql","select count(*) from Caches where " + $cacheFilter))
 $offset = 0
 While $offset < $total
-  $sql = "select Code as gcCode, Name as name, g_CacheType(CacheType) as cacheType, Difficulty as difficulty, Terrain as terrain, Container as size, case when HasCorrected = 1 and LatOriginal not in ('','0.0') then LatOriginal else Latitude end as latitude, case when HasCorrected = 1 and LonOriginal not in ('','0.0') then LonOriginal else Longitude end as longitude, Country as country, State as region, County as county, PlacedDate as hiddenDate, OwnerName as ownerName, FoundByMeDate as foundDate, FTF as isFtf, IsOwner as isOwner, FavPoints as favoritePoints, Elevation as elevationMeters, Status as status, IsPremium as isPremium, Latitude as correctedLatitude, Longitude as correctedLongitude, HasCorrected as hasCorrected, ifnull((select UserNote from CacheMemo where CacheMemo.Code = Caches.Code),'') as userNote, ifnull((select group_concat(aId || ':' || aInc,'|') from Attributes where Attributes.aCode = Caches.Code),'') as attributes from Caches where " + $cacheFilter + " order by Code limit " + NumToStr($cacheBatchSize) + " offset " + NumToStr($offset)
+  $sql = "select Code as gcCode, Name as name, g_CacheType(CacheType) as cacheType, Difficulty as difficulty, Terrain as terrain, Container as size, case when HasCorrected = 1 and LatOriginal not in ('','0.0') then LatOriginal else Latitude end as latitude, case when HasCorrected = 1 and LonOriginal not in ('','0.0') then LonOriginal else Longitude end as longitude, Country as country, State as region, County as county, PlacedDate as hiddenDate, OwnerName as ownerName, FoundByMeDate as foundDate, FTF as isFtf, IsOwner as isOwner, FavPoints as favoritePoints, Elevation as elevationMeters, Status as status, IsPremium as isPremium, Latitude as correctedLatitude, Longitude as correctedLongitude, HasCorrected as hasCorrected, " + $noteSql + " as userNote, ifnull((select group_concat(aId || ':' || aInc,'|') from Attributes where Attributes.aCode = Caches.Code),'') as attributes from Caches where " + $cacheFilter + " order by Code limit " + NumToStr($cacheBatchSize) + " offset " + NumToStr($offset)
   $csv = Sqlite("sql",$sql,"Delim=*csv* Headings=Yes")
-  $post = "'token'," + SqlQuote($token) + ",'kind','caches','csv'," + SqlQuote($csv)
+  $post = "'token'," + SqlQuote($token) + ",'kind'," + SqlQuote($batchKind) + ",'csv'," + SqlQuote($csv)
   $response = PostUrl($endpoint,$post,"Sending cache data",120)
   If Left($response,7) = "*Error*"
     Pause Msg=$response
@@ -427,6 +464,7 @@ While $offset < $total
   $offset = $offset + $cacheBatchSize
 EndWhile
 
+If $libraryMode = 0
 ShowStatus msg="Checking which placed-cache logs Geostats already has..."
 $ownLog = "lower(trim(ifnull(l.lIsOwner,''))) in ('1','true','yes','y')"
 $response = Sqlite("sql","drop table if exists temp.GeostatsOwnedLogIds")
@@ -495,6 +533,7 @@ While $offset < $total
   $offset = $offset + $logBatchSize
 EndWhile
 
+EndIf
 ShowStatus msg="Finishing Geostats import..."
 $post = "'token'," + SqlQuote($token) + ",'kind','complete'"
 $response = PostUrl($endpoint,$post,"Finishing import",120)
@@ -508,6 +547,10 @@ If not(At($_Quote + "completed" + $_Quote + ":true",$response) > 0)
 EndIf
 
 ShowStatus msg=""
+If $libraryMode > 0
+  MsgOk Msg="Library import complete. Your normal sync position is unchanged."
+  Cancel
+EndIf
 If $missingLogCaches > 0
   MsgOk Msg="GSAK sent the available data but could not load some caches for your account logs. Run a full sync to retry any missing finds."
   Cancel
@@ -516,7 +559,7 @@ $lastSyncConnector = $syncConnector
 $lastSyncUser = $currentUser
 $lastSyncDatabase = $syncDatabase
 $lastSyncStarted = $syncStarted
-MacSettings Type=S File=GeostatsImportSync.xml Vars=lastSyncConnector,lastSyncUser,lastSyncDatabase,lastSyncStarted
+MacSettings Type=S File=${gsakIdentity().settings} Vars=lastSyncConnector,lastSyncUser,lastSyncDatabase,lastSyncStarted
 If $_RunMode = "URI;"
   Exit
 EndIf
@@ -528,9 +571,9 @@ export function gsakMissingCacheMacro(serverUrl: string, token: string) {
   const server = gsakString(serverUrl);
   const credential = gsakString(token);
   const stagingDatabase = gsakString(`Geostats-Shared-${randomBytes(8).toString("hex")}`);
-  return `# MacDescription = Import missing cache metadata from GSAK to Geostats
-# MacFileName = ${GSAK_ADMIN_MACRO_FILENAME}
-# MacVersion = 1.11
+  return `# MacDescription = ${gsakIdentity().description}Import missing cache metadata from GSAK to Geostats
+# MacFileName = ${gsakIdentity().adminFile}
+# MacVersion = 1.12
 # NoVersionCheck
 
 $server = ${server}
@@ -1322,7 +1365,7 @@ export class CollectorController {
           userId: user.id,
           name: "GSAK import",
           scope: GSAK_IMPORT_SCOPE,
-          scriptVersion: GSAK_IMPORT_SCRIPT_VERSION,
+          scriptVersion: gsakIdentity().version,
           tokenPrefix: token.slice(0, 12),
           tokenHash: connectorTokenHash,
           tokenCiphertext: encryptToken(token),
@@ -1330,8 +1373,8 @@ export class CollectorController {
       });
     });
     return {
-      fileName: GSAK_IMPORT_MACRO_FILENAME,
-      scriptVersion: GSAK_IMPORT_SCRIPT_VERSION,
+      fileName: gsakIdentity().importName + ".gsk",
+      scriptVersion: gsakIdentity().version,
       macro,
       launchUrl: gsakLaunchUrl(connectorTokenHash),
     };
@@ -1357,7 +1400,7 @@ export class CollectorController {
       });
     });
     return {
-      fileName: GSAK_ADMIN_MACRO_FILENAME,
+      fileName: gsakIdentity().adminFile,
       macro: gsakMissingCacheMacro(gsakImportBaseUrl(request), token),
     };
   }
@@ -1386,12 +1429,12 @@ export class CollectorController {
     return {
       connected: Boolean(token),
       scriptVersion: token?.scriptVersion ?? null,
-      latestScriptVersion: GSAK_IMPORT_SCRIPT_VERSION,
+      latestScriptVersion: gsakIdentity().version,
       updateAvailable: Boolean(
-        token && token.scriptVersion !== GSAK_IMPORT_SCRIPT_VERSION,
+        token && token.scriptVersion !== gsakIdentity().version,
       ),
       launchUrl:
-        token?.scriptVersion === GSAK_IMPORT_SCRIPT_VERSION
+        token?.scriptVersion === gsakIdentity().version
           ? gsakLaunchUrl(token.tokenHash)
           : null,
       createdAt: token?.createdAt ?? null,
@@ -1433,6 +1476,15 @@ export class CollectorController {
       return this.gsakImporter.adminMissingCacheCodes(body.skip, body.take);
     if (body.kind === "admin-caches")
       return this.gsakImporter.importAdminCacheBatch(body.csv);
+    if (body.kind === "library" || body.kind === "library-refresh") {
+      // The desktop connector posts serially. Pace large imports below the
+      // 100-request minute limit without holding a database transaction open.
+      const started = Date.now();
+      const result = await this.gsakImporter.importBatch(userId, body.kind, body.csv);
+      const remaining = 650 - (Date.now() - started);
+      if (remaining > 0) await new Promise(resolve => setTimeout(resolve, remaining));
+      return result;
+    }
     return this.gsakImporter.importBatch(userId, body.kind, body.csv);
   }
 

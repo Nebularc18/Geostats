@@ -22,10 +22,12 @@ export interface CacheMapPoint {
   county?: string | null;
   hiddenDate?: string | null;
   foundAt?: string;
+  ordinal?: number | null; logTime?: number | null;
+  foundDate?: string; hasLog?: boolean;
   placedAt?: string;
   isOwnHide?: boolean;
   isSolvedMystery?: boolean;
-  isUnfound?: boolean;
+  isUnfound?: boolean;lastListingFind?:string;listingUpdated?:string;corrected?:boolean;
 }
 
 export const DARK_VECTOR_STYLE_URL = "https://tiles.openfreemap.org/styles/dark";
@@ -174,18 +176,20 @@ export function CacheMap({
   points,
   displayMode = "points",
   basemap = "dark",
-  onSelectCache
+  via,moveVia,overlay, pick, connect=false, onSelectCache
 }: {
   points: CacheMapPoint[];
   displayMode?: MapDisplayMode;
   basemap?: MapBasemapStyle;
-  onSelectCache?: (gcCode: string) => void;
+  via?:{latitude:number;longitude:number}[];moveVia?:(i:number,lng:number,lat:number)=>void;
+  overlay?:number[][];pick?:(point:[number,number])=>void; connect?:boolean; onSelectCache?: (gcCode: string) => void;
 }) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const mapRef = useRef<maplibregl.Map | null>(null);
   const popupRef = useRef<maplibregl.Popup | null>(null);
   const fittedPointsRef = useRef<CacheMapPoint[] | null>(null);
   const currentBasemapRef = useRef(basemap);
+  const pickRef=useRef(pick);pickRef.current=pick;
   const onSelectCacheRef = useRef(onSelectCache);
   onSelectCacheRef.current = onSelectCache;
 
@@ -206,6 +210,7 @@ export function CacheMap({
     map.addControl(new maplibregl.AttributionControl({ compact: true }), "bottom-right");
 
     map.on("click", (event) => {
+      if(pickRef.current){pickRef.current([event.lngLat.wrap().lng,event.lngLat.lat]);return}
       if (map.getLayer(CLUSTER_CIRCLE_LAYER_ID) && map.getLayoutProperty(CLUSTER_CIRCLE_LAYER_ID, "visibility") !== "none") {
         const clusterFeatures = map.queryRenderedFeatures(event.point, { layers: [CLUSTER_CIRCLE_LAYER_ID] });
         const cluster = clusterFeatures[0];
@@ -344,6 +349,13 @@ export function CacheMap({
 
     function syncPoints() {
       const geoJson = pointsToGeoJson(points);
+      if(overlay||connect||activeMap.getSource("outing-route")){
+        const line=overlay??(connect?points.filter(isValidMapPoint).map(p=>[p.longitude,p.latitude]):[]);
+        const data={type:"FeatureCollection" as const,features:line.length>1?[{type:"Feature" as const,properties:{},geometry:{type:"LineString" as const,coordinates:line}}]:[]};
+        const source=activeMap.getSource("outing-route") as maplibregl.GeoJSONSource|undefined;
+        if(source)source.setData(data)
+        else {activeMap.addSource("outing-route",{type:"geojson",data});activeMap.addLayer({id:"outing-route",source:"outing-route",type:"line",paint:{"line-width":3,"line-color":"#42cfa1"}})}
+      }
       const rawSource = activeMap.getSource(POINT_SOURCE_ID) as maplibregl.GeoJSONSource | undefined;
       const clusterSource = activeMap.getSource(CLUSTER_SOURCE_ID) as maplibregl.GeoJSONSource | undefined;
 
@@ -477,7 +489,7 @@ export function CacheMap({
 
       if (fittedPointsRef.current !== points) {
         fittedPointsRef.current = points;
-        const bounds = boundsFor(points);
+        const bounds = boundsFor([...points,...(overlay??[]).map(([longitude,latitude])=>({latitude:latitude!,longitude:longitude!}))]);
         if (bounds) activeMap.fitBounds(bounds, { padding: 56, maxZoom: 10, duration: 0 });
       }
     }
@@ -495,7 +507,19 @@ export function CacheMap({
     return () => {
       cancelled = true;
     };
-  }, [points, displayMode, basemap]);
+  }, [points, displayMode, basemap,connect,overlay]);
 
+  const moveRef=useRef(moveVia);
+  moveRef.current=moveVia;
+  useEffect(()=>{
+    const map=mapRef.current;
+    if(!map||!via)return;
+    const markers=via.map(({latitude,longitude},i)=>{
+      const marker=new maplibregl.Marker({draggable:true,color:"#ee993c"}).setLngLat([longitude,latitude]).addTo(map);
+      marker.on("dragend",()=>{const p=marker.getLngLat().wrap();moveRef.current?.(i,p.lng,p.lat)});
+      return marker;
+    });
+    return ()=>markers.forEach(m=>m.remove());
+  },[via]);
   return <div ref={containerRef} className="maplibre-panel" />;
 }

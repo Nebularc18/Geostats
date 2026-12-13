@@ -1,4 +1,6 @@
 "use client";
+import {RouteControls,RouteExplorer,type Settings,type Coverage} from "../../components/route-explorer";
+import {TripBudget} from "../../components/trip-budget";
 
 import Link from "next/link";
 import {
@@ -66,7 +68,13 @@ type TravelRecommendation = {
   source: "imported" | "mystery";
 };
 
-type TravelSearchResult = {
+export type TravelSearchResult = {
+  settings?:Settings;
+  coverage?:Coverage;
+  line?:number[][];
+  alternatives?:TravelSearchResult[];
+  scope?:string;
+  progress?:import("../../lib/progress").Progress;
   mode: "nearby" | "route";
   origin: TravelPlace;
   destination?: TravelPlace;
@@ -229,6 +237,8 @@ function TravelWorkspace({ session }: { session: TravelSession }) {
   const [selectedDestination, setSelectedDestination] = useState<SelectedPlace | null>(null);
   const [radiusKm, setRadiusKm] = useState(10);
   const [includeFound, setIncludeFound] = useState(false);
+  const [preferredType,prefer]=useState("")
+  const [target,setTarget]=useState(()=>typeof window==="undefined"?"":new URLSearchParams(location.search).get("target")??"")
   const [gapFilters, setGapFilters] = useState<Array<"missing_dt" | "missing_jasmer" | "missing_county">>(() => {
     if (typeof window === "undefined") return [];
     const param = new URLSearchParams(window.location.search).get("gapFilter");
@@ -239,6 +249,47 @@ function TravelWorkspace({ session }: { session: TravelSession }) {
     setGapFilters((current) =>
       current.includes(filter) ? current.filter((item) => item !== filter) : [...current, filter]
     );
+  }
+  const [settings,edit]=useState<Settings>({via:[],avoid:[],exclude:[]});
+  const [options,setOptions]=useState<TravelSearchResult[]>([]);
+  const [locks,lock]=useState<string[]>([]);
+  // Keep the search inputs private to this workspace, outside saved plans.
+  const routeRequests = useRef(new WeakMap<TravelSearchResult, Record<string, unknown>>());
+  async function chooseDrive(route: TravelSearchResult) {
+    if (searching || !session.isCurrent()) return;
+    const request = routeRequests.current.get(route);
+    if (!request || locks.every(code => route.recommendations.some(c => c.gcCode === code))) {
+      selectDrive(route);
+      return;
+    }
+    setSearching(true);
+    setSearchError("");
+    try {
+      if (!await confirmSession()) return;
+      const refreshed = await apiFetch<TravelSearchResult>("/map/travel-search", {
+        method: "POST",
+        signal: session.signal,
+        headers: { "X-Geostats-Account-Id": session.userId },
+        body: JSON.stringify({ ...request, locks }),
+      });
+      if (!session.isCurrent()) return;
+      const line = JSON.stringify(route.line);
+      const match = [refreshed, ...(refreshed.alternatives ?? [])].find(r => JSON.stringify(r.line) === line);
+      if (!match) throw new Error("The available routes changed. Search again to compare them.");
+      const next = { ...match, alternatives: undefined, settings: route.settings, scope: route.scope };
+      routeRequests.current.set(next, request);
+      setOptions(current => current.map(r => r === route ? next : r));
+      selectDrive(next);
+    } catch (error) {
+      if (session.isCurrent()) setSearchError(error instanceof Error ? error.message : "Could not refresh the route.");
+    } finally {
+      if (session.isCurrent()) setSearching(false);
+    }
+  }
+  function selectDrive(r:TravelSearchResult){
+    setSearchResult(r);
+    if(r.settings)edit(r.settings);
+    setSelectedRecommendations(new Set(r.recommendations.filter(c=>!c.found||locks.includes(c.gcCode)).map(c=>c.id)));
   }
   const [searching, setSearching] = useState(false);
   const [searchError, setSearchError] = useState("");
@@ -473,6 +524,8 @@ function TravelWorkspace({ session }: { session: TravelSession }) {
   }
 
   function changeSearchMode(mode: "nearby" | "route") {
+    if (searching) return;
+    setOptions([]);lock([]);
     setSearchMode(mode);
     setRadiusKm(mode === "nearby" ? 10 : 2);
     setSearchResult(null);
@@ -482,7 +535,7 @@ function TravelWorkspace({ session }: { session: TravelSession }) {
 
   async function findCaches(event: FormEvent) {
     event.preventDefault();
-    if (!session.isCurrent()) return;
+    if (!session.isCurrent()||searching) return;
     setSearchError("");
     if (origin.trim().length < 2) {
       setSearchError(searchMode === "nearby" ? "Enter the place you are starting from." : "Enter a starting point.");
@@ -509,16 +562,15 @@ function TravelWorkspace({ session }: { session: TravelSession }) {
           county: cache.county
         }] : [];
       });
-      const result = await apiFetch<TravelSearchResult>("/map/travel-search", {
-        method: "POST",
-        signal: session.signal,
-        headers: { "X-Geostats-Account-Id": session.userId },
-        body: JSON.stringify({
+      const request = {
           mode: searchMode,
+          ...(searchMode==="route"&&{compare:true,...settings,locks}),
           origin: origin.trim(),
           destination: searchMode === "route" ? destination.trim() : undefined,
           radiusKm,
           includeFound,
+          preferredType:preferredType||undefined,
+          target:target||undefined,
           gapFilters: gapFilters.length ? gapFilters : undefined,
           mysteryCaches,
           originPlace: selectedOrigin ? {
@@ -531,11 +583,22 @@ function TravelWorkspace({ session }: { session: TravelSession }) {
             latitude: selectedDestination.latitude,
             longitude: selectedDestination.longitude
           } : undefined
-        })
+      };
+      const result = await apiFetch<TravelSearchResult>("/map/travel-search", {
+        method: "POST",
+        signal: session.signal,
+        headers: { "X-Geostats-Account-Id": session.userId },
+        body: JSON.stringify(request)
       });
       if (!session.isCurrent()) return;
-      setSearchResult(result);
-      setSelectedRecommendations(new Set(result.recommendations.filter((cache) => !cache.found).map((cache) => cache.id)));
+      if(result.coverage && searchMode==="route"){
+        const scope=JSON.stringify([result.origin,result.destination,radiusKm,includeFound,preferredType,target,gapFilters,settings.avoid]);
+        const routes=[result,...(result.alternatives??[])].map(r=>({...r,alternatives:undefined,settings,scope}));
+        routes.forEach(route => routeRequests.current.set(route, request));
+        const previous=options.filter(r=>r.scope===scope && JSON.stringify(r.settings)!==JSON.stringify(settings));
+        setOptions([...routes,...previous].slice(0,6));
+        selectDrive(routes[0]!);
+      }else selectDrive(result);
       setPlanName(searchMode === "route"
         ? `${shortPlace(result.origin.label)} to ${shortPlace(result.destination?.label ?? destination)}`
         : shortPlace(result.origin.label));
@@ -826,15 +889,18 @@ function TravelWorkspace({ session }: { session: TravelSession }) {
           <button type="button" className={searchMode === "route" ? "active" : ""} onClick={() => changeSearchMode("route")}><Route size={17} /><span><strong>Along a route</strong><small>Find caches on the way</small></span></button>
         </div>
 
-        <form className="travel-search-form" onSubmit={findCaches}>
+        <form id="travel-search" className="travel-search-form" onSubmit={findCaches}>
           <PlaceAutocomplete label={searchMode === "nearby" ? "Where are you?" : "Start"} kind="origin" value={origin} selected={selectedOrigin} onChange={setOrigin} onSelect={setSelectedOrigin} placeholder={searchMode === "nearby" ? "Town, address, or landmark" : "Starting town or address"} />
           {searchMode === "route" && <PlaceAutocomplete label="Finish" kind="destination" value={destination} selected={selectedDestination} onChange={setDestination} onSelect={setSelectedDestination} placeholder="Destination town or address" />}
           <label className="travel-distance-field"><span>{searchMode === "nearby" ? "Search radius" : "Detour from route"}</span><select value={radiusKm} onChange={(event) => setRadiusKm(Number(event.target.value))}>
             {(searchMode === "nearby" ? [2, 5, 10, 25, 50] : [0.5, 1, 2, 5, 10]).map((distance) => <option key={distance} value={distance}>{distance} km</option>)}
           </select></label>
           <button className="primary-button travel-search-button" type="submit" disabled={searching}>{searching ? <><LoaderCircle className="spin" size={17} /> Searching…</> : <><Search size={17} /> Find caches</>}</button>
+          {target&&<button type="button" className="secondary-button" onClick={()=>setTarget("")}>Matching {target} ×</button>}
           <label className="travel-found-toggle"><input type="checkbox" checked={includeFound} onChange={(event) => setIncludeFound(event.target.checked)} /><span>Include caches I have already found</span></label>
           <div className="travel-gap-filters" role="group" aria-label="Fill my stat gaps">
+            <label>Cache type <select value={preferredType} onChange={e=>prefer(e.target.value)}><option value="">All types</option>
+            {[...new Set(["Mystery Cache",...(poolSummary?.types??[]).map(t=>t.name).filter(t=>t!=="Unknown type")])].map(t=><option key={t}>{t}</option>)}</select></label>
             <span className="muted">Fill my gaps:</span>
             {([
               { id: "missing_dt", label: "Missing D/T" },
@@ -852,6 +918,7 @@ function TravelWorkspace({ session }: { session: TravelSession }) {
               </button>
             ))}
           </div>
+          {searchMode==="route"&&<RouteControls settings={settings} edit={edit}/>}
         </form>
 
         <div className="travel-pool-panel">
@@ -859,10 +926,14 @@ function TravelWorkspace({ session }: { session: TravelSession }) {
             <span className="travel-pool-icon"><Database size={19} /></span>
             <div>
               <strong>Travel cache pool</strong>
-              <p>Search uses your imported cache lists and solved mysteries.</p>
+              <p>Search uses your <Link href="/library">cache library</Link> and solved mysteries.</p>
+              <details><summary>How do I add unfound caches?</summary>
+              <ol><li>On Geocaching.com, create a <a href="https://www.geocaching.com/pocket/" target="_blank" rel="noreferrer">Pocket Query</a> around your destination if your membership allows it. Choose active caches you haven’t found. For long routes, cover several areas.</li>
+              <li>Import the ZIP or GPX as a cache list, or export the selected area from GSAK as GPX and upload it here. Normal GSAK sync only includes finds, hides and trackable-related caches. My Finds alone only covers previous finds.</li>
+              <li>Search again. Results reflect your last import. Check listing status before leaving.</li></ol></details>
             </div>
           </div>
-          <Link className="secondary-button travel-pool-link" href="/upload?purpose=travel#travel-cache-import">Manage cache imports</Link>
+          <Link className="secondary-button travel-pool-link" href="/upload?purpose=travel#travel-cache-import">Manage cache imports</Link><a href="/offline.html">Open GPX offline</a>
           <div className="travel-pool-summary" aria-live="polite">
             <p>{poolLoading ? "Checking your cache pool…" : poolSummary ? <><strong>{poolSummary.unfound}{poolSummary.poolTruncated ? "+" : ""}</strong> unfound caches ready · <strong>{poolSummary.total}{poolSummary.poolTruncated ? "+" : ""}</strong> imported total</> : "Cache pool unavailable"}</p>
             {poolSummary && poolSummary.types.length > 0 && <div>{poolSummary.types.slice(0, 8).map((type) => <span key={type.name}>{type.name} <strong>{type.count}</strong></span>)}</div>}
@@ -872,18 +943,29 @@ function TravelWorkspace({ session }: { session: TravelSession }) {
         {searchError && <p className="coordinate-error travel-search-error">{searchError}</p>}
 
         {searchResult && <div className="travel-results">
+          {searchResult.coverage&&<RouteExplorer settings={settings} edit={edit} options={options} result={searchResult} select={chooseDrive} locks={locks} unlock={code=>!searching && lock(locks.filter(c=>c!==code))}/>}
           <div className="travel-results-heading">
             <div><p className="eyebrow">Recommended stops</p><h2>{searchResult.recommendations.length ? `${searchResult.recommendations.length} caches found` : "No matching caches"}</h2><p>{shortPlace(searchResult.origin.label)}{searchResult.destination ? ` → ${shortPlace(searchResult.destination.label)}` : ` · within ${radiusKm} km`}{searchResult.route ? ` · ${routeSummary(searchResult.route)}` : ""}</p></div>
-            {searchResult.recommendations.length > 0 && <div><button type="button" className="text-button" onClick={() => setSelectedRecommendations(new Set(searchResult.recommendations.map((cache) => cache.id)))}>Select all</button><button type="button" className="text-button" onClick={() => setSelectedRecommendations(new Set())}>Clear</button></div>}
+            {searchResult.recommendations.length > 0 && <div><button type="button" className="text-button" onClick={() => setSelectedRecommendations(new Set(searchResult.recommendations.map((cache) => cache.id)))}>Select all</button><button type="button" className="text-button" onClick={() => setSelectedRecommendations(new Set(searchResult.recommendations.filter(c=>locks.includes(c.gcCode)).map(c=>c.id)))}>Clear</button></div>}
           </div>
 
-          {!searchResult.recommendations.length ? <div className="travel-no-results"><MapPin size={27} /><p>No unfound imported caches or solved mysteries match this area. Try a wider distance or import a Pocket Query for this route.</p></div> : <div className="travel-recommendation-list">
+          {searchResult.recommendations.length>0 && <TripBudget locks={locks} trip={searchResult} selected={selectedRecommendations} apply={ids=>{
+            const order=new Map(ids.map((id,i)=>[id,i]));
+            if(!searchResult.route)setSearchResult({...searchResult,recommendations:[...searchResult.recommendations].sort((a,b)=>(order.get(a.id)??Infinity)-(order.get(b.id)??Infinity))});
+            setSelectedRecommendations(new Set(ids));
+          }}/>}
+          {!searchResult.recommendations.length ? <div className="travel-no-results"><MapPin size={27} /><p>No matching stops in your data. Try widening the distance, clearing gap filters or <Link href="/upload?purpose=travel#travel-cache-import">importing a GPX or Pocket Query for this area</Link>.</p></div> : <div className="travel-recommendation-list">
             {searchResult.recommendations.map((cache) => <label key={cache.id} className={selectedRecommendations.has(cache.id) ? "selected" : ""}>
-              <input type="checkbox" checked={selectedRecommendations.has(cache.id)} onChange={() => toggleRecommendation(cache.id)} />
+              <input type="checkbox" disabled={locks.includes(cache.gcCode)} checked={selectedRecommendations.has(cache.id)} onChange={() => toggleRecommendation(cache.id)} />
               <span className="travel-cache-pin"><MapPin size={15} /></span>
               <span>
                 <strong>{cache.name}</strong>
                 <small>{cache.gcCode} · {cache.source === "mystery" ? "Solved mystery" : cache.cacheType ?? "Unknown type"}{cache.source !== "mystery" ? ` · D ${cache.difficulty ?? "–"} / T ${cache.terrain ?? "–"}` : ""}{cache.found ? " · Found" : ""}</small>
+                {searchResult.coverage&&<button type="button" className="text-button" disabled={searching || (locks.length>=100&&!locks.includes(cache.gcCode))} onClick={e=>{
+                  e.preventDefault();
+                  if(locks.includes(cache.gcCode))lock(locks.filter(c=>c!==cache.gcCode));
+                  else{lock([...locks,cache.gcCode]);setSelectedRecommendations(new Set([...selectedRecommendations,cache.id]))}
+                }}>{locks.includes(cache.gcCode)?"Unlock":"Lock stop"}</button>}
                 {cache.fillsGaps?.length ? (
                   <span className="travel-gap-badges">
                     {cache.fillsGaps.map((gap) => <em key={gap} className="travel-gap-badge">{gap}</em>)}
@@ -894,14 +976,14 @@ function TravelWorkspace({ session }: { session: TravelSession }) {
             </label>)}
           </div>}
 
-          {searchResult.recommendations.length > 0 && <div className="travel-save-row"><label><span>Trip name</span><input value={planName} maxLength={80} onChange={(event) => setPlanName(event.target.value)} placeholder="Saturday cache run" /></label><p>{selectedRecommendations.size} selected</p><button className="primary-button" type="button" disabled={plansBusy} onClick={() => void saveRecommendedPlan()}><Plus size={16} /> Save plan</button></div>}
-          {searchResult.resultsTruncated ? <p className="muted">Showing the first {searchResult.resultLimit} matching caches.</p> : null}
+          {searchResult.recommendations.length > 0 && <div className="travel-save-row"><label><span>Trip name</span><input value={planName} maxLength={80} onChange={(event) => setPlanName(event.target.value)} placeholder="Saturday cache run" /></label><p>{selectedRecommendations.size} selected</p><button className="primary-button" type="button" disabled={plansBusy || searching} onClick={() => void saveRecommendedPlan()}><Plus size={16} /> Save plan</button></div>}
+          {searchResult.resultsTruncated ? <p className="muted">Showing {searchResult.resultLimit} matches{searchResult.route?" spread along the drive":""}.</p> : null}
           <p className="travel-source-note">Searched {searchResult.importedCacheCount}{searchResult.poolTruncated ? "+" : ""} imported caches{searchResult.mysteryCacheCount ? ` and ${searchResult.mysteryCacheCount} solved mysteries` : ""}. Place search © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer">OpenStreetMap contributors</a>{searchResult.mode === "route" ? <> · Routing by <a href="https://project-osrm.org/" target="_blank" rel="noreferrer">OSRM</a></> : null}.</p>
         </div>}
       </section>
 
       <section className="travel-saved-section" aria-labelledby="saved-travel-plans">
-        <div className="section-heading"><div><h2 id="saved-travel-plans">Saved travel plans</h2></div></div>
+        <div className="section-heading"><div><h2 id="saved-travel-plans">Saved travel plans</h2><Link href="/outings?tab=Groups">Plan a group trip</Link></div></div>
         {plansError ? <p role="alert" className="error">{plansError} <button type="button" onClick={() => setPlansReload((value) => value + 1)}>Reload plans</button></p> : null}
         {planActionError ? <p role="alert" className="error">{planActionError}</p> : null}
         {!plansReady ? <p role="status">Loading account trips…</p> : null}

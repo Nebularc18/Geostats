@@ -83,6 +83,9 @@ model User {
   cacheData               UserCacheData[]
   challengeCheckers       ChallengeChecker[]
   travelPlans             TravelPlan[]
+  fieldEntries            FieldEntry[]
+  clubs                   Club[]
+  clubMembers             ClubMember[]
   trackables              Trackable[]
   trackableLogs           TrackableLog[]
   personalGoals           PersonalGoal[]
@@ -564,4 +567,45 @@ model SavedFriend {
   @@unique([userId, friendUserId])
   @@index([userId, createdAt])
   @@map("saved_friends")
+}
+
+model FieldEntry {
+  id         String  @id @default(cuid())
+  userId     String
+  user       User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+  kind       String
+  day        String
+  title      String
+  note       String
+  photo      String?
+  portableId String?
+
+  @@unique([userId, portableId])
+  @@index([userId, day])
+}
+
+model Club {
+  id      String       @id @default(cuid())
+  userId  String
+  user    User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  invite  String       @unique
+  title   String
+  codes   String[]
+  members ClubMember[]
+
+  @@index([userId])
+}
+
+model ClubMember {
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  clubId    String
+  club      Club     @relation(fields: [clubId], references: [id], onDelete: Cascade)
+  votes     String[]
+  completed String[]
+  message   String   @default("")
+  updatedAt DateTime @updatedAt
+
+  @@id([userId, clubId])
+  @@index([clubId])
 }

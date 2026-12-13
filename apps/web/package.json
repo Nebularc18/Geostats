@@ -14,6 +14,7 @@
   "dependencies": {
     "@clerk/nextjs": "^7.8.3",
     "@geostats/shared": "workspace:*",
+    "exifr": "7.1.3",
     "flag-icons": "^7.5.0",
     "lucide-react": "^0.468.0",
     "maplibre-gl": "^5.24.0",

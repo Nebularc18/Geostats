@@ -3,7 +3,9 @@
 import { ChangeEvent, FormEvent, useEffect, useMemo, useState } from "react";
 import { Copy, ExternalLink, FileDown, Globe, KeyRound, Trash2, UploadCloud } from "lucide-react";
 import { AppShell } from "../../../components/app-shell";
-import { API_URL, apiFetch } from "../../../lib/api";
+import { copyText } from "../../../lib/copy-text";
+import { portableParts } from "@geostats/shared";
+import { API_URL, apiFetch, currentAccount } from "../../../lib/api";
 import { defaultFtfTerms, defaultTimeZone, parseOptionalNumber, supportedTimeZones } from "../../../lib/profile";
 
 function termsText(profile: any) {
@@ -63,6 +65,7 @@ const portableCategories = [
   ["trackables", "Trackables"],
   ["trackableLogs", "Trackable logs"],
   ["challengeCheckers", "Challenge checkers"],
+  ["fieldEntries", "Journal entries"],
   ["travelPlans", "Saved trips"]
 ] as const;
 
@@ -183,7 +186,7 @@ export default function ProfilePage() {
 
   async function copyWorldTravelerValue(kind: "feedUrl" | "token" | "deepLink", value: string) {
     try {
-      await navigator.clipboard.writeText(value);
+      if (!(await copyText(value))) throw new Error("Copy failed");
       setWorldTravelerCopied(kind);
     } catch {
       setWorldTravelerCopied(null);
@@ -243,9 +246,10 @@ export default function ProfilePage() {
       return;
     }
     try {
-      await navigator.clipboard.writeText(
+      const success = await copyText(
         mode === "csv" ? hidesCsvCommand(token.token) : mode === "project-gc" ? projectGcCommand(token.token) : mode === "ai-solver" ? aiSolverInstructions(token.token) : hidesCommand(token.token)
       );
+      if (!success) throw new Error("Copy failed");
       setCopiedCommandId(`${token.id}:${mode}`);
       setMessage(null);
     } catch {
@@ -289,9 +293,7 @@ export default function ProfilePage() {
   useEffect(() => {
     if (!portableFile) return;
     let active = true;
-    if (portableFile.size > 50 * 1024 * 1024) {
-      setPortabilityMessage("Choose a backup under 50 MiB.");
-    } else {
+    {
       void portableFile.text().then((contents) => portablePreview(JSON.parse(contents))).then((counts) => {
         if (active) setArchivePreview(counts);
       }).catch(() => {
@@ -308,10 +310,24 @@ export default function ProfilePage() {
     setPortabilityBusy("import");
     setPortabilityMessage(null);
     try {
-      const upload = new FormData();
-      upload.append("file", portableFile);
-      const result = await apiFetch<{ imported: Record<string, number> }>("/portability/import", { method: "POST", body: upload });
-      const { finds, hides, mysteryWorkspaces, challengeCheckers, travelPlans } = result.imported;
+      const account = currentAccount();
+      if (!account) throw new Error("Sign in again before restoring.");
+      const { bytes } = await apiFetch<{ bytes: number }>("/portability/limits");
+      const parts = portableFile.size < bytes ? [portableFile] :
+        portableParts(JSON.parse(await portableFile.text()), bytes).map((text, index) =>
+          new File([text], "geostats-part-" + (index + 1) + ".json", { type: "application/json" }));
+      let imported: Record<string, number> = {};
+      for (const [index, part] of parts.entries()) {
+        if (account !== currentAccount()) throw new Error("Account changed. Restore stopped.");
+        if (parts.length > 1) setPortabilityMessage(`Restoring part ${index + 1} of ${parts.length}…`);
+        const upload = new FormData();
+        upload.append("file", part);
+        const result = await apiFetch<{ imported: Record<string, number> }>("/portability/import", {
+          method: "POST", body: upload, headers: { "X-Geostats-Account-Id": account }
+        });
+        if (!index) imported = result.imported;
+      }
+      const { finds, hides, mysteryWorkspaces, challengeCheckers, travelPlans } = imported;
       setPortabilityMessage(`Processed ${finds} finds, ${hides} hides, and ${mysteryWorkspaces} mysteries.${challengeCheckers !== undefined
         ? ` Added ${challengeCheckers} private challenge checkers and ${travelPlans} saved trips.` : ""}`);
       void apiFetch<{ profile: any }>("/profile").then((refreshed) => setProfile(refreshed.profile)).catch(() => undefined);
@@ -422,7 +438,7 @@ export default function ProfilePage() {
       <section className="panel narrow">
         <h2>Back up or move account data</h2>
         <p className="muted">
-          The backup includes your geocaching profile, finds, hides and received logs, associated cache details, corrected coordinates, statistics, mysteries, trackable history, challenge checkers, and account trips. Move browser trips to your account before exporting. Keep original GPX files and standalone cache lists separately.
+          The backup includes your geocaching profile, finds, hides and received logs, associated cache details, corrected coordinates, statistics, mysteries, trackable history, challenge checkers, and account trips. Move browser trips to your account before exporting. Large standalone cache libraries are restored in batches. If interrupted, retry the same file. Keep original GPX files separately.
         </p>
         <button className="primary-button" type="button" disabled={portabilityBusy !== null} onClick={() => void exportAllData()}>
           <FileDown size={18} />

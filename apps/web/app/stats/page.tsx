@@ -328,7 +328,7 @@ function MonthlyStatsCard({ stats }: { stats: any }) {
       </div>
       {tab === "monthly" ? (
         <>
-          <CountBarChart data={rollingMonths.map(({ label, count }) => ({ key: label, count }))} />
+          <CountBarChart filter="foundYearMonth" data={rollingMonths.map(({ key, label, count }) => ({ key: label, count,value:key }))} />
           <small className="muted">Rolling latest 12 months</small>
           <MonthPerYearTable findsByMonth={findsByMonth} findsByDay={findsByDay} />
         </>
@@ -376,7 +376,7 @@ function SummaryNumbersTable({ numbers }: { numbers?: SummaryNumbers }) {
   );
 }
 
-function PercentTable({ title, data }: { title: string; data: PercentBucket[] }) {
+function PercentTable({ title, data, filter }: { filter?:string; title: string; data: PercentBucket[] }) {
   const max = Math.max(1, ...data.map((row) => row.count));
   return (
     <section className="mini-table">
@@ -387,7 +387,7 @@ function PercentTable({ title, data }: { title: string; data: PercentBucket[] })
         <span>Percent</span>
         <span />
         {data.map((row) => (
-          <FragmentRow key={row.key} row={row} max={max} />
+          <FragmentRow filter={filter} key={row.key} row={row} max={max} />
         ))}
       </div>
     </section>
@@ -534,10 +534,10 @@ function ExactDegreeTable({ data }: { data: PercentBucket[] }) {
   );
 }
 
-function FragmentRow({ row, max }: { row: PercentBucket; max: number }) {
+function FragmentRow({ row, max,filter }: { filter?:string; row: PercentBucket; max: number }) {
   return (
     <>
-      <span>{row.key}</span>
+      <span>{filter?<Link href={"/logbook?"+new URLSearchParams({[filter]:row.key})}>{row.key}</Link>:row.key}</span>
       <strong>{row.count}</strong>
       <span>{row.percent.toFixed(2)}%</span>
       <span className="bar-track">
@@ -568,7 +568,7 @@ function AverageTable({ title, data, label }: { title: string; data: AverageBuck
 function AverageRow({ row, max }: { row: AverageBucket; max: number }) {
   return (
     <>
-      <span>{row.year}</span>
+      <span><Link href={"/logbook?year="+row.year}>{row.year}</Link></span>
       <strong>{row.amount}</strong>
       <span>{row.average.toFixed(3)}</span>
       <span className="bar-track">
@@ -585,9 +585,9 @@ function BreakdownStatsPanel({ stats }: { stats: any }) {
       <div className="stats-breakdown-grid">
         <AverageTable title="Average difficulty per year" data={stats?.averageDifficultyByYear ?? []} label="Average D" />
         <AverageTable title="Average terrain per year" data={stats?.averageTerrainByYear ?? []} label="Average T" />
-        <PercentTable title="Finds by month" data={stats?.findsByCalendarMonth ?? []} />
-        <PercentTable title="Finds by weekday" data={stats?.findsByWeekday ?? []} />
-        <PercentTable title="Finds by year placed" data={stats?.findsByPlacedYear ?? []} />
+        <PercentTable filter="month" title="Finds by month" data={stats?.findsByCalendarMonth ?? []} />
+        <PercentTable filter="weekday" title="Finds by weekday" data={stats?.findsByWeekday ?? []} />
+        <PercentTable filter="placedYear" title="Finds by year placed" data={stats?.findsByPlacedYear ?? []} />
         <PercentTable title="Finds to today for each year" data={stats?.findsToTodayByYear ?? []} />
       </div>
     </section>
@@ -632,7 +632,7 @@ function WayTo81Row({ entry }: { entry: WayTo81Entry }) {
   );
 }
 
-function CalendarHeatmap({ title, data, linkParam }: { title: string; data: CountBucket[]; linkParam?: "foundMonthDay" }) {
+function CalendarHeatmap({ title, data, linkParam }: { title: string; data: CountBucket[]; linkParam?: "foundMonthDay"|"hiddenMonthDay" }) {
   const counts = new Map(data.map((bucket) => [bucket.key, bucket.count]));
   const max = Math.max(1, ...data.map((bucket) => bucket.count));
   const filled = data.filter((bucket) => bucket.count > 0).length;
@@ -668,7 +668,7 @@ function CalendarMonthRow({
   monthIndex
 }: {
   counts: Map<string, number>;
-  linkParam?: "foundMonthDay";
+  linkParam?: "foundMonthDay"|"hiddenMonthDay";
   max: number;
   month: string;
   monthIndex: number;
@@ -755,13 +755,7 @@ function HiddenMonthRow({ counts, max, year }: { counts: Map<string, number>; ma
           );
         }
         return (
-          <span
-            className="calendar-cell"
-            key={key}
-            style={{ "--intensity": 0 } as CSSProperties & Record<"--intensity", number>}
-          >
-            {""}
-          </span>
+          <Link className="calendar-cell calendar-cell-link" key={key} href={"/travel?target="+key} title={"Find caches hidden in "+key} style={{"--intensity":0} as CSSProperties}>0</Link>
         );
       })}
     </>
@@ -788,7 +782,7 @@ function DateGridPanel({ stats }: { stats: any }) {
       <div className="stats-breakdown-grid">
         <ElevationPanel data={stats?.elevationBuckets ?? []} />
         <CalendarHeatmap title="Finds by found date" data={stats?.foundDateMatrix ?? []} linkParam="foundMonthDay" />
-        <CalendarHeatmap title="Finds by hidden date" data={stats?.hiddenDateMatrix ?? []} />
+        <CalendarHeatmap linkParam="hiddenMonthDay" title="Finds by hidden date" data={stats?.hiddenDateMatrix ?? []} />
         <HiddenMonthGrid data={stats?.hiddenMonthMatrix ?? []} />
       </div>
     </section>
@@ -800,13 +794,13 @@ function OwnerPanel({ owners }: { owners: PercentBucket[] }) {
     <section className="panel">
       <h2>Top hiders</h2>
       <div className="stats-breakdown-grid">
-        <PercentTable title="Finds by owner" data={owners.slice(0, 20)} />
+        <PercentTable filter="owner" title="Finds by owner" data={owners.slice(0, 20)} />
         <div className="mini-table">
           <h3>Other owners</h3>
           <div className="owner-chip-list">
             {owners.slice(20).map((owner) => (
               <span key={owner.key}>
-                {owner.key} ({owner.count})
+                <Link href={"/logbook?owner="+encodeURIComponent(owner.key)}>{owner.key} ({owner.count})</Link>
               </span>
             ))}
             {owners.length <= 20 ? <span>No other owners.</span> : null}
@@ -818,11 +812,11 @@ function OwnerPanel({ owners }: { owners: PercentBucket[] }) {
 }
 
 function HomeDistancePanel({ distanceStats }: { distanceStats?: DistanceStats | null }) {
-  if (!distanceStats) {
+  if (distanceStats?.averageDistanceKm == null) {
     return (
       <section className="panel">
         <h2>Home distance</h2>
-        <p className="muted">Set home coordinates in Profile to show distance and bearing stats.</p>
+        <p className="muted">{distanceStats ? "Import find coordinates to see distances and bearings." : "Set home coordinates in Profile to show distance and bearing stats."}</p>
       </section>
     );
   }
@@ -923,7 +917,7 @@ function MonthPerYearTable({ findsByMonth, findsByDay }: { findsByMonth: CountBu
               ))}
               <div className="month-grid-label">Finds</div>
               {row.months.map((month) => (
-                <strong key={month.key}>{month.finds || ""}</strong>
+                <strong key={month.key}>{month.finds?<Link href={"/logbook?foundYearMonth="+month.key}>{month.finds}</Link>:""}</strong>
               ))}
               <div className="month-grid-label">Days caching</div>
               {row.months.map((month) => (
@@ -1042,15 +1036,15 @@ export default function StatsPage() {
                 <MonthlyStatsCard stats={stats} />
                 <div className="panel">
                   <h2>Cache types</h2>
-                  <CountBarChart data={stats?.cacheTypes ?? []} />
+                  <CountBarChart filter="cacheType" data={stats?.cacheTypes ?? []} />
                 </div>
                 <div className="panel">
                   <h2>Sizes</h2>
-                  <CountBarChart data={stats?.sizes ?? []} />
+                  <CountBarChart filter="size" data={stats?.sizes ?? []} />
                 </div>
                 <div className="panel">
                   <h2>Countries</h2>
-                  <CountBarChart data={stats?.countries ?? []} />
+                  <CountBarChart filter="country" data={stats?.countries ?? []} />
                 </div>
               </section>
               <BreakdownStatsPanel stats={stats} />
@@ -1061,7 +1055,7 @@ export default function StatsPage() {
               <section className="panel">
                 <div className="panel-heading">
                   <h2>Difficulty / Terrain</h2>
-                  <small className="muted">Click any filled cell to inspect those finds in Logbook</small>
+                  <small className="muted">Filled cells open Logbook. Empty cells search Travel for that combination.</small>
                 </div>
                 <DifficultyTerrainGrid
                   data={stats?.difficultyTerrain ?? []}

@@ -1,9 +1,11 @@
+import { MAX_JOURNAL_ENTRIES, MAX_JOURNAL_PHOTO_BYTES } from "../map/journal-capacity";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import test from "node:test";
 import { PrismaClient } from "@geostats/db";
-import { normalizeTravelPlan, travelPlanGpx } from "@geostats/shared";
+import { portableParts, normalizeTravelPlan, travelPlanGpx } from "@geostats/shared";
 import { PrismaService } from "../common/prisma.service";
+import { FieldController } from "../map/field.controller";
 import { TravelPlansController } from "../map/travel-plans.controller";
 import { MysteriesController } from "../mysteries/mysteries.controller";
 import { PortabilityService } from "./portability.service";
@@ -48,17 +50,61 @@ test("account trips and private checkers survive a repeat restore, with account 
       userId: source.id, gcCode, name: "Find one", publicSlug: `published-${suffix}`,
       publishedAt: new Date(), rules: [{ type: "PROJECT_GC_NUMBER", minimum: 1, filters: [{ regions: legacyRegions }] }]
     } });
+    const field = new FieldController(prisma);
+    await field.create(source, { kind: "DNF", title: gcCode, day: "2026-01-03", note: "Check the trail", photo: "data:image/jpeg;base64,YQ==" });
+    assert.deepEqual(await field.entries(destination), []);
+    const club = await field.start(source, { title: "Test outing", codes: [gcCode] });
+    const invite = (await field.list(source))[0]!.invite!;
+    await assert.rejects(field.vote(destination, club.id, { votes: [gcCode], completed: [], message: "" }));
+    await field.join(destination, { invite });
+    await field.vote(destination, club.id, { votes: [gcCode], completed: [], message: "Ready" });
+    assert.equal((await field.list(destination))[0]!.invite, undefined);
+    assert.equal((await field.list(source))[0]!.members.length, 2);
     const backup = await portability.exportData(source);
+    assert.equal(backup.data.fieldEntries.length, 1);
+    assert.ok(!JSON.stringify(backup).includes(invite));
     assert.equal(backup.version, 2);
     assert.deepEqual(backup.data.travelPlans, [reordered]);
     assert.ok(!JSON.stringify(backup).includes(`published-${suffix}`));
     const serialized = JSON.stringify(backup);
+    const large = JSON.parse(serialized);
+    large.data.caches.push({ gcCode, raw: { description: "Å".repeat(9000) } });
+    const parts = portableParts(large, 20000);
+    assert.equal(parts.length, 2);
+    for (const part of parts) {
+      assert.ok(Buffer.byteLength(part) < 20000);
+      await portability.importData(source, part);
+    }
+    const restoredLibrary = await portability.exportData(source);
+    assert.equal((restoredLibrary.data.caches.find(c => c.gcCode === gcCode)?.raw as any).description.length, 9000);
     const first = await portability.importData(destination, serialized);
     assert.equal(first.imported.challengeCheckers, 1);
     assert.equal(first.imported.travelPlans, 1);
     const repeated = await portability.importData(destination, serialized);
     assert.equal(repeated.imported.challengeCheckers, 0);
     assert.equal(repeated.imported.travelPlans, 0);
+    const journal = await field.entries(destination);
+    assert.equal(journal.length, 1);
+    assert.equal(journal[0]!.note, "Check the trail");
+    assert.equal((await field.photo(source, journal[0]!.id)).photo, null);
+    assert.equal((await field.photo(destination, journal[0]!.id)).photo, "data:image/jpeg;base64,YQ==");
+    const entry = { kind: "Trip", title: "Day trip", day: "2026-01-01", note: "" };
+    await prisma.fieldEntry.createMany({
+      data: Array.from({ length: MAX_JOURNAL_ENTRIES - 2 }, () => ({ ...entry, userId: destination.id })),
+    });
+    const attempts = await Promise.allSettled([field.create(destination, entry), field.create(destination, entry)]);
+    assert.equal(attempts.filter(result => result.status === "fulfilled").length, 1);
+    await assert.rejects(field.create(destination, entry), /Journal limit/);
+    await portability.importData(destination, serialized);
+    const extra = structuredClone(backup);
+    extra.data.fieldEntries[0]!.portableId = "extra";
+    await assert.rejects(portability.importData(destination, JSON.stringify(extra)), /Journal limit/);
+    assert.equal(await prisma.fieldEntry.count({ where: { userId: destination.id } }), MAX_JOURNAL_ENTRIES);
+    await prisma.fieldEntry.deleteMany({ where: { userId: destination.id, portableId: null } });
+    await prisma.$executeRaw`UPDATE "FieldEntry" SET photo = repeat('a', ${MAX_JOURNAL_PHOTO_BYTES}::int)
+      WHERE "userId" = ${destination.id}`;
+    await assert.rejects(field.create(destination, { ...entry, photo: "data:image/jpeg;base64,YQ==" }), /24 MiB/);
+    await prisma.fieldEntry.update({ where: { id: journal[0]!.id }, data: { photo: "data:image/jpeg;base64,YQ==" } });
     assert.deepEqual((await trips.list(destination)).plans[0]?.caches, reordered.caches);
     const restored = await prisma.challengeChecker.findFirstOrThrow({ where: { userId: destination.id } });
     assert.equal(restored.publicSlug, null);

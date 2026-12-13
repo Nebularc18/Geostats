@@ -483,6 +483,7 @@ export class StatsService {
       recentSharedFinds: sharedFinds.slice(0, 25),
       dtOverlap: {
         both: dtBoth,
+        missingTogether: Array.from({length:81},(_,i)=>`${(1+Math.floor(i/9)/2).toFixed(1)}/${(1+(i%9)/2).toFixed(1)}`).filter(key=>!ownDt.has(key)&&!friendDt.has(key)),
         onlyYou: ownDt.size - dtBoth,
         onlyFriend: friendDt.size - dtBoth
       },
@@ -741,6 +742,11 @@ export class StatsService {
       difficulty?: number;
       terrain?: number;
       foundMonthDay?: string;
+      foundYearMonth?: string;
+      month?: string;
+      weekday?: string;
+      placedYear?: string;
+      hiddenMonthDay?: string;
       hiddenYearMonth?: string;
       year?: string;
       owner?: string;
@@ -765,7 +771,7 @@ export class StatsService {
       ...countableFindWhere(userId, gcUsername),
       ...(query.ftfOnly ? { isFtf: true } : {}),
       ...(year && /^[0-9]{4}$/.test(year) && year !== "9999" ? {
-        foundAt: {
+        foundDate: {
           gte: new Date(`${year}-01-01T00:00:00Z`),
           lt: new Date(`${String(Number(year) + 1).padStart(4, "0")}-01-01T00:00:00Z`)
         }
@@ -793,6 +799,7 @@ export class StatsService {
 
     const useDatabasePage = !gcUsername && !q && !query.cacheType && !query.size && !query.country &&
       !query.region && !query.county && query.difficulty === undefined && query.terrain === undefined &&
+      !query.foundYearMonth && !query.month && !query.weekday && !query.placedYear && !query.hiddenMonthDay &&
       !query.foundMonthDay && !query.hiddenYearMonth && !year && !query.owner &&
       (sort === "foundAt_desc" || sort === "foundAt_asc") && safeOffset <= 2_147_483_647;
     const includeLogs = Boolean(q) || sort === "logLength_desc";
@@ -802,7 +809,7 @@ export class StatsService {
         ...(useDatabasePage ? { skip: safeOffset, take: safeLimit } : {}),
         select: {
           id: true,
-          foundAt: true,
+          foundAt: true, foundDate:true,
           isFtf: true,
           logText: includeLogs,
           cache: {
@@ -841,9 +848,9 @@ export class StatsService {
         return {
           id: find.id,
           foundAt: find.foundAt.toISOString(),
-          foundDate: find.foundAt.toISOString().slice(0, 10),
-          foundMonthDay: find.foundAt.toISOString().slice(5, 10),
-          foundYear: find.foundAt.toISOString().slice(0, 4),
+          foundDate: (find.foundDate??find.foundAt).toISOString().slice(0, 10),
+          foundMonthDay: (find.foundDate??find.foundAt).toISOString().slice(5, 10),
+          foundYear: (find.foundDate??find.foundAt).toISOString().slice(0, 4),
           isFtf: find.isFtf,
           logText: find.logText ?? null,
           gcCode: merged.gcCode,
@@ -870,6 +877,8 @@ export class StatsService {
     const countries = keys(snapshot?.countries);
     const years = keys(snapshot?.findsByYear).reverse();
 
+    const month=new Intl.DateTimeFormat("en",{month:"long",timeZone:"UTC"})
+    const weekday=new Intl.DateTimeFormat("en",{weekday:"long",timeZone:"UTC"})
     const filtered = normalized.filter((item) => {
       if (q) {
         const haystack = [item.gcCode, item.name, item.ownerName, item.logText, item.country, item.region, item.county]
@@ -885,6 +894,11 @@ export class StatsService {
       if (query.county && item.county?.toLowerCase() !== query.county.trim().toLowerCase()) return false;
       if (query.difficulty !== undefined && Number.isFinite(query.difficulty) && item.difficulty !== query.difficulty) return false;
       if (query.terrain !== undefined && Number.isFinite(query.terrain) && item.terrain !== query.terrain) return false;
+      if (query.foundYearMonth && item.foundDate.slice(0,7) !== query.foundYearMonth) return false;
+      if (query.placedYear && item.hiddenDate?.slice(0,4) !== query.placedYear) return false;
+      if (query.hiddenMonthDay && item.hiddenDate?.slice(5,10) !== query.hiddenMonthDay) return false;
+      if (query.month && month.format(new Date(item.foundDate)) !== query.month) return false;
+      if (query.weekday && weekday.format(new Date(item.foundDate)) !== query.weekday) return false;
       if (query.foundMonthDay && item.foundMonthDay !== query.foundMonthDay.trim()) return false;
       if (query.hiddenYearMonth && item.hiddenYearMonth !== query.hiddenYearMonth.trim()) return false;
       if (query.year && item.foundYear !== query.year.trim()) return false;

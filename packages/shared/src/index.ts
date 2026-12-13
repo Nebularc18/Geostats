@@ -186,3 +186,6 @@ export * from "./mystery-coordinates";
 export * from "./mystery-ai-prompt";
 export { isSafeMysteryAttempt, isSafeMysterySnapshot } from "./mystery-snapshot";
 export { isTurkeyScratchCountry, turkeyScratchProvince, TURKEY_REGION_BOUNDARY_SOURCE, type ScratchBoundarySource } from "./turkey-scratch-boundaries";
+
+export * from "./find-history";
+export * from "./portable-parts";

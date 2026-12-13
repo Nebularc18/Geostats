@@ -2,7 +2,7 @@
 
 import { Area, AreaChart, Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 
-export function CountBarChart({ data }: { data: { key: string; count: number }[] }) {
+export function CountBarChart({ data, filter }: { data: { key: string; count: number; value?:string }[]; filter?:string }) {
   return (
     <div className="chart">
       <ResponsiveContainer width="100%" height={280}>
@@ -27,7 +27,10 @@ export function CountBarChart({ data }: { data: { key: string; count: number }[]
             cursor={{ fill: "rgba(95, 191, 133, 0.08)" }}
             labelStyle={{ color: "var(--ink)" }}
           />
-          <Bar dataKey="count" fill="var(--green)" radius={[4, 4, 0, 0]} maxBarSize={52} />
+          <Bar cursor={filter?"pointer":undefined} onClick={filter?(_,i)=>{
+            const item=data[i]
+            if(item)window.location.assign("/logbook?"+new URLSearchParams({[filter]:item.value??item.key}))
+          }:undefined} dataKey="count" fill="var(--green)" radius={[4, 4, 0, 0]} maxBarSize={52} />
         </BarChart>
       </ResponsiveContainer>
     </div>

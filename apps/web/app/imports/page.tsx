@@ -101,7 +101,7 @@ export default function ImportsPage() {
       <header className="page-header">
         <div>
           <p className="eyebrow">Data imports</p>
-          <h1>Data hub</h1>
+          <h1>Data hub</h1><Link href="/outings?tab=Data%20quality">Review logbook data quality</Link>
         </div>
       </header>
       <section className="panel">

@@ -292,3 +292,21 @@ test("Logbook pages by date in the database when no private owner check is neede
   assert.equal(result.hasMore, true);
   assert.equal(result.finds[0]?.logText, "A log on this page");
 });
+
+test("chart drill-downs combine local find dates with placement and size filters", async () => {
+  const row = {
+    id: "local", foundAt: new Date("2024-02-28T23:15:00Z"), foundDate: new Date("2024-02-29"),
+    cache: { gcCode: "GCLOCAL", metadataTrusted: true, size: "Micro", hiddenDate: new Date("2003-04-05") }
+  };
+  const service = new StatsService({
+    geocachingProfile: { findUnique: async () => null },
+    find: { findMany: async () => [row] }
+  } as never);
+  const filters = {
+    includeFacets: false, size: "Micro", month: "February", weekday: "Thursday",
+    foundYearMonth: "2024-02", hiddenMonthDay: "04-05", placedYear: "2003"
+  };
+  const result = await service.findsForUser("owner", filters);
+  assert.equal(result.finds[0]?.foundMonthDay, "02-29");
+  assert.equal((await service.findsForUser("owner", { ...filters, weekday: "Wednesday" })).total, 0);
+});
