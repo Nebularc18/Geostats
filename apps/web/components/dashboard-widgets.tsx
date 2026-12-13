@@ -1,4 +1,5 @@
 import { useEffect, useState, type ReactNode } from "react";
+import { officialCacheMilestones } from "@geostats/shared";
 import Link from "next/link";
 import { localDay } from "../lib/history";
 import { usePreference } from "../lib/preferences";
@@ -26,7 +27,7 @@ export function NextSteps({
       )
       .catch(() => {});
   }, []);
-  const next = [10, 25, 50, 100, 250, 500, 1000].find((n) => n > total) ?? (Math.floor(total / 1000) + 1) * 1000;
+  const next = [...officialCacheMilestones()].find(n => n > total);
   return (
     <section className="panel outing">
       <h2>What to do next</h2>
@@ -34,9 +35,9 @@ export function NextSteps({
         <Link href="/travel">A find today fills a calendar gap</Link>
       )}
       {!!maintenance && <Link href="/hides">{maintenance} hides need attention</Link>}
-      <Link href="/milestones">
+      {next && <Link href="/milestones">
         {next - total} more finds to reach {next}
-      </Link>
+      </Link>}
       {goals.map((g, i) => (
         <Link key={i} href={g.gapFilter ? "/travel?gapFilter=" + g.gapFilter : "/goals"}>
           {g.title} · {g.remaining} left →

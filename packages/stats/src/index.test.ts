@@ -287,3 +287,13 @@ test("calculateHideStats derives owner-side log and date buckets", () => {
     ]
   );
 });
+
+test("chart and milestone days use the saved date across UTC month boundaries", () => {
+  const stats = calculateStats([{
+    foundAt: "2026-02-28T23:00:00Z", foundDate: "2026-03-01",
+    cache: { gcCode: "GC1", name: "Midnight", cacheType: null, difficulty: null, terrain: null,
+      size: null, country: null, region: null, county: null }
+  }]);
+  assert.equal(stats.findsByMonth[0]?.key, "2026-03");
+  assert.equal(stats.milestones[0]?.date, "2026-03-01");
+});

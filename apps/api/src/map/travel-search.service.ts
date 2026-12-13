@@ -547,7 +547,7 @@ export class TravelSearchService {
               ...status,
               ...personalCacheMetadata(status, status.userData[0]?.raw),
             }
-          : null;
+          : status?.metadataTrusted ? status : null;
         const mysteryCandidate: TravelCandidate = {
           ...cache,
           gcCode,

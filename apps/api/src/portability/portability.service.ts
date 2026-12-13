@@ -53,6 +53,7 @@ type PortableChallengeChecker = {
 };
 
 type PortableArchive = {
+  libraryPart?: boolean;
   format: typeof FORMAT;
   version: 1 | 2;
   exportedAt: string;
@@ -878,7 +879,7 @@ export class PortabilityService implements OnModuleInit, OnModuleDestroy {
             await tx.trackableLog.createMany({ data: batch, skipDuplicates: true });
           }
 
-          await tx.ownerFinderCountryStat.deleteMany({
+          if (!archive.libraryPart) await tx.ownerFinderCountryStat.deleteMany({
             where: { userId: user.id },
           });
           const countryStats = data.ownerFinderCountryStats.map(

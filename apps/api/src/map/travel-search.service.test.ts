@@ -205,9 +205,14 @@ test("an exact target is applied before ranking, with personal mystery coordinat
  const prisma={cache:{findMany:async()=>[listing]},userCacheData:{findMany:async()=>[]}}
  const service=new TravelSearchService(prisma as never,{snapshotForUser:async()=>({})} as never)
  const input={mode:"nearby" as const,origin:"Town",originPlace:{label:"Town",latitude:56,longitude:15},includeFound:false,radiusKm:10,mysteryCaches:[{id:"mine",name:"Puzzle",gcCode:"GC123",latitude:56.01,longitude:15}]}
+ for(const rows of [[{raw:{}}], []]) {
+ listing.userData=rows
  for(const target of ["2003-05","2.0/3.0"]){
  const result=await service.search("one",{...input,target})
  assert.equal(result.recommendations[0]?.latitude,56.01)
  }
  assert.equal((await service.search("one",{...input,target:"2004-01"})).recommendations.length,0)
+ }
+ listing.metadataTrusted=false
+ assert.equal((await service.search("one",{...input,target:"2.0/3.0"})).recommendations.length,0)
 })

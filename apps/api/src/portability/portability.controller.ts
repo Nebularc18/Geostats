@@ -37,6 +37,9 @@ export function portabilityMaxBytes() {
 export class PortabilityController {
   constructor(private readonly portability: PortabilityService) {}
 
+  @Get("limits")
+  limits() { return { bytes: portabilityMaxBytes() }; }
+
   @Get("export")
   @Header("Content-Type", "application/json; charset=utf-8")
   @Header("Content-Disposition", 'attachment; filename="geostats-export.json"')

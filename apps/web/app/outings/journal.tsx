@@ -1,7 +1,7 @@
 import { useState } from "react";
 import Link from "next/link";
 import { usePreference } from "../../lib/preferences";
-import { apiFetch } from "../../lib/api";
+import { apiFetch, currentAccount } from "../../lib/api";
 import { day, redeemed } from "../../lib/history";
 import { CacheMap, type CacheMapPoint as Point } from "../../components/cache-map";
 export type Entry = { hasPhoto?: boolean; id: string; day: string; title: string; kind: string; note: string };
@@ -67,19 +67,25 @@ export function Journal({
           event.preventDefault();
           const form = event.currentTarget;
           const data = new FormData(form);
+          const account = currentAccount();
           void run(async () => {
             const file = data.get("photo") as File;
             const title = String(data.get("title")).trim();
+            const photo = file.size ? await resize(file) : null;
+            if (!account || currentAccount() !== account || !form.isConnected)
+              throw new Error("Account changed. Reopen the journal before saving.");
             await apiFetch("/field", {
+              headers: { "X-Geostats-Account-Id": account },
               method: "POST",
               body: JSON.stringify({
                 kind,
                 title: needsCode ? title.toUpperCase() : title,
                 note: data.get("note"),
                 day: data.get("day"),
-                photo: file.size ? await resize(file) : null,
+                photo,
               }),
             });
+            if (currentAccount() !== account) return;
             form.reset();
             reload();
           });

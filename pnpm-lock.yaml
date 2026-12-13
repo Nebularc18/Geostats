@@ -412,6 +412,10 @@ importers:
         version: 6.0.3
 
   packages/stats:
+    dependencies:
+      '@geostats/shared':
+        specifier: workspace:*
+        version: link:../shared
     devDependencies:
       '@types/node':
         specifier: ^22.10.2

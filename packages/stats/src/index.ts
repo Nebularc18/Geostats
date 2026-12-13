@@ -1,3 +1,4 @@
+import { officialCacheMilestones, sortFindsChronologically } from "@geostats/shared";
 export interface StatsCache {
   gcCode: string;
   name: string;
@@ -18,6 +19,7 @@ export interface StatsCache {
 
 export interface StatsFind {
   foundAt: Date | string;
+  foundDate?: Date | string;
   isFtf?: boolean;
   logText?: string | null;
   cache: StatsCache;
@@ -54,7 +56,7 @@ export interface CountBucket {
   count: number;
 }
 
-export const STATS_VERSION = 25;
+export const STATS_VERSION = 26;
 
 export function normalizedGcUsername(profile?: { gcUsername?: string | null } | string | null): string | null {
   const value = typeof profile === "string" ? profile : profile?.gcUsername;
@@ -78,88 +80,6 @@ const monthLabels = [
 ];
 const weekdayLabels = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
 const ratingValues = ["1.0", "1.5", "2.0", "2.5", "3.0", "3.5", "4.0", "4.5", "5.0"];
-
-function logFindOrdinal(text: string | null | undefined): number | null {
-  if (!text) {
-    return null;
-  }
-
-  const patterns = [
-    /(?:^|[\s([{])#\s*(\d{1,7})\b/m,
-    /(?:^|[\s([{])(?:fund|find|found|fynd|hittad|hittade|funn|funnit)\s*(?:(?:nr|no)\.?\s*|number\s*)?#?\s*(\d{1,7})\b/im
-  ];
-  for (const pattern of patterns) {
-    const value = Number(pattern.exec(text)?.[1]);
-    if (Number.isSafeInteger(value) && value > 0) {
-      return value;
-    }
-  }
-  return null;
-}
-
-function logTimeMinutes(text: string | null | undefined): number | null {
-  if (!text) {
-    return null;
-  }
-
-  const match =
-    /(?:^|\n)\s*(?:time|tid|kl(?:ockan)?)\s*[:.]?\s*(\d{1,2})[:.](\d{2})\b/im.exec(text) ??
-    /^\s*(\d{1,2})[:.](\d{2})\b/m.exec(text);
-  if (!match) {
-    return null;
-  }
-  const hour = Number(match[1]);
-  const minute = Number(match[2]);
-  return hour >= 0 && hour <= 23 && minute >= 0 && minute <= 59 ? hour * 60 + minute : null;
-}
-
-function sortFindsChronologically(finds: StatsFind[]): StatsFind[] {
-  const sorted = finds
-    .map((find, inputIndex) => ({
-      find,
-      inputIndex,
-      ordinal: logFindOrdinal(find.logText),
-      logTime: logTimeMinutes(find.logText)
-    }))
-    .sort(
-      (a, b) =>
-        toDate(a.find.foundAt).getTime() - toDate(b.find.foundAt).getTime() ||
-        a.inputIndex - b.inputIndex
-    );
-
-  for (let start = 0; start < sorted.length; ) {
-    const timestamp = toDate(sorted[start]!.find.foundAt).getTime();
-    let end = start + 1;
-    while (end < sorted.length && toDate(sorted[end]!.find.foundAt).getTime() === timestamp) {
-      end += 1;
-    }
-
-    const tied = sorted.slice(start, end);
-    const reorderKnownSlots = (key: "ordinal" | "logTime"): boolean => {
-      const knownSlots = tied
-        .map((item, index) => ({ item, index }))
-        .filter(({ item }) => item[key] !== null);
-      if (knownSlots.length < 2) {
-        return false;
-      }
-      const ordered = knownSlots
-        .map(({ item }) => item)
-        .sort((a, b) => a[key]! - b[key]! || a.inputIndex - b.inputIndex);
-      knownSlots.forEach(({ index }, orderedIndex) => {
-        tied[index] = ordered[orderedIndex]!;
-      });
-      return true;
-    };
-
-    if (!reorderKnownSlots("ordinal")) {
-      reorderKnownSlots("logTime");
-    }
-    sorted.splice(start, tied.length, ...tied);
-    start = end;
-  }
-
-  return sorted.map(({ find }) => find);
-}
 
 function monthName(monthIndex: number): string {
   return monthLabels[monthIndex] ?? "Unknown";
@@ -460,6 +380,10 @@ function toDate(value: Date | string): Date {
   return value instanceof Date ? value : new Date(value);
 }
 
+function findDay(find: StatsFind): Date {
+  return toDate(find.foundDate ?? find.foundAt);
+}
+
 function dateKey(date: Date): string {
   return date.toISOString().slice(0, 10);
 }
@@ -490,7 +414,7 @@ function ftfRow(
   previousDate: Date | null,
   options: StatsOptions
 ): FtfRow {
-  const foundAt = toDate(find.foundAt);
+  const foundAt = findDay(find);
   const latitude = find.cache.latitude == null ? null : Number(find.cache.latitude);
   const longitude = find.cache.longitude == null ? null : Number(find.cache.longitude);
   const hasDistance =
@@ -502,7 +426,7 @@ function ftfRow(
     Number.isFinite(longitude);
   return {
     date: dateKey(foundAt),
-    dateTime: foundAt.toISOString(),
+    dateTime: toDate(find.foundAt).toISOString(),
     intervalDays: previousDate === null ? null : Math.max(0, daysBetweenInclusive(previousDate, foundAt) - 1),
     distanceKm: hasDistance ? haversineKm(options.homeLatitude!, options.homeLongitude!, latitude, longitude) : null,
     gcCode: find.cache.gcCode,
@@ -572,11 +496,11 @@ function firstFtfRows(
       continue;
     }
     seen.add(label);
-    const foundAt = toDate(find.foundAt);
+    const foundAt = findDay(find);
     rows.push({
       index: rows.length + 1,
       date: dateKey(foundAt),
-      dateTime: foundAt.toISOString(),
+      dateTime: toDate(find.foundAt).toISOString(),
       label,
       gcCode: find.cache.gcCode,
       name: find.cache.name,
@@ -617,7 +541,7 @@ function calculateFtfStats(finds: StatsFind[], options: StatsOptions = {}): FtfS
   let terrainCount = 0;
 
   for (const find of ftfs) {
-    const foundAt = toDate(find.foundAt);
+    const foundAt = findDay(find);
     increment(byYear, String(foundAt.getUTCFullYear()));
     increment(byMonth, foundAt.toISOString().slice(0, 7));
     increment(byDay, dateKey(foundAt));
@@ -657,7 +581,7 @@ function calculateFtfStats(finds: StatsFind[], options: StatsOptions = {}): FtfS
         wayTo81.push({
           index: wayTo81.length + 1,
           date: dateKey(foundAt),
-          dateTime: foundAt.toISOString(),
+          dateTime: toDate(find.foundAt).toISOString(),
           intervalDays,
           gcCode: find.cache.gcCode,
           name: find.cache.name,
@@ -674,7 +598,7 @@ function calculateFtfStats(finds: StatsFind[], options: StatsOptions = {}): FtfS
   let previousDate: Date | null = null;
   const rows = ftfs.map((find) => {
     const row = ftfRow(find, previousDate, options);
-    previousDate = toDate(find.foundAt);
+    previousDate = findDay(find);
     return row;
   });
   const rowsWithDistance = rows.filter((row) => row.distanceKm != null);
@@ -1414,7 +1338,7 @@ export function calculateStats(finds: StatsFind[], options: StatsOptions = {}): 
   let previousWayTo81Date: Date | null = null;
 
   for (const find of sorted) {
-    const foundAt = toDate(find.foundAt);
+    const foundAt = findDay(find);
     const year = String(foundAt.getUTCFullYear());
     const day = dateKey(foundAt);
     increment(byYear, year);
@@ -1506,14 +1430,14 @@ export function calculateStats(finds: StatsFind[], options: StatsOptions = {}): 
     cumulative += bucket.count;
     return { key: bucket.key, count: cumulative };
   });
-  const firstFind = sorted[0] ? toDate(sorted[0].foundAt) : null;
-  const lastFind = sorted.at(-1) ? toDate(sorted.at(-1)!.foundAt) : null;
+  const firstFind = sorted[0] ? findDay(sorted[0]) : null;
+  const lastFind = sorted.at(-1) ? findDay(sorted.at(-1)!) : null;
   const totalDays = firstFind && lastFind ? daysBetweenInclusive(firstFind, lastFind) : 0;
   const cachingDays = byDay.size;
   const latestDate = lastFind ?? new Date();
   const cutoff365 = new Date(Date.UTC(latestDate.getUTCFullYear(), latestDate.getUTCMonth(), latestDate.getUTCDate() - 364));
-  const last365Finds = sorted.filter((find) => toDate(find.foundAt) >= cutoff365);
-  const last365Days = new Set(last365Finds.map((find) => dateKey(toDate(find.foundAt)))).size;
+  const last365Finds = sorted.filter((find) => findDay(find) >= cutoff365);
+  const last365Days = new Set(last365Finds.map((find) => dateKey(findDay(find)))).size;
   const bestDay = buckets(byDay)[0] ?? null;
   const bestMonth = sortedMonths.reduce<CountBucket | null>(
     (best, bucket) => (!best || bucket.count > best.count ? bucket : best),
@@ -1592,29 +1516,12 @@ export function calculateStats(finds: StatsFind[], options: StatsOptions = {}): 
     counties: buckets(byCounty),
     milestones: milestoneStats.countMilestones,
     milestoneStats,
-    streaks: calculateStreaks(sorted.map((find) => toDate(find.foundAt)))
+    streaks: calculateStreaks(sorted.map((find) => findDay(find)))
   };
 }
 
-function officialCacheMilestones(): Set<number> {
-  return new Set([
-    1,
-    5,
-    10,
-    25,
-    50,
-    75,
-    100,
-    ...Array.from({ length: 9 }, (_, index) => (index + 2) * 100),
-    1000,
-    ...Array.from({ length: 9 }, (_, index) => (index + 2) * 1000),
-    10000,
-    ...Array.from({ length: 9 }, (_, index) => (index + 2) * 10000)
-  ]);
-}
-
 function milestoneEntry(find: StatsFind, count: number, previousDate: Date | null): Milestone {
-  const foundAt = toDate(find.foundAt);
+  const foundAt = findDay(find);
   return {
     count,
     date: dateKey(foundAt),
@@ -1628,7 +1535,7 @@ function milestoneEntry(find: StatsFind, count: number, previousDate: Date | nul
 function firstMilestoneEntry(find: StatsFind, count: number, label: string): FirstMilestone {
   return {
     count,
-    date: dateKey(toDate(find.foundAt)),
+    date: dateKey(findDay(find)),
     label,
     gcCode: find.cache.gcCode,
     name: find.cache.name,
@@ -1667,7 +1574,7 @@ export function calculateMilestoneStats(finds: StatsFind[]): MilestoneStats {
     }
 
     countMilestones.push(milestoneEntry(find, count, previousMilestoneDate));
-    previousMilestoneDate = toDate(find.foundAt);
+    previousMilestoneDate = findDay(find);
   });
 
   const homeCountry = finds.find((find) => find.cache.country?.trim())?.cache.country?.trim() ?? null;

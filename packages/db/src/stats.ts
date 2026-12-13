@@ -119,11 +119,12 @@ export async function calculateUserStats(
         },
       },
     },
-    orderBy: [{ foundAt: "asc" }, { createdAt: "asc" }],
+    orderBy: [{ foundAt: "asc" }, { createdAt: "asc" }, { id: "asc" }],
   });
   const stats = calculateStats(
     finds.map((find) => ({
       foundAt: find.foundAt,
+      foundDate: find.foundDate,
       isFtf: find.isFtf,
       logText: find.logText,
       cache: statsCache(find.cache),

@@ -1,3 +1,4 @@
+import { logFindOrdinal, logTimeMinutes } from "@geostats/shared";
 import { latestListingFind } from "./field-data";
 import { BadRequestException, Body, ConflictException, Controller, Get, Post, Query, UseGuards } from "@nestjs/common";
 import { AuthUser, countryNameKey, isTurkeyScratchCountry, mysteryFinalCoordinate, turkeyScratchProvince, worldTerritory } from "@geostats/shared";
@@ -704,6 +705,7 @@ export class MapController {
         region: find.cache.region,
         county: find.cache.county,
         hiddenDate: find.cache.hiddenDate?.toISOString() ?? null,
+        ordinal: logFindOrdinal(find.logText), logTime: logTimeMinutes(find.logText),
         foundDate: find.foundDate?.toISOString().slice(0,10), hasLog: Boolean(find.logText?.trim()),
         foundAt: find.foundAt.toISOString()
       }))

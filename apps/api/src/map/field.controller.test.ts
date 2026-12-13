@@ -60,3 +60,23 @@ test("latest listing find ignores DNFs and returns no other log content", () => 
     "2026-02-14",
   );
 });
+
+test("club limits apply to both creation and joining while repeat joins remain safe", async () => {
+  let memberships = 20, members = 1, joined = false;
+  const tx = {
+    $queryRaw: async () => [{ id: "club" }],
+    clubMember: {
+      findFirst: async () => joined ? { userId: "me" } : null,
+      count: async ({ where }: { where: { userId?: string } }) => where.userId ? memberships : members,
+    },
+  };
+  const controller = new FieldController({ $transaction: (run: any) => run(tx) } as never);
+  const invite = { invite: "example" };
+  await assert.rejects(controller.start(user, { title: "Test", codes: ["GC1"] }), /limit 20/);
+  await assert.rejects(controller.join(user, invite), /limit 20/);
+  memberships = 1;
+  members = 50;
+  await assert.rejects(controller.join(user, invite), /50 members/);
+  joined = true;
+  assert.equal((await controller.join(user, invite)).count, 0);
+});

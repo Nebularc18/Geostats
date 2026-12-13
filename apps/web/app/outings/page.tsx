@@ -3,7 +3,7 @@ import { progress, awards, currentStreak } from "../../lib/progress";
 import { useSyncExternalStore, useEffect, useMemo, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import Link from "next/link";
-import type { TravelPlan } from "@geostats/shared";
+import { officialCacheMilestones, sortFindsChronologically, type TravelPlan } from "@geostats/shared";
 import { AppShell } from "../../components/app-shell";
 import { CacheMap, type CacheMapPoint as Point } from "../../components/cache-map";
 import { currentAccount, subscribeAccount, apiFetch } from "../../lib/api";
@@ -13,6 +13,7 @@ import { calendarDays, day, issues, localDay, summary } from "../../lib/history"
 import { Journal, type Entry } from "./journal";
 import { Groups } from "./groups";
 
+const milestones = officialCacheMilestones();
 const tabs = ["Calendar", "Trips", "Year in review", "Journal", "Data quality", "Groups"];
 function imageCard(title: string, lines: string[]) {
   const canvas = document.createElement("canvas");
@@ -94,7 +95,7 @@ function Report({
   }, [points, selected, year, annual, start]);
   const included = new Set(selected);
   const markers = points.flatMap((p, i) =>
-    ([1, 10, 25, 50, 100, 250, 500].includes(i + 1) || (i + 1) % 1000 === 0) && included.has(p)
+    milestones.has(i + 1) && included.has(p)
       ? ["#" + (i + 1) + " " + p.gcCode]
       : [],
   );
@@ -295,7 +296,7 @@ function OutingsContent() {
     void loadMapPoints("/map/caches", controller.signal, { ...EMPTY_MAP_FILTERS, source: "finds" }, apiFetch)
       .then((data) => {
         if (!controller.signal.aborted)
-          load(data.points.sort((a, b) => day(a).localeCompare(day(b)) || a.foundAt!.localeCompare(b.foundAt!)));
+          load(sortFindsChronologically([...data.points].reverse()));
       })
       .catch(() => {
         if (!controller.signal.aborted) fail("Could not load find history.");

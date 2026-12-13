@@ -5,10 +5,12 @@ import type { TravelSearchResult } from "../app/travel/page";
 export function TripBudget({
   trip,
   selected,
+  locks,
   apply,
 }: {
   trip: TravelSearchResult;
   selected: Set<string>;
+  locks: string[];
   apply: (ids: string[]) => void;
 }) {
   const [budget, set] = useState({ km: 150, minutes: 300, walk: 5, search: 10, type: "" });
@@ -49,7 +51,7 @@ export function TripBudget({
           </label>
         ))}
 
-        <button className="secondary-button" onClick={() => apply(suggest(trip, choices, budget).map((s) => s.id))}>
+        <button className="secondary-button" onClick={() => apply(suggest(trip, choices, budget, choices.filter(s => locks.includes(s.gcCode))).map((s) => s.id))}>
           Suggest stops
         </button>
       </div>

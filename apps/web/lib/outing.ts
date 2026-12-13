@@ -34,9 +34,9 @@ export function estimate(trip: Trip, stops: Stop[], budget: Budget) {
   };
 }
 // Greedy marginal cost. Keep road corridor order and use nearest neighbours on local trips.
-export function suggest<T extends Stop>(trip: Trip, choices: T[], budget: Budget) {
-  const remaining = new Set(choices.filter((s) => !s.found && (!budget.type || budget.type === s.cacheType)));
-  const selected: T[] = [];
+export function suggest<T extends Stop>(trip: Trip, choices: T[], budget: Budget, locked: T[] = []) {
+  const remaining = new Set(choices.filter((s) => !locked.includes(s) && !s.found && (!budget.type || budget.type === s.cacheType)));
+  const selected: T[] = [...locked];
   let current = estimate(trip, selected, budget);
   while (remaining.size) {
     let best: T | undefined,

@@ -1037,7 +1037,10 @@ test("cache library reviews visible coordinates and compares route coverage", as
       "/auth/me":{user:{id:"user-1"}},"/admin/access":{isAdmin:false},"/profile":{profile:{userId:"user-1"}},
       "/library":{caches:saved?[entry]:[],after:null},"/library/capture":{added:1,existing:0},
       "/map/place-suggestions":{suggestions:[]},"/map/travel-pool":{total:1,found:0,unfound:1,types:[]},"/mysteries/owned":{mysteries:[],deletedClientIds:[]},
-      "/travel-plans":{plans:[]},"/map/travel-search":{...drive,alternatives:[{...drive,route:{distanceMeters:1900000,durationSeconds:80000}}]}
+      "/travel-plans":{plans:[]},"/map/travel-search":path === "/map/travel-search" ? {
+        ...drive, recommendations: req.postDataJSON().locks.includes(item.gcCode) ? [entry] : [],
+        alternatives:[{...drive,line:[[13,55.6],[18.01,64],[20.2,67.85]],route:{distanceMeters:1900000,durationSeconds:80000}}]
+      } : undefined
     };
     return route.fulfill({headers,json:fixture[path]??{}});
   });
@@ -1073,5 +1076,10 @@ test("cache library reviews visible coordinates and compares route coverage", as
   await expect(page.getByText(/1 of 1 sections with matches · 1 reviewed/)).toBeVisible();
   await page.getByRole("button",{name:"Lock stop"}).click();
   await expect(page.getByText("GCABC · Locked",{exact:false})).toBeVisible();
+  const refresh = page.waitForRequest(req => req.method()==="POST" && req.url().endsWith("/map/travel-search"));
+  await page.getByRole("button",{name:/Choose route/}).click();
+  expect((await refresh).postDataJSON().locks).toEqual(["GCABC"]);
+  await expect(page.locator(".chosen-drive h3")).toHaveText("1850 km · 20 h 50 min");
+  await expect(page.getByRole("button",{name:"Unlock stop"})).toBeVisible();
   expect(errors).toEqual([]);
 });

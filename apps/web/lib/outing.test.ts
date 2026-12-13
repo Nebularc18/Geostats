@@ -68,3 +68,9 @@ test("recap milestones count only new achievements", () => {
   assert.equal(currentStreak([stop], "2024-03-01"), 1);
   assert.equal(currentStreak([stop], "2024-03-02"), 0);
 });
+test("locked stops consume the budget first even outside the preferred type", () => {
+  const other = { ...stop, id: "2", cacheType: "Multi" };
+  const trip = { origin, route: { distanceMeters: 100, durationSeconds: 0 } };
+  assert.deepEqual(suggest(trip, [other, stop], { ...budget, type: "Multi" }, [stop]), [stop]);
+  assert.deepEqual(suggest(trip, [other, stop], { ...budget, minutes: 20 }, [stop]), [other, stop]);
+});

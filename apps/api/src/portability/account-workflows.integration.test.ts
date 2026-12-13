@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import test from "node:test";
 import { PrismaClient } from "@geostats/db";
-import { normalizeTravelPlan, travelPlanGpx } from "@geostats/shared";
+import { portableParts, normalizeTravelPlan, travelPlanGpx } from "@geostats/shared";
 import { PrismaService } from "../common/prisma.service";
 import { FieldController } from "../map/field.controller";
 import { TravelPlansController } from "../map/travel-plans.controller";
@@ -67,6 +67,16 @@ test("account trips and private checkers survive a repeat restore, with account 
     assert.deepEqual(backup.data.travelPlans, [reordered]);
     assert.ok(!JSON.stringify(backup).includes(`published-${suffix}`));
     const serialized = JSON.stringify(backup);
+    const large = JSON.parse(serialized);
+    large.data.caches.push({ gcCode, raw: { description: "Å".repeat(9000) } });
+    const parts = portableParts(large, 20000);
+    assert.equal(parts.length, 2);
+    for (const part of parts) {
+      assert.ok(Buffer.byteLength(part) < 20000);
+      await portability.importData(source, part);
+    }
+    const restoredLibrary = await portability.exportData(source);
+    assert.equal((restoredLibrary.data.caches.find(c => c.gcCode === gcCode)?.raw as any).description.length, 9000);
     const first = await portability.importData(destination, serialized);
     assert.equal(first.imported.challengeCheckers, 1);
     assert.equal(first.imported.travelPlans, 1);

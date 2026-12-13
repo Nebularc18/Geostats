@@ -19,6 +19,9 @@ import { PrismaService } from "../common/prisma.service";
 import { lockImportAccount } from "../imports/import-storage";
 import { checkJournalCapacity } from "./journal-capacity";
 import { text, codes, entryData } from "./field-data";
+const MAX_GROUPS = 20;
+const MAX_MEMBERS = 50;
+
 @Controller("field")
 @UseGuards(AuthGuard)
 export class FieldController {
@@ -79,7 +82,8 @@ export class FieldController {
   async list(@CurrentUser() user: AuthUser) {
     const clubs = await this.prisma.club.findMany({
       where: { members: { some: { userId: user.id } } },
-      include: { members: { include: { user: { select: { username: true } } }, orderBy: { updatedAt: "desc" } } },
+      take: MAX_GROUPS,
+      include: { members: { take: MAX_MEMBERS, include: { user: { select: { username: true } } }, orderBy: { updatedAt: "desc" } } },
     });
     return clubs.map(({ id, title, codes, userId, invite, members }) => ({
       id,
@@ -101,24 +105,38 @@ export class FieldController {
     const title = text(body?.title, 100),
       list = codes(body.codes);
     if (!list.length) throw new BadRequestException("Add a GC code");
-    return this.prisma.club.create({
-      data: {
-        userId: user.id,
-        title,
-        codes: list,
-        invite: randomBytes(18).toString("hex"),
-        members: { create: { userId: user.id, votes: [], completed: [] } },
-      },
-      select: { id: true },
+    return this.prisma.$transaction(async tx => {
+      await lockImportAccount(tx, user.id);
+      if (await tx.clubMember.count({ where: { userId: user.id } }) >= MAX_GROUPS)
+        throw new BadRequestException("Leave a group before creating another (limit 20).");
+      return tx.club.create({
+        data: {
+          userId: user.id,
+          title,
+          codes: list,
+          invite: randomBytes(18).toString("hex"),
+          members: { create: { userId: user.id, votes: [], completed: [] } },
+        },
+        select: { id: true },
+      });
     });
   }
   @Post("join")
   async join(@CurrentUser() user: AuthUser, @Body() body: Record<string, unknown>) {
-    const club = await this.prisma.club.findUnique({ where: { invite: text(body?.invite, 36) } });
-    if (!club) throw new NotFoundException("Invitation unavailable");
-    return this.prisma.clubMember.createMany({
-      data: [{ userId: user.id, clubId: club.id, votes: [], completed: [] }],
-      skipDuplicates: true,
+    const invite = text(body?.invite, 36);
+    return this.prisma.$transaction(async tx => {
+      await lockImportAccount(tx, user.id);
+      const [club] = await tx.$queryRaw<Array<{ id: string }>>`
+        SELECT id FROM "Club" WHERE invite = ${invite} FOR NO KEY UPDATE
+      `;
+      if (!club) throw new NotFoundException("Invitation unavailable");
+      const key = { userId: user.id, clubId: club.id };
+      if (await tx.clubMember.findFirst({ where: key })) return { count: 0 };
+      if (await tx.clubMember.count({ where: { userId: user.id } }) >= MAX_GROUPS)
+        throw new BadRequestException("Leave a group before joining another (limit 20).");
+      if (await tx.clubMember.count({ where: { clubId: club.id } }) >= MAX_MEMBERS)
+        throw new BadRequestException("This group already has 50 members.");
+      return tx.clubMember.createMany({ data: [{ ...key, votes: [], completed: [] }] });
     });
   }
   @Put("clubs/:id")

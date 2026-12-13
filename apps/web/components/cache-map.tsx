@@ -22,6 +22,7 @@ export interface CacheMapPoint {
   county?: string | null;
   hiddenDate?: string | null;
   foundAt?: string;
+  ordinal?: number | null; logTime?: number | null;
   foundDate?: string; hasLog?: boolean;
   placedAt?: string;
   isOwnHide?: boolean;
