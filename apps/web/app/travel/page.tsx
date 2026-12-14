@@ -429,6 +429,7 @@ function TravelWorkspace({ session }: { session: TravelSession }) {
     return () => { active = false; };
   }, [session]);
 
+  const [resumeQuery, resume] = useState<PendingQuery | null>(null);
   const [libraryRevision, setLibraryRevision] = useState(0);
   const handledRevision = useRef(0);
   useEffect(() => {
@@ -444,8 +445,9 @@ function TravelWorkspace({ session }: { session: TravelSession }) {
   useEffect(() => {
     if (searching || handledRevision.current === libraryRevision) return;
     handledRevision.current = libraryRevision;
-    if (searchResult?.coverage) void chooseDrive(searchResult, true);
-  }, [libraryRevision, searching, searchResult]);
+    // A pending import runs its own search once the current drive is idle.
+    if (!resumeQuery && searchResult?.coverage) void chooseDrive(searchResult, true);
+  }, [libraryRevision, searching, searchResult, resumeQuery]);
 
   useEffect(() => {
     let active = true;
@@ -580,8 +582,16 @@ function TravelWorkspace({ session }: { session: TravelSession }) {
     },"track");
   }
 
-  const [resumeQuery,resume] = useState<PendingQuery|null>(null);
-  function restoreQuery(q:PendingQuery) {
+  function restoreQuery(query: PendingQuery) {
+    // Storage events only notify other tabs. Reload this tab's cache types too.
+    setLibraryRevision(n => n + 1);
+    resume(query);
+  }
+
+  useEffect(() => {
+    if (!resumeQuery || searching || !ready) return;
+    const q = resumeQuery;
+    resume(null);
     setSearchMode("route");
     setOrigin(q.origin.label);
     setDestination(q.destination.label);
@@ -595,16 +605,28 @@ function TravelWorkspace({ session }: { session: TravelSession }) {
     edit(q.settings);
     lock(q.locks);
     setPlanName(q.planName);
-    resume(q);
-  }
-  useEffect(()=>{
-    if (!resumeQuery || searching || !ready) return;
-    resume(null);
-    void findCaches(undefined,resumeQuery);
-  },[resumeQuery,searching,ready]);
+    void runSearch({
+      ...q, searchMode: "route", origin: q.origin.label, destination: q.destination.label,
+      selectedOrigin: q.origin, selectedDestination: q.destination
+    }, q);
+  }, [resumeQuery, searching, ready]);
 
-  async function findCaches(event?: FormEvent, restored?:PendingQuery) {
-    event?.preventDefault();
+  function findCaches(event: FormEvent) {
+    event.preventDefault();
+    void runSearch({ searchMode, origin, destination, selectedOrigin, selectedDestination,
+      settings, locks, radiusKm, includeFound, preferredType, target, gapFilters });
+  }
+
+  async function runSearch({
+    searchMode, origin, destination, selectedOrigin, selectedDestination,
+    settings, locks, radiusKm, includeFound, preferredType, target, gapFilters
+  }: Pick<PendingQuery, "settings" | "locks" | "radiusKm" | "includeFound" | "preferredType" | "target" | "gapFilters"> & {
+    searchMode: "route" | "nearby";
+    origin: string;
+    destination: string;
+    selectedOrigin: TravelPlace | null;
+    selectedDestination: TravelPlace | null;
+  }, restored?: PendingQuery) {
     if (!session.isCurrent()||searching) return;
     setSearchError("");
     if (origin.trim().length < 2) {

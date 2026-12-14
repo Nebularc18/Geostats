@@ -81,16 +81,24 @@ export function updatePending(
   return ready;
 }
 
+function hasGpxRoot(xml: string) {
+  let prefix = xml.trimStart();
+  while (prefix.startsWith("<!--") || prefix.startsWith("<?")) {
+    const terminator = prefix.startsWith("<!--") ? "-->" : "?>";
+    const end = prefix.indexOf(terminator);
+    if (end < 0) return false;
+    prefix = prefix.slice(end + terminator.length).trimStart();
+  }
+  return /^<gpx[\s>]/i.test(prefix);
+}
+
 export async function queryFile(blob: Blob) {
   if (!(blob instanceof Blob) || !blob.size || blob.size > 25000000)
     throw new Error("Choose a GPX or ZIP up to 25 MB.");
   const header = new Uint8Array(await blob.slice(0, 4096).arrayBuffer());
   const zip =
     header[0] === 80 && header[1] === 75 && header[2] === 3 && header[3] === 4;
-  if (
-    !zip &&
-    !/^\s*(?:<\?xml[^>]*>\s*)?<gpx[\s>]/i.test(new TextDecoder().decode(header))
-  )
+  if (!zip && !hasGpxRoot(new TextDecoder().decode(header)))
     throw new Error(
       "The download was not a GPX or ZIP. Check your Geocaching sign-in and try again.",
     );

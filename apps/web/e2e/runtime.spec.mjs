@@ -1225,10 +1225,21 @@ test("route Pocket Query carries selected geometry to the upload and fills only 
     importedCacheCount:0,mysteryCacheCount:0,line:[[13,55.6],[14.5,58],[16.5,59.9]]
   };
   let uploads = 0, checks = 0;
+  const searches = [];
+  const activeSearch = Promise.withResolvers();
+  const finishSearch = Promise.withResolvers();
   await context.route(installation.apiUrl+"/**",async route=>{
     const req=route.request(),path=new URL(req.url()).pathname;
     const headers={"access-control-allow-origin":origin,"access-control-allow-credentials":"true","access-control-allow-methods":"GET, POST, OPTIONS","access-control-allow-headers":"content-type, x-geostats-account-id"};
     if(req.method()==="OPTIONS")return route.fulfill({headers,status:204});
+    if (path === "/map/travel-search") {
+      searches.push(req.postDataJSON());
+      if (searches.length === 2) {
+        activeSearch.resolve();
+        await finishSearch.promise;
+      }
+    }
+    if (path === "/imports/job1" && checks === 1) await activeSearch.promise;
     if (path === "/imports/upload") {
       expect(req.headers()["x-geostats-account-id"]).toBe("user-1");
       expect(req.postData()).toContain("cache-list");
@@ -1240,7 +1251,9 @@ test("route Pocket Query carries selected geometry to the upload and fills only 
       "/imports/upload":{import:{id:"job1",status:"QUEUED"}},
       "/imports/job1":{import:{status:path==="/imports/job1" && ++checks===1?"PROCESSING":"COMPLETED"}},
       "/auth/me":{user:{id:"user-1"}},"/admin/access":{isAdmin:false},"/profile":{profile:{userId:"user-1"}},
-      "/map/place-suggestions":{suggestions:[]},"/map/travel-pool":{total:0,found:0,unfound:0,types:[]},"/mysteries/owned":{mysteries:[],deletedClientIds:[]},
+      "/map/place-suggestions":{suggestions:[]},"/map/travel-pool":checks >= 2
+        ? {total:1,found:0,unfound:1,types:[{name:"Traditional Cache",count:1}]}
+        : {total:0,found:0,unfound:0,types:[]},"/mysteries/owned":{mysteries:[],deletedClientIds:[]},
       "/travel-plans":{plans:[]},"/map/travel-search":routeResult
     };
     return route.fulfill({headers,json:fixture[path]??{}});
@@ -1249,6 +1262,8 @@ test("route Pocket Query carries selected geometry to the upload and fills only 
   await page.getByRole("button",{name:/Along a route/}).click();
   await page.getByPlaceholder("Starting town or address").fill("A & B");
   await page.getByPlaceholder("Destination town or address").fill("Sala");
+  await page.getByText("Via towns, overnight stops and road preferences").click();
+  await page.getByRole("checkbox",{name:"Avoid ferries"}).check();
   await page.getByRole("button",{name:"Find caches",exact:true}).click();
   const launch = page.getByRole("button",{name:"Create Pocket Query"});
   await launch.click();
@@ -1331,9 +1346,21 @@ test("route Pocket Query carries selected geometry to the upload and fills only 
   const travel = await openedTravel;
   await expect(travel.getByText(/Waiting for Geostats to finish importing/)).toBeVisible();
   expect(uploads).toBe(1);
+  // Finish the import while a different drive is still being calculated.
+  await travel.getByRole("button",{name:/Along a route/}).click();
+  await travel.getByPlaceholder("Starting town or address").fill("Malmö");
+  await travel.getByPlaceholder("Destination town or address").fill("Kiruna");
+  await travel.getByRole("button",{name:"Find caches",exact:true}).click();
+  await expect(travel.getByText(/Imported GS-.*into your cache library/)).toBeVisible({timeout:10000});
+  await expect(travel.getByRole("option",{name:"Traditional Cache"})).toHaveCount(1);
+  expect(searches).toHaveLength(2);
+  finishSearch.resolve();
   await expect(travel.getByPlaceholder("Destination town or address")).toHaveValue("Sala",{timeout:12000});
   await expect(travel.getByRole("button",{name:"Create Pocket Query"})).toBeVisible();
   await expect(travel.getByRole("heading",{name:"Pending Pocket Queries"})).toHaveCount(0);
+  await expect.poll(()=>searches.length).toBe(3);
+  expect(searches[1].exclude).toEqual([]);
+  expect(searches[2]).toMatchObject({origin:"A & B",destination:"Sala",exclude:["ferry"]});
   expect(downloads).toBe(1);
   expect(checks).toBe(2);
   await travel.close();

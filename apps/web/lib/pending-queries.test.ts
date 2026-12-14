@@ -64,3 +64,11 @@ test("only GPX or ZIP results go to the cache-list importer", async () => {
   const zip = await queryFile(new Blob([new Uint8Array([80, 75, 3, 4, 0])]));
   assert.equal(zip.name, "route-query.zip");
 });
+
+test("GPX exports may have comments before the root, but comments cannot hide an HTML response", async () => {
+  const prolog = '<?xml version="1.0"?>\n<!-- exported by Geocaching -->\n<!-- another comment -->';
+  const file = await queryFile(new Blob([prolog, '<gpx version="1.1"></gpx>']));
+  assert.equal(file.name, "route-query.gpx");
+  await assert.rejects(queryFile(new Blob(["<!-- <gpx> --><html>Sign in</html>"])), /sign-in/);
+  await assert.rejects(queryFile(new Blob(["<!-- incomplete <gpx>"])), /sign-in/);
+});
