@@ -685,7 +685,10 @@ GSAK sync is manual. The connector launches a desktop application and can close 
 On the Windows PC running GSAK, download the connector from Imports, open the
 `.gsk` file, and choose **Install the macro**. Then click **Import from GSAK** in
 Geostats and allow the browser to open GSAK if prompted. The first import runs a
-full sync, and later clicks use Quick sync. GSAK closes after a successful
+full sync, and later clicks use Quick sync. Starting with connector 1.16,
+updates keep the last successful sync position for the same Geostats account,
+Geocaching account and GSAK database. Keep the local GSAK settings file
+when updating. GSAK closes after a successful
 button-launched import. To choose Full sync again, run the macro from GSAK.
 
 Development deployments (`NODE_ENV=development` or `AUTH_MODE=dev`) use

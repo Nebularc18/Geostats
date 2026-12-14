@@ -154,7 +154,7 @@ test("gsakImportBaseUrl falls back to the normal API origin", () => {
 });
 
 test("only manual GSAK runs offer library imports and preserve the finds cursor", () => {
-  const macro = gsakImportMacro("https://api.geostats.example", "gst_secret");
+  const macro = gsakImportMacro("https://api.geostats.example", "gst_secret", "sync-id");
   assert.ok(macro.includes('If $_RunMode <> "URI;"\n  Choose Msg="What do you want to send to Geostats?"'));
   const library = macro.slice(macro.indexOf('$batchKind = "library"'), macro.indexOf('ShowStatus msg="Sending caches'));
   assert.ok(library.includes("MacroFlag Type=Set Range=Filter"));
@@ -164,7 +164,7 @@ test("only manual GSAK runs offer library imports and preserve the finds cursor"
 });
 
 test("GSAK macro syncs recent finds after a successful full import", () => {
-  const macro = gsakImportMacro("https://api.geostats.example", "gst_secret");
+  const macro = gsakImportMacro("https://api.geostats.example", "gst_secret", "sync-id");
 
   assert.ok(macro.split("\n").includes("# MacVersion = " + GSAK_IMPORT_SCRIPT_VERSION));
   assert.match(macro, /MacSettings Type=R File=GeostatsImportSync\.xml FileCheck=N/);
@@ -245,7 +245,7 @@ test("GSAK macro syncs recent finds after a successful full import", () => {
 });
 
 test("GSAK macro checks owned log IDs before sending new logs", () => {
-  const macro = gsakImportMacro("https://api.geostats.example", "gst_secret");
+  const macro = gsakImportMacro("https://api.geostats.example", "gst_secret", "sync-id");
 
   assert.match(macro, /\$lookupBatchSize = 500/);
   assert.match(macro, /'kind','known-owned-logs','csv'/);
@@ -297,6 +297,7 @@ test("GSAK setup replaces the scoped token and returns a matching launch link", 
   const actions: any[] = [];
   const tx = {
     collectorToken: {
+      findFirst: async () => null,
       deleteMany: async (input: any) => actions.push(["delete", input]),
       create: async (input: any) => actions.push(["create", input]),
     },
@@ -324,7 +325,11 @@ test("GSAK setup replaces the scoped token and returns a matching launch link", 
       const [macroUrl, launchParameter] = result.launchUrl.split("?");
       assert.equal(macroUrl, "gsak://%FF/macro/Geostats-Import");
       assert.match(launchParameter, /^[0-9a-f]{64}$/);
-      assert.notEqual(launchParameter, actions[1][1].data.tokenHash);
+      const { gsakSyncId, tokenHash } = actions[1][1].data;
+      assert.match(gsakSyncId, /^[0-9a-f]{64}$/);
+      assert.notEqual(gsakSyncId, tokenHash);
+      assert.ok(result.macro.includes(`$syncConnector = "${gsakSyncId}"`));
+      assert.notEqual(launchParameter, tokenHash);
       assert.ok(result.macro.includes(`If $_RunMode = "URI;" AND $_MacroParms <> "${launchParameter}"\n  Cancel`));
       assert.ok(result.macro.indexOf("$_MacroParms") < result.macro.indexOf("GcUpdateUserInfo"));
       assert.equal((await controller.gsakStatus(user)).launchUrl, result.launchUrl);
@@ -338,6 +343,41 @@ test("GSAK setup replaces the scoped token and returns a matching launch link", 
   assert.equal(actions[1][0], "create");
   assert.equal(actions[1][1].data.scope, "GSAK_IMPORT");
   assert.equal(actions[1][1].data.scriptVersion, GSAK_IMPORT_SCRIPT_VERSION);
+});
+
+test("GSAK upgrades keep the legacy sync position across repeated credential rotations", async () => {
+  const createdAt = new Date("2026-08-01T00:00:00Z");
+  const legacyHash = "a".repeat(64);
+  let current: any = { tokenHash: legacyHash, createdAt };
+  const tx = {
+    collectorToken: {
+      findFirst: async ({ where }: any) => {
+        assert.deepEqual(where, { userId: "user-1", scope: "GSAK_IMPORT" });
+        return current;
+      },
+      deleteMany: async () => { current = null; },
+      create: async ({ data }: any) => { current = data; },
+    },
+  };
+  const controller = new CollectorController({
+    $transaction: async (run: any) => run(tx),
+  } as any, {} as any);
+  const user = { id: "user-1", email: "user@example.com", username: "user" };
+  await withAsyncEnv({
+    GSAK_IMPORT_ORIGIN: "https://gsak.example",
+    COLLECTOR_TOKEN_ENCRYPTION_KEY: "test-key",
+  }, async () => {
+    const first = await controller.setupGsak(user, {});
+    const firstHash = current.tokenHash;
+    const second = await controller.setupGsak(user, {});
+    assert.notEqual(firstHash, legacyHash);
+    assert.notEqual(current.tokenHash, firstHash);
+    assert.notEqual(first.launchUrl, second.launchUrl);
+    assert.equal(current.createdAt, createdAt);
+    for (const setup of [first, second]) {
+      assert.ok(setup.macro.includes(`$syncConnector = "${legacyHash}"`));
+    }
+  });
 });
 
 test("admin GSAK setup keeps the normal connector token separate", async () => {
@@ -1251,6 +1291,7 @@ test("dev connectors use separate GSAK filenames, settings and launch links", as
   let token = { scriptVersion: GSAK_IMPORT_SCRIPT_VERSION, tokenHash: "existing" };
   const controller = new CollectorController({
     $transaction: async (run: any) => run({ collectorToken: {
+      findFirst: async () => token,
       deleteMany: async () => {},
       create: async ({ data }: any) => { token = data; },
     }}),
@@ -1278,6 +1319,6 @@ test("dev connectors use separate GSAK filenames, settings and launch links", as
   });
   await withAsyncEnv({NODE_ENV:"production",AUTH_MODE:"password"}, async () => {
     assert.equal((await controller.gsakStatus(user)).launchUrl,null);
-    assert.ok(gsakImportMacro("https://prod.example","test").includes("# MacFileName = Geostats-Import.gsk"));
+    assert.ok(gsakImportMacro("https://prod.example", "test", "sync-id").includes("# MacFileName = Geostats-Import.gsk"));
   });
 });
