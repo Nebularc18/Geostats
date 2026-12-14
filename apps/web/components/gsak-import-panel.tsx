@@ -43,6 +43,7 @@ export function GsakImportPanel({ onImportActivity }: GsakImportPanelProps) {
         nextStatus.lastImportedAt !== previousLastImportedAt
       ) {
         setLaunchRequested(false);
+        window.dispatchEvent(new Event("geostats:imports-updated"));
         void onImportActivity?.();
       }
     } catch {

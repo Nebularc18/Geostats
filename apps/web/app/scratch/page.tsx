@@ -112,7 +112,6 @@ export default function ScratchPage() {
           const normalized = normalizeScratchMapData(data);
           setScratch(normalized);
           setPoints(Array.isArray(pointData.points) ? pointData.points : []);
-          setSelectedCountry(normalized.countries[0]?.name ?? null);
         })
         .catch(() => {
           // Keep the internally consistent development fixture when either live request is unavailable.
@@ -124,7 +123,6 @@ export default function ScratchPage() {
       .then((data) => {
         const normalized = normalizeScratchMapData(data);
         setScratch(normalized);
-        setSelectedCountry(normalized.countries[0]?.name ?? null);
       })
       .catch(() => setError("Could not load scratch map coverage."));
     void pointsRequest
@@ -218,7 +216,8 @@ export default function ScratchPage() {
       return null;
     }
 
-    const country = visibleCountries.find((candidate) => candidate.name === selectedCountry) ?? visibleCountries[0] ?? null;
+    const country = visibleCountries.find((candidate) => candidate.name === selectedCountry)
+      ?? (mapLevel === "countries" ? null : visibleCountries[0]);
     if (!country) {
       return null;
     }
@@ -229,27 +228,27 @@ export default function ScratchPage() {
       regions: derived.regions ?? filterKnownLocationBuckets(country.regions),
       counties: derived.counties ?? filterKnownLocationBuckets(country.counties)
     };
-  }, [detailBuckets, scratch, selectedCountry, visibleCountries]);
+  }, [detailBuckets, mapLevel, scratch, selectedCountry, visibleCountries]);
 
   const selectCountry = useCallback((country: string, shouldFocusMap = false) => {
+    setMapView(null);
     setSelectedCountry(country);
     if (shouldFocusMap) {
       setCountryFocusVersion((version) => version + 1);
     }
   }, []);
 
-  const selectContinent = useCallback((continent: string) => {
-    setActiveContinent(continent);
-    setMapLevel("countries");
-    setMapView(continent === ALL_CONTINENTS ? WORLD_VIEW : (continent as ScratchMapView));
-    setMapViewFocusVersion((version) => version + 1);
-  }, []);
-
   const selectMapView = useCallback((view: ScratchMapView) => {
+    setSelectedCountry(null);
     setMapLevel("countries");
     setMapView(view);
     setMapViewFocusVersion((version) => version + 1);
   }, []);
+
+  const selectContinent = useCallback((continent: string) => {
+    setActiveContinent(continent);
+    selectMapView(continent === ALL_CONTINENTS ? WORLD_VIEW : (continent as ScratchMapView));
+  }, [selectMapView]);
 
   const clearMapView = useCallback(() => {
     setMapView(null);
@@ -382,8 +381,8 @@ export default function ScratchPage() {
           <div className="scratch-drilldown">
             <div className="scratch-drilldown-heading">
               <span>
-                <h3>{activeCountry?.name ?? "No country yet"}</h3>
-                <small>{activeCountry ? `${activeCountry.count} logged finds` : scratch?.totalFinds ? "Import country details to see coverage" : "Upload finds to start coverage"}</small>
+                <h3>{activeCountry?.name ?? (visibleCountries.length ? "Select a country" : "No country yet")}</h3>
+                <small>{activeCountry ? `${activeCountry.count} logged finds` : visibleCountries.length ? "Choose a country on the map or in the list to see its coverage." : scratch?.totalFinds ? "Import country details to see coverage" : "Upload finds to start coverage"}</small>
               </span>
             </div>
             {mapLevel === "regions" ? (

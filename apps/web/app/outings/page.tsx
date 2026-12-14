@@ -1,5 +1,5 @@
 "use client";
-import { progress, awards, currentStreak } from "../../lib/progress";
+import { progress, earnedBadgeLevels, currentStreak } from "../../lib/progress";
 import { useSyncExternalStore, useEffect, useMemo, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import Link from "next/link";
@@ -55,8 +55,7 @@ function Report({
   const [start, from] = useState(dates[0] ?? localDay()),
     [end, to] = useState(start),
     [year, choose] = useState(start.slice(0, 4));
-  const [privateMode, hide] = useState(true),
-    [frame, seek] = useState<number | null>(null);
+  const [frame, seek] = useState<number | null>(null);
   const selected = useMemo(
     () => points.filter((p) => (annual ? day(p).startsWith(year) : day(p) >= start && day(p) <= end)),
     [annual, points, start, end, year],
@@ -90,13 +89,13 @@ function Report({
     return {
       countries: new Set(selected.filter((p) => p.country && !countries.has(p.country)).map((p) => p.country)).size,
       counties: new Set(selected.filter((p) => p.county && !counties.has(county(p))).map(county)).size,
-      levels: awards(progress(before), progress([...before, ...selected])),
+      badges: earnedBadgeLevels(progress(before), progress([...before, ...selected])),
     };
   }, [points, selected, year, annual, start]);
   const included = new Set(selected);
   const markers = points.flatMap((p, i) =>
     milestones.has(i + 1) && included.has(p)
-      ? ["#" + (i + 1) + " " + p.gcCode]
+      ? [{ number: i + 1, code: p.gcCode }]
       : [],
   );
   return (
@@ -147,48 +146,81 @@ function Report({
           <article key={line}>{line}</article>
         ))}
       </div>
-      <p>
-        {gains.countries} new countries · {gains.counties} new counties{" "}
-        {gains.levels.length > 0 && " · Badge levels earned · " + gains.levels.join(", ")}
-      </p>
-      <small>PNG contains only the title and six totals above. Distances are straight lines in log order.</small>
-      <label>
-        <input type="checkbox" checked={privateMode} onChange={(e) => hide(e.target.checked)} /> Hide map and cache
-        details
-      </label>
-      {!privateMode && (
-        <>
-          <p>
-            Oldest · {oldest?.name ?? "Unknown"} · Highest difficulty · {hardest?.name ?? "Unknown"} · Least frequent
-            D/T · {s.rare} {home && " · Furthest from home " + s.furthest + " km"}
-          </p>
-          {entries
-            .filter((e) => e.kind === "Outing" && (annual ? e.day.startsWith(year) : e.day >= start && e.day <= end))
-            .map((e) => (
-              <p key={e.id}>
-                {e.day} · {e.title} · {e.note}{" "}
-                <Link href={"/outings?tab=Journal&kind=Outing&date=" + e.day}>Open journal</Link>
-              </p>
+      <small>PNG includes the title and six totals above. Distances are straight lines in log order.</small>
+      <section className="outing-report">
+        <h3>New places</h3>
+        <dl className="outing-facts">
+          <div><dt>New countries</dt><dd>{gains.countries}</dd></div>
+          <div><dt>New counties</dt><dd>{gains.counties}</dd></div>
+        </dl>
+      </section>
+      {gains.badges.length > 0 && (
+        <section className="outing-report">
+          <h3>Badge levels earned</h3>
+          <dl className="outing-badges">
+            {gains.badges.map(({ name, description, levels }) => (
+              <div key={name}>
+                <dt><strong>{name}</strong> <span>{description}</span></dt>
+                <dd>{levels.map(level => <span key={level}>{level}</span>)}</dd>
+              </div>
             ))}
-          {!!markers.length && <p>Milestones · {markers.join(", ")}</p>}
-          <button className="secondary-button" onClick={() => seek(frame === null ? 1 : null)}>
-            {frame === null ? "Play finds" : "Stop playback"}
-          </button>
-          <CacheMap points={frame === null ? selected : selected.slice(0, frame)} connect={!annual} />
-          <details>
-            <summary>Find timeline</summary>
-            {selected.map((p, i) => (
-              <p key={i}>
-                {day(p)} ·{" "}
-                <Link href={"/cache/" + p.gcCode}>
-                  {p.gcCode}{p.name !== p.gcCode && " " + p.name}
-                </Link>{" "}
-                · {p.county}
-              </p>
-            ))}
-          </details>
-        </>
+          </dl>
+        </section>
       )}
+      <section className="outing-report">
+        <h3>Cache highlights</h3>
+        <dl className="outing-facts">
+          <div>
+            <dt>Oldest cache</dt>
+            <dd>{oldest?.name ?? "Unknown"}</dd>
+            {oldest && <dd className="outing-context">Placed {oldest.hiddenDate!.slice(0, 10)}</dd>}
+          </div>
+          <div>
+            <dt>Highest difficulty</dt>
+            <dd>{hardest?.name ?? "Unknown"}</dd>
+            {hardest && <dd className="outing-context">Difficulty {hardest.difficulty} of 5</dd>}
+          </div>
+          <div><dt>Least common difficulty / terrain</dt><dd>{s.rare}</dd></div>
+          {home && <div><dt>Furthest from home</dt><dd>{s.furthest} km</dd></div>}
+        </dl>
+      </section>
+      {markers.length > 0 && (
+        <section className="outing-report">
+          <h3>Find milestones</h3>
+          <ul className="outing-milestones">
+            {markers.map(({ number, code }) => (
+              <li key={number}>
+                <strong>#{number}</strong>
+                <Link href={"/cache/" + code}>{code}</Link>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+      {entries
+        .filter((e) => e.kind === "Outing" && (annual ? e.day.startsWith(year) : e.day >= start && e.day <= end))
+        .map((e) => (
+          <p key={e.id}>
+            {e.day} · {e.title} · {e.note}{" "}
+            <Link href={"/outings?tab=Journal&kind=Outing&date=" + e.day}>Open journal</Link>
+          </p>
+        ))}
+      <button className="secondary-button" onClick={() => seek(frame === null ? 1 : null)}>
+        {frame === null ? "Play finds" : "Stop playback"}
+      </button>
+      <CacheMap points={frame === null ? selected : selected.slice(0, frame)} connect={!annual} />
+      <section>
+        <h3>Find timeline</h3>
+        {selected.map((p, i) => (
+          <p key={i}>
+            {day(p)} ·{" "}
+            <Link href={"/cache/" + p.gcCode}>
+              {p.gcCode}{p.name !== p.gcCode && " " + p.name}
+            </Link>{" "}
+            · {p.county}
+          </p>
+        ))}
+      </section>
     </section>
   );
 }
@@ -234,6 +266,10 @@ function Calendar({ points, entries, unfound }: { points: Point[]; entries: Entr
           {p.hiddenDate?.slice(0, 10)} · {p.name} · Verify event date
         </a>
       ))}
+      <div className="field-days-key">
+        <span><i aria-hidden="true" data-filled="true" />Filled · opens Logbook</span>
+        <span><i aria-hidden="true" data-filled="false" />Unfilled · opens Travel</span>
+      </div>
       <div className="outing-grid">
         {Array.from({ length: 12 }, (_, i) => (
           <article key={i}>
@@ -245,6 +281,7 @@ function Calendar({ points, entries, unfound }: { points: Point[]; entries: Entr
                   <Link
                     key={d}
                     title={d + " · " + (counts.get(d) ?? 0) + (counts.get(d) === 1 ? " find" : " finds")}
+                    aria-label={`${d} · ${counts.has(d) ? "Filled · Open Logbook" : "Unfilled · Open Travel"}`}
                     data-filled={counts.has(d)}
                     href={counts.has(d) ? "/logbook?foundMonthDay=" + d : "/travel"}
                   >
@@ -255,7 +292,7 @@ function Calendar({ points, entries, unfound }: { points: Point[]; entries: Entr
           </article>
         ))}
       </div>
-      <small>Shaded days open your logbook. Empty days open Travel. February 29 is included.</small>
+      <small>February 29 is included.</small>
     </section>
   );
 }

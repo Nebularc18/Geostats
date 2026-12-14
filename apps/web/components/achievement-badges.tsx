@@ -778,7 +778,6 @@ export function AchievementBadges({
                   </div>
                   <div className="country-badge-ribbon">
                     <strong>{badge.name}</strong>
-                  <a href={"/logbook?country="+encodeURIComponent(badge.name)}>View country finds</a>
                   </div>
                   <small className="country-badge-regions">
                     {badge.totalRegions

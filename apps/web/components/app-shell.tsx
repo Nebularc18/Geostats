@@ -154,10 +154,13 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       pollFailures = 0;
       fetchFreshness();
     };
+    // External imports can finish while another tab or GSAK has focus.
+    window.addEventListener("focus", fetchFreshness);
     window.addEventListener("geostats:imports-updated", onImportsUpdated);
     return () => {
       active = false;
       window.clearTimeout(pollTimer);
+      window.removeEventListener("focus", fetchFreshness);
       window.removeEventListener("geostats:imports-updated", onImportsUpdated);
     };
   }, []);
