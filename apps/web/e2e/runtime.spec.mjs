@@ -58,6 +58,39 @@ for (const installation of installations) {
 }
 
 
+test("GSAK completion refreshes the sidebar and import history without a reload", async ({ page }) => {
+  const { port, apiUrl } = installations[0];
+  const origin = `http://127.0.0.1:${port}`;
+  let lastImportedAt = null;
+  await page.route(`${apiUrl}/**`, async (route) => {
+    const path = new URL(route.request().url()).pathname;
+    const responses = {
+      "/profile": { profile: { userId: "user-1" } },
+      "/admin/access": { isAdmin: false },
+      "/collector/gsak/status": { connected: true, lastImportedAt },
+      "/imports/hub": { sources: [], issues: [] },
+      "/imports": { imports: lastImportedAt ? [{
+        id: "gsak-1", source: "GSAK", fileName: "sync.gpx", status: "COMPLETED", createdAt: lastImportedAt,
+      }] : [] },
+    };
+    await route.fulfill({
+      headers: {
+        "access-control-allow-origin": origin,
+        "access-control-allow-credentials": "true",
+        "access-control-allow-headers": "content-type",
+      },
+      json: responses[path] ?? {},
+    });
+  });
+  await page.goto(`${origin}/imports`);
+  await expect(page.getByRole("link", { name: "No imports yet" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Download a new connector" })).toBeVisible();
+  lastImportedAt = new Date().toISOString();
+  await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
+  await expect(page.getByRole("link", { name: "Synced today" })).toBeVisible();
+  await expect(page.getByText("sync.gpx")).toBeVisible();
+});
+
 test("GSAK offers one-click import after downloading the current connector", async ({ page }) => {
   const installation = installations[0];
   const origin = `http://127.0.0.1:${installation.port}`;
@@ -940,13 +973,13 @@ test("multi-file review confirms staged bytes once and skips the next file", asy
   expect(posts.filter(path => path.endsWith("/confirm") || path.endsWith("/upload"))).toEqual(["/imports/1/confirm"]);
 });
 
-test("outings uses local dates, hides recap details and redeems imported finds", async ({page})=>{
+test("outings uses local dates, shows trip and annual details and redeems imported finds", async ({page})=>{
   const installation=installations[0];
   const origin=`http://127.0.0.1:${installation.port}`;
   const errors=[];
   page.on("pageerror",error=>errors.push(error.message));
   await page.route(installation.apiUrl+"/**",route=>{
-    const point={id:"p",gcCode:"GC123",name:"Private place",latitude:56,longitude:15,foundDate:"2024-02-29",foundAt:"2024-02-28T23:10:00Z",cacheType:"Traditional Cache"};
+    const point={id:"p",gcCode:"GC123",name:"Private place",latitude:56,longitude:15,foundDate:"2024-02-29",foundAt:"2024-02-28T23:10:00Z",hiddenDate:"2020-03-01",difficulty:4,terrain:1,cacheType:"Traditional Cache"};
     const responses={
       "/profile":{profile:{userId:"one"}},"/auth/me":{user:{id:"one"}},"/imports":{imports:[]},
       "/map/caches":{points:[point],totalCount:1,snapshot:"fixture",snapshotRevision:"1"},
@@ -956,12 +989,38 @@ test("outings uses local dates, hides recap details and redeems imported finds",
     return route.fulfill({headers:{"access-control-allow-origin":origin,"access-control-allow-credentials":"true","access-control-allow-headers":"Content-Type, X-Geostats-Account-Id"},json:responses[new URL(route.request().url()).pathname]??{}});
   });
   await page.goto(origin+"/outings");
-  await expect(page.getByTitle("02-29 · 1 find")).toHaveAttribute("href","/logbook?foundMonthDay=02-29");
+  const filled = page.getByTitle("02-29 · 1 find");
+  const gap = page.getByTitle("02-28 · 0 finds");
+  await expect(filled).toHaveAttribute("href", "/logbook?foundMonthDay=02-29");
+  await expect(gap).toHaveAttribute("href", "/travel");
+  for (const theme of ["dark", "light"]) {
+    if (theme === "light") await page.getByRole("button", { name: "Switch to light theme" }).click();
+    await expect(filled).toHaveCSS("font-weight", "700");
+    await expect(filled).toHaveCSS("background-color", await page.locator('.field-days-key [data-filled="true"]').evaluate(el => getComputedStyle(el).backgroundColor));
+    await expect(filled).not.toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
+    await expect(gap).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
+    await expect(gap).not.toHaveCSS("box-shadow", "none");
+  }
   await page.getByRole("button",{name:"Journal",exact:true}).click();
   await expect(page.getByText(/longest wait 4 days/)).toBeVisible();
-  await page.getByRole("button",{name:"Year in review"}).click();
+  for (const tab of ["Trips", "Year in review"]) {
+    await page.getByRole("button", { name: tab, exact: true }).click();
+    await expect(page.getByLabel("Hide map and cache details")).toHaveCount(0);
+    await expect(page.getByText("Oldest cache", { exact: true })).toBeVisible();
+    await expect(page.getByText("Placed 2020-03-01")).toBeVisible();
+    await expect(page.getByText("Difficulty 4 of 5")).toBeVisible();
+    await expect(page.locator(".outing-milestones li").filter({ hasText: "#1" }).getByRole("link", { name: "GC123" })).toHaveAttribute("href", "/cache/GC123");
+    await expect(page.getByRole("button", { name: "Play finds" })).toBeVisible();
+    await expect(page.locator(".outing .maplibregl-canvas")).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Find timeline" })).toBeVisible();
+    await expect(page.getByRole("link", { name: "GC123 Private place" })).toBeVisible();
+  }
   await expect(page.getByText("2024 in review")).toBeVisible();
-  await expect(page.getByText(/Private place/)).toHaveCount(0);
+  await page.setViewportSize({ width: 375, height: 812 });
+  await expect(page.getByText("New countries", { exact: true })).toBeVisible();
+  expect(await page.locator(".outing-report").evaluateAll(sections =>
+    sections.every(section => section.scrollWidth <= section.clientWidth && section.getBoundingClientRect().right <= innerWidth)
+  )).toBe(true);
   const [file]=await Promise.all([page.waitForEvent("download"),page.getByText("Save summary PNG").click()]);
   expect(file.suggestedFilename()).toBe("geostats-recap.png");
   expect(errors).toEqual([]);
@@ -1097,4 +1156,47 @@ test("cache library reviews visible coordinates and compares route coverage", as
   await expect(lockedStop.getByRole("checkbox")).toBeChecked();
   await expect(lockedStop.getByRole("checkbox")).toBeDisabled();
   expect(errors).toEqual([]);
+});
+
+test("Scratch Map clears the selected country when returning to an overview", async ({ page }) => {
+  const { port, apiUrl } = installations[0];
+  const origin = `http://127.0.0.1:${port}`;
+  await page.route("https://tile.openstreetmap.org/**", route => route.abort());
+  await page.route("**/countries.geojson", route => route.fulfill({
+    headers: { "access-control-allow-origin": "*" },
+    json: { type: "FeatureCollection", features: [{
+      type: "Feature", properties: { name: "Greece" },
+      geometry: { type: "Polygon", coordinates: [[[21, 37], [24, 37], [24, 40], [21, 40], [21, 37]]] },
+    }] },
+  }));
+  await page.route(apiUrl + "/**", route => {
+    const responses = {
+      "/profile": { profile: { userId: "one" } },
+      "/imports": { imports: [] },
+      "/map/caches": { points: [] },
+      "/map/scratch": {
+        totalFinds: 1, continents: [{ name: "Europe", count: 1 }],
+        countries: [{ name: "Greece", continent: "Europe", count: 1 }],
+      },
+    };
+    return route.fulfill({
+      headers: {
+        "access-control-allow-origin": origin,
+        "access-control-allow-credentials": "true",
+        "access-control-allow-headers": "content-type",
+      },
+      json: responses[new URL(route.request().url()).pathname] ?? {},
+    });
+  });
+  await page.goto(origin + "/scratch");
+  const greece = page.getByRole("button", { name: /Greece/ });
+  for (const view of ["Europe", "World"]) {
+    await greece.click();
+    await expect(greece).toHaveClass(/active/);
+    const overview = page.getByRole("button", { name: view, exact: true });
+    await overview.click();
+    await expect(overview).toHaveClass(/active/);
+    await expect(page.locator(".scratch-country-list .active")).toHaveCount(0);
+    await expect(page.getByRole("heading", { name: "Select a country" })).toBeVisible();
+  }
 });

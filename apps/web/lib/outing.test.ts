@@ -60,11 +60,15 @@ test("puzzles support arithmetic precedence and complete bytes only", () => {
   assert.equal(decodeBytes("01000111", 2), "G");
   assert.equal(decodeBytes("01", 2), "Enter complete bytes");
 });
-import { progress, awards, currentStreak } from "./progress.ts";
+import { progress, awards, earnedBadgeLevels, currentStreak } from "./progress.ts";
 test("recap milestones count only new achievements", () => {
   const before = progress([stop]);
   assert.deepEqual(awards(before, { ...before, dt: 25, months: 36 }), ["Matrix · 25", "Jasmer · 36"]);
   assert.deepEqual(awards(before, before), []);
+  const badges = earnedBadgeLevels(before, { ...before, dt: 35, months: 144, days: 109 });
+  assert.deepEqual(badges.map(({ name, levels }) => [name, levels]), [
+    ["Matrix", [25, 35]], ["Jasmer", [36, 72, 144]], ["Calendar", [90]],
+  ]);
   assert.equal(currentStreak([stop], "2024-03-01"), 1);
   assert.equal(currentStreak([stop], "2024-03-02"), 0);
 });

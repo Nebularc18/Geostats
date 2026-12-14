@@ -687,6 +687,8 @@ export function ScratchMap({
       return;
     }
 
+    popupRef.current?.remove();
+    popupRef.current = null;
     const config = VIEW_CONFIG[view] ?? VIEW_CONFIG.world!;
     map.easeTo({ center: config.center, zoom: config.zoom, duration: 600 });
   }, [view, viewFocusVersion]);

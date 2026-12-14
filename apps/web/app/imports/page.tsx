@@ -110,7 +110,7 @@ export default function ImportsPage() {
           <Link className="primary-button" href="/upload">Import files or owner logs</Link>
           <Link className="secondary-button" href="/mysteries">Capture a listing</Link>
           <Link className="secondary-button" href="/trackables">Trackable journeys</Link>
-          <button type="button" className="secondary-button" onClick={() => void refresh()}>Refresh status</button>
+          <button type="button" className="secondary-button" onClick={() => window.dispatchEvent(new Event("geostats:imports-updated"))}>Refresh status</button>
         </div>
         <p>Browser helper · {helper ? `Version ${helper}` : "Not detected"} · <a href={`/mysteries/tampermonkey.user.js?v=${MYSTERY_USERSCRIPT_VERSION}`} target="_blank" rel="noreferrer">Install or update</a></p>
         <p className="muted">On a Geocaching listing, press Alt+Shift+G with helper 2.14 or later to review it in Mysteries.</p>
@@ -123,7 +123,7 @@ export default function ImportsPage() {
           {hub.issues.map(({ code, missing }) => <p key={code}><a href={`https://coord.info/${encodeURIComponent(code)}`} target="_blank" rel="noreferrer">{code}</a> · {missing.join(", ")}</p>)}
         </details>}
       </section>
-      <GsakImportPanel onImportActivity={refresh} />
+      <GsakImportPanel />
       <section className="panel">
         <h2>Import history</h2>
         {error ? <p className="error" role="alert">{error} <button type="button" onClick={() => void refresh()}>Reload</button></p> : null}

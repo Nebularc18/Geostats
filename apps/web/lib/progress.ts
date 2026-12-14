@@ -7,16 +7,21 @@ export const thresholds = {
   calendar: [90, 150, 220, 280, 330, 350, 365, 366],
 };
 export type Progress = { total: number; dt: number; months: number; days: number };
+export function earnedBadgeLevels(before: Progress, after: Progress) {
+  const badges = [
+    { name: "Geocacher", description: "Total finds", tiers: thresholds.geocacher, metric: "total" },
+    { name: "Matrix", description: "Distinct difficulty and terrain combinations", tiers: thresholds.matrix, metric: "dt" },
+    { name: "Jasmer", description: "Distinct months and years caches were placed", tiers: thresholds.jasmer, metric: "months" },
+    { name: "Calendar", description: "Days of the year with a find", tiers: thresholds.calendar, metric: "days" },
+  ] as const;
+  return badges.map(({ name, description, tiers, metric }) => ({
+    name, description,
+    levels: tiers.filter(n => n > before[metric] && n <= after[metric]),
+  })).filter(badge => badge.levels.length > 0);
+}
+
 export function awards(before: Progress, after: Progress) {
-  const labels: string[] = [];
-  function compare(name: string, tiers: number[], from: number, to: number) {
-    for (const n of tiers) if (n > from && n <= to) labels.push(name + " · " + n);
-  }
-  compare("Geocacher", thresholds.geocacher, before.total, after.total);
-  compare("Matrix", thresholds.matrix, before.dt, after.dt);
-  compare("Jasmer", thresholds.jasmer, before.months, after.months);
-  compare("Calendar", thresholds.calendar, before.days, after.days);
-  return labels;
+  return earnedBadgeLevels(before, after).flatMap(({ name, levels }) => levels.map(n => name + " · " + n));
 }
 export function progress(rows: CacheMapPoint[]): Progress {
   return {
