@@ -1,5 +1,6 @@
 "use client";
 import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
+import { notifyLibraryUpdate } from "../../lib/library-updates";
 import Link from "next/link";
 import { AppShell } from "../../components/app-shell";
 import { GsakImportPanel } from "../../components/gsak-import-panel";
@@ -193,6 +194,7 @@ function Library({ account }: { account: string }) {
           body: JSON.stringify({ caches: ready }),
         },
       );
+      if (result.added > 0) notifyLibraryUpdate(account);
       tell(result.added + " added · " + result.existing + " already saved");
       review(capture.filter((r) => !hasPoint(r)));
       reload((n) => n + 1);

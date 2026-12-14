@@ -1093,13 +1093,15 @@ test("cache library reviews visible coordinates and compares route coverage", as
     coverage:{matches:1,unfound:1,dt:0,jasmer:0,counties:0,solved:0,score:1,sections:[{start:0,end:40,latitude:56,longitude:13,radius:22,matches:1,recent:1}]},
     importedCacheCount:1,mysteryCacheCount:0,line:[[13,55.6],[18,64],[20.2,67.85]]
   };
-  let saved=false;
-  await page.route(installation.apiUrl+"/**",async route=>{
+  const extra = { ...item, gcCode:"GCDEF", name:"New stop" };
+  let saved=false, addedAlongRoute=false;
+  await page.context().route(installation.apiUrl+"/**",async route=>{
     const req=route.request(),path=new URL(req.url()).pathname;
     const headers={"access-control-allow-origin":origin,"access-control-allow-credentials":"true","access-control-allow-methods":"GET, POST, OPTIONS","access-control-allow-headers":"content-type, x-geostats-account-id"};
     if(req.method()==="OPTIONS")return route.fulfill({headers,status:204});
     if(path==="/library/capture"){
-      expect(req.postDataJSON()).toEqual({caches:[item]});
+      expect(req.postDataJSON()).toEqual({caches:[saved ? extra : item]});
+      addedAlongRoute = saved;
       expect(req.headers()["x-geostats-account-id"]).toBe("user-1");
       saved=true;
     }
@@ -1110,7 +1112,7 @@ test("cache library reviews visible coordinates and compares route coverage", as
       "/map/place-suggestions":{suggestions:[]},"/map/travel-pool":{total:1,found:0,unfound:1,types:[]},"/mysteries/owned":{mysteries:[],deletedClientIds:[]},
       "/travel-plans":{plans:[]},"/map/travel-search":path === "/map/travel-search" ? {
         ...drive, recommendations: req.postDataJSON().locks.includes(item.gcCode) ? [entry] : [],
-        alternatives:[{...drive,line:[[13,55.6],[18.01,64],[20.2,67.85]],route:{distanceMeters:1900000,durationSeconds:80000}}]
+        alternatives:[{...drive,recommendations:addedAlongRoute ? [entry,{...entry,...extra,id:"extra"}] : [entry],line:[[13,55.6],[18.01,64],[20.2,67.85]],route:{distanceMeters:1900000,durationSeconds:80000}}]
       } : undefined
     };
     return route.fulfill({headers,json:fixture[path]??{}});
@@ -1142,10 +1144,22 @@ test("cache library reviews visible coordinates and compares route coverage", as
   await page.getByPlaceholder("Destination town or address").fill("Kiruna");
   await page.getByRole("button",{name:"Find caches",exact:true}).click();
   await page.getByRole("button",{name:/Choose route/}).click();
+  await expect(page.getByRole("link",{name:/Open section on Geocaching/})).toHaveAttribute("href","https://www.geocaching.com/play/map?lat=56&lng=13&zoom=10");
+  await page.getByPlaceholder("Saturday cache run").fill("My drive");
+  const stops = page.locator(".travel-recommendation-list label");
+  await stops.first().getByRole("checkbox").uncheck();
+  const library = await page.context().newPage();
+  await library.goto(origin+"/library#capture="+encodeURIComponent(JSON.stringify([extra])));
+  await library.getByRole("button",{name:"Add 1 to library"}).click();
+  await expect(stops).toHaveCount(2);
+  await library.close();
+  await expect(stops.first().getByRole("checkbox")).not.toBeChecked();
+  await expect(stops.last().getByRole("checkbox")).toBeChecked();
+  await expect(page.getByPlaceholder("Saturday cache run")).toHaveValue("My drive");
   await page.getByText(/Route coverage ·/).click();
   await page.getByRole("checkbox",{name:"Reviewed"}).check();
   await expect(page.getByText(/1 of 1 sections with matches · 1 reviewed/)).toBeVisible();
-  await page.getByRole("button",{name:"Lock stop"}).click();
+  await stops.first().getByRole("button",{name:"Lock stop"}).click();
   await expect(page.getByText("GCABC · Locked",{exact:false})).toBeVisible();
   const refresh = page.waitForRequest(req => req.method()==="POST" && req.url().endsWith("/map/travel-search"));
   await page.getByRole("button",{name:/Choose route/}).click();
@@ -1199,4 +1213,129 @@ test("Scratch Map clears the selected country when returning to an overview", as
     await expect(page.locator(".scratch-country-list .active")).toHaveCount(0);
     await expect(page.getByRole("heading", { name: "Select a country" })).toBeVisible();
   }
+});
+
+test("route Pocket Query carries selected geometry to the upload and fills only on request", async ({page,context}) => {
+  const installation = installations[0];
+  const origin = "http://127.0.0.1:" + installation.port;
+  const routeResult = {
+    mode:"route", radiusKm:5, recommendations:[], origin:{label:"A & B",latitude:55.6,longitude:13},
+    destination:{label:"Sala",latitude:59.9,longitude:16.5}, route:{distanceMeters:610000,durationSeconds:25000},
+    coverage:{matches:0,unfound:0,dt:0,jasmer:0,counties:0,solved:0,score:0,sections:[]},
+    importedCacheCount:0,mysteryCacheCount:0,line:[[13,55.6],[14.5,58],[16.5,59.9]]
+  };
+  let uploads = 0, checks = 0;
+  await context.route(installation.apiUrl+"/**",async route=>{
+    const req=route.request(),path=new URL(req.url()).pathname;
+    const headers={"access-control-allow-origin":origin,"access-control-allow-credentials":"true","access-control-allow-methods":"GET, POST, OPTIONS","access-control-allow-headers":"content-type, x-geostats-account-id"};
+    if(req.method()==="OPTIONS")return route.fulfill({headers,status:204});
+    if (path === "/imports/upload") {
+      expect(req.headers()["x-geostats-account-id"]).toBe("user-1");
+      expect(req.postData()).toContain("cache-list");
+      expect(req.postData()).toContain("<gpx");
+      expect(req.postData()).not.toContain("private-download");
+      uploads++;
+    }
+    const fixture={
+      "/imports/upload":{import:{id:"job1",status:"QUEUED"}},
+      "/imports/job1":{import:{status:path==="/imports/job1" && ++checks===1?"PROCESSING":"COMPLETED"}},
+      "/auth/me":{user:{id:"user-1"}},"/admin/access":{isAdmin:false},"/profile":{profile:{userId:"user-1"}},
+      "/map/place-suggestions":{suggestions:[]},"/map/travel-pool":{total:0,found:0,unfound:0,types:[]},"/mysteries/owned":{mysteries:[],deletedClientIds:[]},
+      "/travel-plans":{plans:[]},"/map/travel-search":routeResult
+    };
+    return route.fulfill({headers,json:fixture[path]??{}});
+  });
+  await page.goto(origin+"/travel");
+  await page.getByRole("button",{name:/Along a route/}).click();
+  await page.getByPlaceholder("Starting town or address").fill("A & B");
+  await page.getByPlaceholder("Destination town or address").fill("Sala");
+  await page.getByRole("button",{name:"Find caches",exact:true}).click();
+  const launch = page.getByRole("button",{name:"Create Pocket Query"});
+  await launch.click();
+  await expect(page.getByText(/Install or update the browser helper and reload/)).toBeVisible();
+  const source = await (await page.request.get(origin+"/mysteries/tampermonkey.user.js")).text();
+  async function install(tab, values) {
+    await tab.evaluate(storage=>{
+      window.values = storage;
+      window.GM_getValue = (k,d) => storage[k] ?? d;
+      window.GM_setValue = (k,v) => storage[k]=v;
+      window.GM_listValues = () => Object.keys(storage);
+      window.GM_deleteValue = k => delete storage[k];
+    },values);
+    await tab.addScriptTag({content:source});
+  }
+  await install(page,{});
+  await context.route("https://www.geocaching.com/**", route=>route.fulfill({contentType:"text/html",body:
+    route.request().url().includes("/my/") ? '<main>Routes</main>' :
+    `<form><label>Query Name<input type="text"></label><label>Is Enabled<input type="checkbox"></label>
+     <label>I haven't found<input type="checkbox"></label>
+     <select aria-label="Search Radius"><option>1 mi</option><option>5 km</option></select>
+     <select aria-label="Format"><option>LOC</option><option>GPX</option></select>
+     <input type="email" value="keep@example.org"></form>`}));
+  const opened = context.waitForEvent("page");
+  await launch.click();
+  const tab = await opened;
+  await tab.waitForLoadState();
+  const values = await page.evaluate(()=>window.values);
+  await install(tab,values);
+  await tab.evaluate(() => {
+    document.querySelector("main").innerHTML = '<input type="file" id="ctl00_ContentBody_uxGPXFile">';
+  });
+  const kml = await tab.locator("input").evaluate(input=>input.files[0].text());
+  expect(kml).toContain("13,55.6 14.5,58 16.5,59.9");
+  expect(kml).toContain("A &amp; B to Sala");
+  await tab.goto("https://www.geocaching.com/pocket/gcquery.aspx");
+  await install(tab,values);
+  await expect(tab.getByLabel("Query Name")).toHaveValue("");
+  await tab.getByRole("button",{name:"Fill query settings"}).click();
+  const queryName = await tab.getByLabel("Query Name").inputValue();
+  expect(queryName).toMatch(/^GS-[0-9a-f]{8} A & B to Sala$/);
+  await expect(tab.getByLabel("Is Enabled")).toBeChecked();
+  await expect(tab.getByLabel("I haven't found")).toBeChecked();
+  await expect(tab.getByLabel("Search Radius")).toHaveValue("5 km");
+  await expect(tab.getByLabel("Format")).toHaveValue("GPX");
+  await expect(tab.locator("input[type=email]")).toHaveValue("keep@example.org");
+  await tab.evaluate(() => {
+    document.querySelector("form").innerHTML = `
+      <input type="text" aria-label="Query Name">
+      <input type="range" min="1" max="10" value="2" aria-label="Search Radius (km)">
+      <label>GPX<input type="radio" name="format"></label>
+      <select aria-label="Cache Type"><option>Mystery Cache</option><option>All types</option></select>
+      <input type="number" aria-label="Search Radius (mi)" value="3">`;
+  });
+  await tab.getByRole("button",{name:"Fill query settings"}).click();
+  await expect(tab.getByLabel("GPX")).toBeChecked();
+  await expect(tab.getByLabel("Cache Type")).toHaveValue("All types");
+  await expect(tab.getByLabel("Search Radius (km)")).toHaveValue("5");
+  await expect(tab.getByLabel("Search Radius (mi)")).toHaveValue("3");
+  await tab.getByRole("button",{name:"Dismiss"}).click();
+  const pending = await tab.evaluate(()=>window.values);
+  expect(Object.keys(pending)).toHaveLength(1);
+  await expect(page.getByRole("heading",{name:"Pending Pocket Queries"})).toBeVisible();
+  await page.close();
+  await tab.goto("https://www.geocaching.com/pocket/");
+  await tab.setContent(`<div id="DownloadablePQs"><table><tr><td>Other query</td><td><a href="/pocket/download.aspx?other">Other</a></td></tr>
+      <tr><td id="name"></td><td><a href="/pocket/download.aspx?private-download">Download</a></td></tr></table></div>`);
+  await tab.locator("#name").evaluate((cell,name)=>cell.textContent=name,queryName);
+  let downloads = 0;
+  await tab.route("**/pocket/download.aspx*",route=>{
+    downloads++;
+    return route.fulfill({contentType:"application/gpx+xml",body:'<gpx version="1.0"></gpx>'});
+  });
+  await install(tab,pending);
+  const button = tab.getByRole("button",{name:"Import into Geostats"});
+  await expect(button).toHaveCount(1);
+  expect(downloads).toBe(0);
+  const openedTravel = context.waitForEvent("page");
+  await button.click();
+  const travel = await openedTravel;
+  await expect(travel.getByText(/Waiting for Geostats to finish importing/)).toBeVisible();
+  expect(uploads).toBe(1);
+  await expect(travel.getByPlaceholder("Destination town or address")).toHaveValue("Sala",{timeout:12000});
+  await expect(travel.getByRole("button",{name:"Create Pocket Query"})).toBeVisible();
+  await expect(travel.getByRole("heading",{name:"Pending Pocket Queries"})).toHaveCount(0);
+  expect(downloads).toBe(1);
+  expect(checks).toBe(2);
+  await travel.close();
+  await tab.close();
 });
