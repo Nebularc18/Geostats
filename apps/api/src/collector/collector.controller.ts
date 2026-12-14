@@ -1357,6 +1357,9 @@ export class CollectorController {
     const connectorTokenHash = tokenHash(token);
     const serverUrl = gsakImportBaseUrl(request);
     const syncId = await this.prisma.$transaction(async (tx) => {
+      // Serialize even the first download, when there is no token row to lock.
+      const lockKey = `gsak-setup:${user.id}`;
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${lockKey}))`;
       const where = { userId: user.id, scope: GSAK_IMPORT_SCOPE };
       const previous = await tx.collectorToken.findFirst({
         where,

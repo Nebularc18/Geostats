@@ -81,7 +81,10 @@ export default function UploadPage() {
       link.click();
       link.remove();
       URL.revokeObjectURL(url);
-      setGsakStatus({ connected: true, lastImportedAt: null });
+      setGsakStatus((previous) => ({
+        connected: true,
+        lastImportedAt: previous?.lastImportedAt ?? null,
+      }));
       setGsakMessage(`Connector downloaded. Open ${data.fileName} to install it, then run the macro in GSAK.`);
     } catch (error) {
       setGsakMessage(error instanceof Error ? error.message : "Could not prepare the GSAK connector");

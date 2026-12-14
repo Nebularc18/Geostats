@@ -296,6 +296,7 @@ test("admin GSAK macro loads and uploads only unresolved cache metadata", () => 
 test("GSAK setup replaces the scoped token and returns a matching launch link", async () => {
   const actions: any[] = [];
   const tx = {
+    $executeRaw: async () => 1,
     collectorToken: {
       findFirst: async () => null,
       deleteMany: async (input: any) => actions.push(["delete", input]),
@@ -349,9 +350,16 @@ test("GSAK upgrades keep the legacy sync position across repeated credential rot
   const createdAt = new Date("2026-08-01T00:00:00Z");
   const legacyHash = "a".repeat(64);
   let current: any = { tokenHash: legacyHash, createdAt };
+  const steps: string[] = [];
   const tx = {
+    $executeRaw: async (sql: TemplateStringsArray, key: string) => {
+      assert.match(sql.join("?"), /pg_advisory_xact_lock\(hashtext\(\?\)\)/);
+      assert.equal(key, "gsak-setup:user-1");
+      steps.push("lock");
+    },
     collectorToken: {
       findFirst: async ({ where }: any) => {
+        steps.push("read");
         assert.deepEqual(where, { userId: "user-1", scope: "GSAK_IMPORT" });
         return current;
       },
@@ -370,6 +378,7 @@ test("GSAK upgrades keep the legacy sync position across repeated credential rot
     const first = await controller.setupGsak(user, {});
     const firstHash = current.tokenHash;
     const second = await controller.setupGsak(user, {});
+    assert.deepEqual(steps, ["lock", "read", "lock", "read"]);
     assert.notEqual(firstHash, legacyHash);
     assert.notEqual(current.tokenHash, firstHash);
     assert.notEqual(first.launchUrl, second.launchUrl);
@@ -1290,7 +1299,7 @@ test("GSAK update status compares the downloaded script with the current release
 test("dev connectors use separate GSAK filenames, settings and launch links", async () => {
   let token = { scriptVersion: GSAK_IMPORT_SCRIPT_VERSION, tokenHash: "existing" };
   const controller = new CollectorController({
-    $transaction: async (run: any) => run({ collectorToken: {
+    $transaction: async (run: any) => run({ $executeRaw: async () => 1, collectorToken: {
       findFirst: async () => token,
       deleteMany: async () => {},
       create: async ({ data }: any) => { token = data; },

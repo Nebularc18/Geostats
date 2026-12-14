@@ -73,7 +73,7 @@ test("GSAK offers one-click import after downloading the current connector", asy
       "/admin/access": { isAdmin: false },
       "/imports": { imports: [] },
       "/collector/gsak/status": {
-        connected: true, lastImportedAt: null,
+        connected: true, lastImportedAt: "2026-08-01T12:00:00Z",
         scriptVersion: updated ? "1.9" : "1.8",
         latestScriptVersion: "1.9", updateAvailable: !updated,
         launchUrl: updated ? launchUrl : null,
@@ -93,6 +93,9 @@ test("GSAK offers one-click import after downloading the current connector", asy
   });
   await page.goto(`${origin}/imports`);
   const banner = page.getByRole("status").filter({ hasText: "GSAK import script update available" });
+  const lastImport = page.getByText(/^Last GSAK import:/);
+  await expect(lastImport).toBeVisible();
+  const previousDate = await lastImport.innerText();
   await expect(banner).toBeVisible();
   const importLink = page.getByRole("link", { name: "Import from GSAK" });
   await expect(importLink).toHaveCount(0);
@@ -104,8 +107,17 @@ test("GSAK offers one-click import after downloading the current connector", asy
   await expect(page.getByText(`Connector downloaded. Open ${fileName}`, { exact: false })).toBeVisible();
   await expect(page.getByRole("button", { name: "Download a new connector" })).toBeVisible();
   await expect(importLink).toHaveAttribute("href", launchUrl);
+  await expect(lastImport).toHaveText(previousDate);
   await page.reload();
   await expect(importLink).toHaveAttribute("href", launchUrl);
+
+  await page.goto(`${origin}/upload`);
+  await expect(lastImport).toHaveText(previousDate);
+  const uploadDownload = page.waitForEvent("download");
+  await page.getByRole("button", { name: "Download a new connector" }).click();
+  await uploadDownload;
+  await expect(page.getByText(/Connector downloaded\. Open/)).toBeVisible();
+  await expect(lastImport).toHaveText(previousDate);
   expect(errors).toEqual([]);
 });
 
