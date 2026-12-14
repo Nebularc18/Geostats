@@ -91,10 +91,9 @@ export function GsakImportPanel({ onImportActivity }: GsakImportPanelProps) {
       URL.revokeObjectURL(url);
       // Setup committed this version. Ignore any poll started before the download.
       statusGenerationRef.current += 1;
-      lastImportedAtRef.current = null;
       setStatus({
         connected: true,
-        lastImportedAt: null,
+        lastImportedAt: lastImportedAtRef.current ?? null,
         scriptVersion: data.scriptVersion,
         latestScriptVersion: data.scriptVersion,
         updateAvailable: false,
