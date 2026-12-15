@@ -109,6 +109,11 @@
   color: var(--muted);
 }
 
+.ds-cmdk-input-row:has(input:focus) {
+  outline: 3px solid var(--focus);
+  outline-offset: -3px;
+}
+
 .ds-cmdk-input-row input {
   flex: 1;
   border: 0 !important;

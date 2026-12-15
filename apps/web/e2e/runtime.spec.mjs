@@ -154,7 +154,7 @@ test("GSAK offers one-click import after downloading the current connector", asy
   expect(errors).toEqual([]);
 });
 
-test("mystery listing excerpts can be saved as clues without copying the whole description", async ({ page }) => {
+async function openMysteryImport(page) {
   const installation = installations[0];
   const origin = `http://127.0.0.1:${installation.port}`;
   const owned = new Map();
@@ -188,6 +188,37 @@ test("mystery listing excerpts can be saved as clues without copying the whole d
     clues: [`Puzzle listing:\n${listing}`, "Listing hint:\nLook up", "Remember the rabbits"] };
   await page.goto(`${origin}/mysteries#mystery-import=${encodeURIComponent(JSON.stringify(payload))}`);
   const importDialog = page.getByRole("dialog", { name: "Review proposed Mystery import" });
+  return { origin, owned, listing, payload, importDialog };
+}
+
+test("Mystery searches use one focus ring and dropdowns keep their arrows", async ({ page }) => {
+  const { importDialog } = await openMysteryImport(page);
+  await importDialog.getByRole("button", { name: "Import Mystery" }).click();
+  for (const name of ["Search mysteries", "Search tested answers"]) {
+    const input = page.getByRole("textbox", { name });
+    await input.focus();
+    await expect(input).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
+    await expect(input).toHaveCSS("border-width", "0px");
+    await expect(input).toHaveCSS("outline-style", "none");
+    await expect(input.locator("..")).toHaveCSS("outline-style", "solid");
+  }
+  for (const selector of [".mystery-sort-row select", ".mystery-status-row select", ".ai-checker-mode-select"]) {
+    await expect(page.locator(selector)).not.toHaveCSS("background-image", "none");
+  }
+  const checker = page.getByRole("combobox", { name: "Who tests coordinates in the checker for AI prompt" });
+  await checker.selectOption("ai");
+  await expect(checker).toHaveValue("ai");
+
+  await page.evaluate(() => { document.documentElement.dataset.theme = "light"; });
+  await page.getByRole("button", { name: "Share", exact: true }).click();
+  const username = page.getByPlaceholder("Type at least 2 characters");
+  await expect(username).toBeFocused();
+  const surface = await page.locator(".share-user-modal").evaluate(el => getComputedStyle(el).backgroundColor);
+  await expect(username.locator("..")).toHaveCSS("background-color", surface);
+});
+
+test("mystery listing excerpts can be saved as clues without copying the whole description", async ({ page }) => {
+  const { origin, owned, listing, payload, importDialog } = await openMysteryImport(page);
   await expect(importDialog).toBeVisible();
   expect(owned.size).toBe(0);
   await importDialog.getByRole("button", { name: "Cancel" }).click();
