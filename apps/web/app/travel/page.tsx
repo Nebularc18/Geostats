@@ -2,6 +2,9 @@
 import {RouteControls,RouteExplorer,type Settings,type Coverage} from "../../components/route-explorer";
 import {TripBudget} from "../../components/trip-budget";
 
+import { PendingQueries } from "../../components/pending-queries";
+import { updatePending, type PendingQuery } from "../../lib/pending-queries";
+import { libraryUpdateKey } from "../../lib/library-updates";
 import Link from "next/link";
 import {
   MAX_TRAVEL_DIRECTIONS_STOPS, moveTravelStop, normalizeAccountTravelPlan, normalizeTravelPlan, travelPlanDirectionsUrl,
@@ -71,6 +74,7 @@ type TravelRecommendation = {
 export type TravelSearchResult = {
   settings?:Settings;
   coverage?:Coverage;
+  queryFilters?: { includeFound: boolean; preferredType: string };
   line?:number[][];
   alternatives?:TravelSearchResult[];
   scope?:string;
@@ -255,11 +259,11 @@ function TravelWorkspace({ session }: { session: TravelSession }) {
   const [locks,lock]=useState<string[]>([]);
   // Keep the search inputs private to this workspace, outside saved plans.
   const routeRequests = useRef(new WeakMap<TravelSearchResult, Record<string, unknown>>());
-  async function chooseDrive(route: TravelSearchResult) {
+  async function chooseDrive(route: TravelSearchResult, refresh = false) {
     if (searching || !session.isCurrent()) return;
     const request = routeRequests.current.get(route);
-    if (!request || locks.every(code => route.recommendations.some(c => c.gcCode === code))) {
-      selectDrive(route);
+    if (!request || (!refresh && locks.every(code => route.recommendations.some(c => c.gcCode === code)))) {
+      selectDrive(route, locks);
       return;
     }
     setSearching(true);
@@ -276,20 +280,30 @@ function TravelWorkspace({ session }: { session: TravelSession }) {
       const line = JSON.stringify(route.line);
       const match = [refreshed, ...(refreshed.alternatives ?? [])].find(r => JSON.stringify(r.line) === line);
       if (!match) throw new Error("The available routes changed. Search again to compare them.");
-      const next = { ...match, alternatives: undefined, settings: route.settings, scope: route.scope };
+      const next = { ...match, alternatives: undefined, settings: route.settings, scope: route.scope, queryFilters: route.queryFilters };
       routeRequests.current.set(next, request);
       setOptions(current => current.map(r => r === route ? next : r));
-      selectDrive(next);
+      if (refresh) {
+        // Keep draft via points, the trip name and manual stop choices intact.
+        const previous = new Map(route.recommendations.map(c => [c.gcCode, c.id]));
+        setSearchResult(next);
+        setSelectedRecommendations(selected => new Set(next.recommendations.filter(c => {
+          const oldId = previous.get(c.gcCode);
+          return locks.includes(c.gcCode) || (oldId ? selected.has(oldId) : !c.found);
+        }).map(c => c.id)));
+      } else {
+        selectDrive(next, locks);
+      }
     } catch (error) {
       if (session.isCurrent()) setSearchError(error instanceof Error ? error.message : "Could not refresh the route.");
     } finally {
       if (session.isCurrent()) setSearching(false);
     }
   }
-  function selectDrive(r:TravelSearchResult){
+  function selectDrive(r: TravelSearchResult, driveLocks: string[]) {
     setSearchResult(r);
     if(r.settings)edit(r.settings);
-    setSelectedRecommendations(new Set(r.recommendations.filter(c=>!c.found||locks.includes(c.gcCode)).map(c=>c.id)));
+    setSelectedRecommendations(new Set(r.recommendations.filter(c=>!c.found||driveLocks.includes(c.gcCode)).map(c=>c.id)));
   }
   const [searching, setSearching] = useState(false);
   const [searchError, setSearchError] = useState("");
@@ -415,6 +429,26 @@ function TravelWorkspace({ session }: { session: TravelSession }) {
     return () => { active = false; };
   }, [session]);
 
+  const [resumeQuery, resume] = useState<PendingQuery | null>(null);
+  const [libraryRevision, setLibraryRevision] = useState(0);
+  const handledRevision = useRef(0);
+  useEffect(() => {
+    function onUpdate(event: StorageEvent) {
+      if (event.key === libraryUpdateKey(session.userId) && event.newValue && session.isCurrent()) {
+        setLibraryRevision(n => n + 1);
+      }
+    }
+    window.addEventListener("storage", onUpdate);
+    return () => window.removeEventListener("storage", onUpdate);
+  }, [session]);
+
+  useEffect(() => {
+    if (searching || handledRevision.current === libraryRevision) return;
+    handledRevision.current = libraryRevision;
+    // A pending import runs its own search once the current drive is idle.
+    if (!resumeQuery && searchResult?.coverage) void chooseDrive(searchResult, true);
+  }, [libraryRevision, searching, searchResult, resumeQuery]);
+
   useEffect(() => {
     let active = true;
     void apiFetch<TravelPoolSummary>("/map/travel-pool", { signal: session.signal, headers: { "X-Geostats-Account-Id": session.userId } })
@@ -426,7 +460,7 @@ function TravelWorkspace({ session }: { session: TravelSession }) {
         if (active && session.isCurrent()) setPoolLoading(false);
       });
     return () => { active = false; };
-  }, [session]);
+  }, [session, libraryRevision]);
 
   const planRequest = useCallback(<T,>(path = "", options: RequestInit = {}) => {
     return apiFetch<T>(`/travel-plans${path}`, {
@@ -533,8 +567,66 @@ function TravelWorkspace({ session }: { session: TravelSession }) {
     setSelectedRecommendations(new Set());
   }
 
-  async function findCaches(event: FormEvent) {
+  function trackQuery(id:string,name:string) {
+    const route = searchResult;
+    const inputs = route && routeRequests.current.get(route);
+    if (!inputs || !route?.destination || !route.line || !route.settings || !route.radiusKm) return false;
+    return !!updatePending(session,{
+      id,name,expires:Date.now()+14*86400000,
+      origin:route.origin,destination:route.destination,line:route.line,settings:route.settings,
+      radiusKm:route.radiusKm,includeFound:!!route.queryFilters?.includeFound,
+      preferredType:route.queryFilters?.preferredType ?? "",target:String(inputs.target ?? ""),
+      gapFilters:(inputs.gapFilters as PendingQuery["gapFilters"]) ?? [],
+      locks,planName,previous:route.recommendations.map(c=>c.gcCode),
+      selected:route.recommendations.filter(c=>selectedRecommendations.has(c.id)).map(c=>c.gcCode)
+    },"track");
+  }
+
+  function restoreQuery(query: PendingQuery) {
+    // Storage events only notify other tabs. Reload this tab's cache types too.
+    setLibraryRevision(n => n + 1);
+    resume(query);
+  }
+
+  useEffect(() => {
+    if (!resumeQuery || searching || !ready) return;
+    const q = resumeQuery;
+    resume(null);
+    setSearchMode("route");
+    setOrigin(q.origin.label);
+    setDestination(q.destination.label);
+    setSelectedOrigin({...q.origin,kind:"origin"});
+    setSelectedDestination({...q.destination,kind:"destination"});
+    setRadiusKm(q.radiusKm);
+    setIncludeFound(q.includeFound);
+    prefer(q.preferredType);
+    setGapFilters(q.gapFilters);
+    setTarget(q.target);
+    edit(q.settings);
+    lock(q.locks);
+    setPlanName(q.planName);
+    void runSearch({
+      ...q, searchMode: "route", origin: q.origin.label, destination: q.destination.label,
+      selectedOrigin: q.origin, selectedDestination: q.destination
+    }, q);
+  }, [resumeQuery, searching, ready]);
+
+  function findCaches(event: FormEvent) {
     event.preventDefault();
+    void runSearch({ searchMode, origin, destination, selectedOrigin, selectedDestination,
+      settings, locks, radiusKm, includeFound, preferredType, target, gapFilters });
+  }
+
+  async function runSearch({
+    searchMode, origin, destination, selectedOrigin, selectedDestination,
+    settings, locks, radiusKm, includeFound, preferredType, target, gapFilters
+  }: Pick<PendingQuery, "settings" | "locks" | "radiusKm" | "includeFound" | "preferredType" | "target" | "gapFilters"> & {
+    searchMode: "route" | "nearby";
+    origin: string;
+    destination: string;
+    selectedOrigin: TravelPlace | null;
+    selectedDestination: TravelPlace | null;
+  }, restored?: PendingQuery) {
     if (!session.isCurrent()||searching) return;
     setSearchError("");
     if (origin.trim().length < 2) {
@@ -593,13 +685,20 @@ function TravelWorkspace({ session }: { session: TravelSession }) {
       if (!session.isCurrent()) return;
       if(result.coverage && searchMode==="route"){
         const scope=JSON.stringify([result.origin,result.destination,radiusKm,includeFound,preferredType,target,gapFilters,settings.avoid]);
-        const routes=[result,...(result.alternatives??[])].map(r=>({...r,alternatives:undefined,settings,scope}));
+        const routes=[result,...(result.alternatives??[])].map(r=>({...r,alternatives:undefined,settings,scope,queryFilters:{includeFound,preferredType}}));
         routes.forEach(route => routeRequests.current.set(route, request));
         const previous=options.filter(r=>r.scope===scope && JSON.stringify(r.settings)!==JSON.stringify(settings));
         setOptions([...routes,...previous].slice(0,6));
-        selectDrive(routes[0]!);
-      }else selectDrive(result);
-      setPlanName(searchMode === "route"
+        const selected = restored && routes.find(r=>JSON.stringify(r.line)===JSON.stringify(restored.line));
+        selectDrive(selected || routes[0]!, locks);
+        if (restored) {
+          if (!selected) setSearchError("The route has changed. Review the new drive before saving.");
+          else setSelectedRecommendations(new Set(selected.recommendations.filter(c =>
+            locks.includes(c.gcCode) || (restored.previous.includes(c.gcCode)
+              ? restored.selected.includes(c.gcCode) : !c.found)).map(c=>c.id)));
+        }
+      }else selectDrive(result, locks);
+      if (!restored) setPlanName(searchMode === "route"
         ? `${shortPlace(result.origin.label)} to ${shortPlace(result.destination?.label ?? destination)}`
         : shortPlace(result.origin.label));
     } catch (error) {
@@ -872,6 +971,7 @@ function TravelWorkspace({ session }: { session: TravelSession }) {
         </div>
       </header>
 
+      <PendingQueries session={session} restore={restoreQuery} />
       {legacyPlansPresent && <section className="panel" role="status">
         Earlier travel plans are still stored in this browser. Their account ownership cannot be verified, so they are not loaded here. Keep this browser's data if you need those plans; new plans are saved separately for your signed-in account.
       </section>}
@@ -921,7 +1021,14 @@ function TravelWorkspace({ session }: { session: TravelSession }) {
           {searchMode==="route"&&<RouteControls settings={settings} edit={edit}/>}
         </form>
 
-        <div className="travel-pool-panel">
+        {searchMode === "route" && !searchResult && (
+          <p className="muted">You can start with an empty library. Find caches checks your library and solved mysteries, then shows where to look for more on Geocaching.com.</p>
+        )}
+        <details hidden={searchMode !== "route"} className="route-import-options">
+          <summary>Other ways to add caches</summary>
+          <Link href="/upload?purpose=travel#travel-cache-import" target="_blank">Import GPX or Pocket Queries</Link> · <Link href="/library" target="_blank">Cache library and GSAK</Link> · <a href="/offline.html" target="_blank">Open GPX offline</a>
+        </details>
+        {searchMode === "nearby" && <div className="travel-pool-panel">
           <div className="travel-pool-copy">
             <span className="travel-pool-icon"><Database size={19} /></span>
             <div>
@@ -938,12 +1045,12 @@ function TravelWorkspace({ session }: { session: TravelSession }) {
             <p>{poolLoading ? "Checking your cache pool…" : poolSummary ? <><strong>{poolSummary.unfound}{poolSummary.poolTruncated ? "+" : ""}</strong> unfound caches ready · <strong>{poolSummary.total}{poolSummary.poolTruncated ? "+" : ""}</strong> imported total</> : "Cache pool unavailable"}</p>
             {poolSummary && poolSummary.types.length > 0 && <div>{poolSummary.types.slice(0, 8).map((type) => <span key={type.name}>{type.name} <strong>{type.count}</strong></span>)}</div>}
           </div>
-        </div>
+        </div>}
 
         {searchError && <p className="coordinate-error travel-search-error">{searchError}</p>}
 
         {searchResult && <div className="travel-results">
-          {searchResult.coverage&&<RouteExplorer settings={settings} edit={edit} options={options} result={searchResult} select={chooseDrive} locks={locks} unlock={code=>!searching && lock(locks.filter(c=>c!==code))}/>}
+          {searchResult.coverage&&<RouteExplorer track={trackQuery} settings={settings} edit={edit} options={options} result={searchResult} select={chooseDrive} locks={locks} unlock={code=>!searching && lock(locks.filter(c=>c!==code))}/>}
           <div className="travel-results-heading">
             <div><p className="eyebrow">Recommended stops</p><h2>{searchResult.recommendations.length ? `${searchResult.recommendations.length} caches found` : "No matching caches"}</h2><p>{shortPlace(searchResult.origin.label)}{searchResult.destination ? ` → ${shortPlace(searchResult.destination.label)}` : ` · within ${radiusKm} km`}{searchResult.route ? ` · ${routeSummary(searchResult.route)}` : ""}</p></div>
             {searchResult.recommendations.length > 0 && <div><button type="button" className="text-button" onClick={() => setSelectedRecommendations(new Set(searchResult.recommendations.map((cache) => cache.id)))}>Select all</button><button type="button" className="text-button" onClick={() => setSelectedRecommendations(new Set(searchResult.recommendations.filter(c=>locks.includes(c.gcCode)).map(c=>c.id)))}>Clear</button></div>}
@@ -954,7 +1061,7 @@ function TravelWorkspace({ session }: { session: TravelSession }) {
             if(!searchResult.route)setSearchResult({...searchResult,recommendations:[...searchResult.recommendations].sort((a,b)=>(order.get(a.id)??Infinity)-(order.get(b.id)??Infinity))});
             setSelectedRecommendations(new Set(ids));
           }}/>}
-          {!searchResult.recommendations.length ? <div className="travel-no-results"><MapPin size={27} /><p>No matching stops in your data. Try widening the distance, clearing gap filters or <Link href="/upload?purpose=travel#travel-cache-import">importing a GPX or Pocket Query for this area</Link>.</p></div> : <div className="travel-recommendation-list">
+          {!searchResult.recommendations.length ? <div className="travel-no-results"><MapPin size={27} /><p>No matching stops in your data. Try widening the distance or clearing gap filters. {searchResult.coverage ? <a href="#route-discovery">Explore this route on Geocaching.com</a> : <Link href="/upload?purpose=travel#travel-cache-import">Import a GPX or Pocket Query for this area</Link>}.</p></div> : <div className="travel-recommendation-list">
             {searchResult.recommendations.map((cache) => <label key={cache.id} className={selectedRecommendations.has(cache.id) ? "selected" : ""}>
               <input type="checkbox" disabled={locks.includes(cache.gcCode)} checked={selectedRecommendations.has(cache.id)} onChange={() => toggleRecommendation(cache.id)} />
               <span className="travel-cache-pin"><MapPin size={15} /></span>

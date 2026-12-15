@@ -394,3 +394,19 @@ test("map helper only reads visible cards after a click and transfers no notes o
     {gcCode:"GCTWO",name:"Cache GCTWO"}
   ]);
 });
+
+test("route handoff requires Travel and stores independent expiring drafts", () => {
+  const script = runGeostatsScript();
+  const token = "12345678-0000-0000-0000-000000000000";
+  const draft = {name:"Drive",kml:"<kml/>",radiusKm:2,cacheType:"",includeFound:false};
+  script.request("geostats-route",{token,draft});
+  assert.equal(script.storage.size,0);
+  script.navigate("/travel");
+  script.request("geostats-route",{token,draft});
+  assert.equal(script.attributes.get("data-geostats-route-ready"),token);
+  const key = "geostats-route:https://geostats.example:" + token;
+  assert.deepEqual(JSON.parse(script.storage.get(key)!).draft,draft);
+  script.storage.set(key, JSON.stringify({draft,expires:1}));
+  script.request("geostats-route",{token:token.replace("1","a"),draft});
+  assert.equal(script.storage.has(key), false);
+});

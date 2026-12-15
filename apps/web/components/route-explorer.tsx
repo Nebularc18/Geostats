@@ -1,5 +1,6 @@
 "use client";
 import { useState } from "react";
+import { RouteQuery, type TrackQuery } from "./route-query";
 import dynamic from "next/dynamic";
 import Link from "next/link";
 import { PlaceAutocomplete } from "./place-autocomplete";
@@ -171,12 +172,14 @@ export function RouteExplorer({
   select,
   locks,
   unlock,
+  track,
 }: Props & {
   options: TravelSearchResult[];
   result: TravelSearchResult;
   select: (r: TravelSearchResult) => void;
   locks: string[];
   unlock: (s: string) => void;
+  track: TrackQuery;
 }) {
   const [done, mark, ready] = usePreference<string[]>("route-sections", []);
   const [adding, add] = useState(false);
@@ -200,12 +203,38 @@ export function RouteExplorer({
     return {
       ...s,
       coords,
+      mapUrl: `https://www.geocaching.com/play/map?lat=${s.latitude}&lng=${s.longitude}&zoom=10`,
       id,
       name: "Trip " + (i + 1) + " · " + s.start + "–" + s.end + " km",
     };
   });
+  const pending = areas.filter(area => !done.includes(area.id));
+  const suggested = pending.find(area => !area.matches)
+    ?? pending.find(area => !area.recent)
+    ?? pending[0];
   return (
     <section className="outing route-explorer">
+      <RouteQuery key={options.indexOf(result) + ":" + result.scope + ":" + result.route?.distanceMeters} result={result} track={track} />
+      {areas.length > 0 && (
+        <div className="route-discovery" id="route-discovery">
+          <h2>Browse individual sections</h2>
+          {suggested ? (
+            <>
+              <p>{suggested.name} · {suggested.matches} matches in your library and solved mysteries</p>
+              <div className="outing-row">
+                <a className="secondary-button" target="_blank" rel="noreferrer" href={suggested.mapUrl}>
+                  Open section on Geocaching.com ↗
+                </a>
+                <button type="button" className="secondary-button" disabled={!ready}
+                  onClick={() => mark([...done, suggested.id])}>
+                  Mark reviewed and continue
+                </button>
+              </div>
+              <p>While signed in, use the <a href="/mysteries/tampermonkey.user.js" target="_blank" rel="noreferrer">browser helper</a> to <strong>Review visible caches</strong>. If coordinates are missing, open the listing and choose <strong>Add to cache library</strong>. Confirm your additions and this drive updates automatically.</p>
+            </>
+          ) : <p>All sections reviewed. Revisit any section in Route coverage below.</p>}
+        </div>
+      )}
       <h2>Compare drives</h2>
       <div className="outing-grid">
         {options.map((r, i) => {
@@ -360,13 +389,7 @@ export function RouteExplorer({
               </p>
               <div className="outing-row">
                 <a
-                  href={
-                    "https://www.geocaching.com/play/map?lat=" +
-                    a.latitude +
-                    "&lng=" +
-                    a.longitude +
-                    "&zoom=10"
-                  }
+                  href={a.mapUrl}
                   target="_blank"
                   rel="noreferrer"
                 >

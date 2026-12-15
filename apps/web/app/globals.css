@@ -9790,3 +9790,9 @@ select:focus {
     overflow-wrap: anywhere;
   }
 }
+
+.route-import-options {margin-top:.75rem}
+.route-import-options summary {cursor:pointer;padding-block:.4rem}
+.route-discovery {padding:1rem;border:1px solid #59b59555;border-radius:12px;background:#59b5950e;scroll-margin-top:5rem}
+.route-discovery p {margin:.6rem 0;line-height:1.5}
+.route-discovery .primary-button {white-space:normal;text-align:center}

@@ -5,14 +5,19 @@ import { locationFromCachePageMetadata } from "./mystery-area.ts";
 import { locationFromPageSources } from "./mystery-page-location.ts";
 import { personalCacheNoteEditorFromPage, personalCacheNoteFromPage } from "./mystery-personal-note.ts";
 
-export const MYSTERY_USERSCRIPT_VERSION = "2.15.1";
+import { pocketDownloadHelper } from "./pocket-download-helper.ts";
+import { routeQueryHelper } from "./route-query-helper.ts";
+
+export const MYSTERY_USERSCRIPT_VERSION = "2.17.0";
 
 export function userscript(appOrigin: string) {
   return `// ==UserScript==
 // @name         Geostats Mystery Importer
 // @namespace    ${appOrigin}
 // @version      ${MYSTERY_USERSCRIPT_VERSION}
-// @description  Import mystery caches and sync corrected coordinates and personal cache notes with Geostats.
+// @description  Prepare route Pocket Queries, import caches and sync corrected coordinates and personal notes with Geostats.
+// @match        https://www.geocaching.com/my/userroute*
+// @match        https://www.geocaching.com/pocket/*
 // @match        https://www.geocaching.com/play/map*
 // @match        https://www.geocaching.com/play/search*
 // @match        https://www.geocaching.com/play/results*
@@ -36,6 +41,14 @@ export function userscript(appOrigin: string) {
   "use strict";
 
   const GEOSTATS_ORIGIN = ${JSON.stringify(appOrigin)};
+  const setupDownloads = ${pocketDownloadHelper.toString()};
+  setupDownloads(GEOSTATS_ORIGIN);
+  const setupRouteQuery = ${routeQueryHelper.toString()};
+  if (location.origin === GEOSTATS_ORIGIN) setupRouteQuery(GEOSTATS_ORIGIN);
+  else if (location.pathname?.startsWith("/my/userroute") || location.pathname?.startsWith("/pocket/")) {
+    setupRouteQuery(GEOSTATS_ORIGIN);
+    return;
+  }
   const captureMysteryDocument = ${MYSTERY_BROWSER_CAPTURE_SOURCE};
   const GEOSTATS_URL = ${JSON.stringify(`${appOrigin}/mysteries`)};
   const PENDING_SYNC_KEY = "geostats-pending-coordinate-sync";

@@ -628,18 +628,46 @@ builds do not create a release.
    overnight stops or scenic places in order and recalculate to compare
    another drive. Avoid stops excludes caches within 5 km of a place.
    Road exclusions depend on routing support.
-4. Open **Route coverage**. For a Malmö to Kiruna trip, start with sections
-   that have few recent matches. Each section suggests a Pocket Query centre
-   and radius if your membership supports that feature. Import the resulting
-   files, then recalculate. Review marks and remembered route preferences
-   stay on this device for your account.
-5. For smaller additions, install browser helper 2.15.1 from **Cache library**.
-   While signed in to Geocaching, open a map marker or search results and
-   choose **Review visible caches**. If only a name and code are visible,
-   open the listing, scroll to the coordinates and choose **Add to cache
-   library**. Review up to 100 entries and confirm. Only
-   visible names, codes and coordinates are passed to the library. Existing
-   records are skipped. A code alone can open the listing.
+4. For a route Pocket Query, sign in to Geocaching with Premium, install
+   browser helper 2.17.0 or later and reload Travel. Choose **Create Pocket
+   Query** for the selected drive. Repeat for each leg on long drives.
+   The helper keeps a local draft valid for 30 minutes. On the [routes
+   page](https://www.geocaching.com/my/userroutes.aspx), choose **Upload a
+   Route**. The helper attaches a KML file of the displayed route. If needed,
+   download the KML in Travel and choose the file manually. Preview the
+   route and save privately. In the same tab choose **Your Created Routes**
+   and **Create Pocket Query of Route**, then **Fill query settings**.
+   Check the route, radius, filters, schedule and delivery before submitting.
+   The helper recognizes selected English controls and lists what it filled.
+   Set other fields manually. Dismiss the helper to remove the draft.
+   Keep the generated query name so the helper can match it later.
+   Travel remembers the route and filters for this account in this browser
+   for 14 days from setup. You can close the tab. Use **Forget** to remove
+   a pending route if you decide against submitting it.
+
+   When notified, open [Pocket Queries](https://www.geocaching.com/pocket/)
+   and select **Pocket Queries Ready for Download**. Click **Import into
+   Geostats** beside the matching download. Allow the Travel tab to open.
+   The helper transfers the file locally between tabs. Geostats imports the
+   GPX or ZIP as a cache list and recalculates the drive after processing.
+   For an interrupted import, use **Check import** under **Pending Pocket
+   Queries**. If the button is missing or the browser blocks the transfer,
+   choose the downloaded file there instead. The shortcut supports up to
+   25 MB. For larger files use the regular import page and recalculate.
+5. Under **Browse individual sections**, open the suggested section on
+   Geocaching.com. Travel prioritizes unreviewed sections with no matches,
+   then those without recent matches. Use **Mark reviewed and continue** to
+   move on, or choose any section under **Route coverage**.
+   Install the linked browser helper and sign in to Geocaching. Open a map
+   marker or search results and choose **Review visible caches**. For a
+   code without coordinates, open the listing, scroll to the coordinates
+   and choose **Add to cache library**. Confirm up to 100 entries at a time.
+   Only visible names, codes and coordinates go to the library. Existing
+   records are skipped. Keep Travel open in the same browser. The selected
+   drive refreshes after new additions. Use **Recalculate** if browser
+   storage is disabled or after a file import. For bulk imports, **Route
+   coverage** suggests Pocket Query centres and radii. Review marks and
+   remembered preferences stay on this device for your account.
 6. Compare routes using matches from your imports and solved mysteries.
    Results exclude known disabled and archived caches. A section with no
    matches may still contain caches. Route scores count unfound matches,
