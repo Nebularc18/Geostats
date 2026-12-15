@@ -263,7 +263,7 @@ function TravelWorkspace({ session }: { session: TravelSession }) {
     if (searching || !session.isCurrent()) return;
     const request = routeRequests.current.get(route);
     if (!request || (!refresh && locks.every(code => route.recommendations.some(c => c.gcCode === code)))) {
-      selectDrive(route);
+      selectDrive(route, locks);
       return;
     }
     setSearching(true);
@@ -292,7 +292,7 @@ function TravelWorkspace({ session }: { session: TravelSession }) {
           return locks.includes(c.gcCode) || (oldId ? selected.has(oldId) : !c.found);
         }).map(c => c.id)));
       } else {
-        selectDrive(next);
+        selectDrive(next, locks);
       }
     } catch (error) {
       if (session.isCurrent()) setSearchError(error instanceof Error ? error.message : "Could not refresh the route.");
@@ -300,10 +300,10 @@ function TravelWorkspace({ session }: { session: TravelSession }) {
       if (session.isCurrent()) setSearching(false);
     }
   }
-  function selectDrive(r:TravelSearchResult){
+  function selectDrive(r: TravelSearchResult, driveLocks: string[]) {
     setSearchResult(r);
     if(r.settings)edit(r.settings);
-    setSelectedRecommendations(new Set(r.recommendations.filter(c=>!c.found||locks.includes(c.gcCode)).map(c=>c.id)));
+    setSelectedRecommendations(new Set(r.recommendations.filter(c=>!c.found||driveLocks.includes(c.gcCode)).map(c=>c.id)));
   }
   const [searching, setSearching] = useState(false);
   const [searchError, setSearchError] = useState("");
@@ -690,14 +690,14 @@ function TravelWorkspace({ session }: { session: TravelSession }) {
         const previous=options.filter(r=>r.scope===scope && JSON.stringify(r.settings)!==JSON.stringify(settings));
         setOptions([...routes,...previous].slice(0,6));
         const selected = restored && routes.find(r=>JSON.stringify(r.line)===JSON.stringify(restored.line));
-        selectDrive(selected || routes[0]!);
+        selectDrive(selected || routes[0]!, locks);
         if (restored) {
           if (!selected) setSearchError("The route has changed. Review the new drive before saving.");
           else setSelectedRecommendations(new Set(selected.recommendations.filter(c =>
             locks.includes(c.gcCode) || (restored.previous.includes(c.gcCode)
               ? restored.selected.includes(c.gcCode) : !c.found)).map(c=>c.id)));
         }
-      }else selectDrive(result);
+      }else selectDrive(result, locks);
       if (!restored) setPlanName(searchMode === "route"
         ? `${shortPlace(result.origin.label)} to ${shortPlace(result.destination?.label ?? destination)}`
         : shortPlace(result.origin.label));

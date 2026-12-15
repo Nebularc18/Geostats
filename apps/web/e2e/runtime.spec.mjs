@@ -1218,6 +1218,10 @@ test("Scratch Map clears the selected country when returning to an overview", as
 test("route Pocket Query carries selected geometry to the upload and fills only on request", async ({page,context}) => {
   const installation = installations[0];
   const origin = "http://127.0.0.1:" + installation.port;
+  const foundStop = {
+    id:"found-stop", gcCode:"GCSALA", name:"Return visit", latitude:58, longitude:14.5,
+    cacheType:"Traditional Cache", distanceKm:0.1, found:true, source:"imported"
+  };
   const routeResult = {
     mode:"route", radiusKm:5, recommendations:[], origin:{label:"A & B",latitude:55.6,longitude:13},
     destination:{label:"Sala",latitude:59.9,longitude:16.5}, route:{distanceMeters:610000,durationSeconds:25000},
@@ -1254,7 +1258,11 @@ test("route Pocket Query carries selected geometry to the upload and fills only 
       "/map/place-suggestions":{suggestions:[]},"/map/travel-pool":checks >= 2
         ? {total:1,found:0,unfound:1,types:[{name:"Traditional Cache",count:1}]}
         : {total:0,found:0,unfound:0,types:[]},"/mysteries/owned":{mysteries:[],deletedClientIds:[]},
-      "/travel-plans":{plans:[]},"/map/travel-search":routeResult
+      "/travel-plans":{plans:[]},"/map/travel-search":{
+        ...routeResult,
+        recommendations:searches.at(-1)?.includeFound ? [foundStop] : [],
+        line: searches.length === 3 ? [[13,55.6],[14.501,58],[16.5,59.9]] : routeResult.line
+      }
     };
     return route.fulfill({headers,json:fixture[path]??{}});
   });
@@ -1264,7 +1272,9 @@ test("route Pocket Query carries selected geometry to the upload and fills only 
   await page.getByPlaceholder("Destination town or address").fill("Sala");
   await page.getByText("Via towns, overnight stops and road preferences").click();
   await page.getByRole("checkbox",{name:"Avoid ferries"}).check();
+  await page.getByRole("checkbox",{name:"Include caches I have already found"}).check();
   await page.getByRole("button",{name:"Find caches",exact:true}).click();
+  await page.getByRole("button",{name:"Lock stop"}).click();
   const launch = page.getByRole("button",{name:"Create Pocket Query"});
   await launch.click();
   await expect(page.getByText(/Install or update the browser helper and reload/)).toBeVisible();
@@ -1283,7 +1293,7 @@ test("route Pocket Query carries selected geometry to the upload and fills only 
   await context.route("https://www.geocaching.com/**", route=>route.fulfill({contentType:"text/html",body:
     route.request().url().includes("/my/") ? '<main>Routes</main>' :
     `<form><label>Query Name<input type="text"></label><label>Is Enabled<input type="checkbox"></label>
-     <label>I haven't found<input type="checkbox"></label>
+     <label>I haven't found<input type="checkbox" checked></label>
      <select aria-label="Search Radius"><option>1 mi</option><option>5 km</option></select>
      <select aria-label="Format"><option>LOC</option><option>GPX</option></select>
      <input type="email" value="keep@example.org"></form>`}));
@@ -1306,7 +1316,7 @@ test("route Pocket Query carries selected geometry to the upload and fills only 
   const queryName = await tab.getByLabel("Query Name").inputValue();
   expect(queryName).toMatch(/^GS-[0-9a-f]{8} A & B to Sala$/);
   await expect(tab.getByLabel("Is Enabled")).toBeChecked();
-  await expect(tab.getByLabel("I haven't found")).toBeChecked();
+  await expect(tab.getByLabel("I haven't found")).not.toBeChecked();
   await expect(tab.getByLabel("Search Radius")).toHaveValue("5 km");
   await expect(tab.getByLabel("Format")).toHaveValue("GPX");
   await expect(tab.locator("input[type=email]")).toHaveValue("keep@example.org");
@@ -1360,7 +1370,11 @@ test("route Pocket Query carries selected geometry to the upload and fills only 
   await expect(travel.getByRole("heading",{name:"Pending Pocket Queries"})).toHaveCount(0);
   await expect.poll(()=>searches.length).toBe(3);
   expect(searches[1].exclude).toEqual([]);
-  expect(searches[2]).toMatchObject({origin:"A & B",destination:"Sala",exclude:["ferry"]});
+  expect(searches[2]).toMatchObject({origin:"A & B",destination:"Sala",exclude:["ferry"],locks:[foundStop.gcCode]});
+  await expect(travel.getByText("The route has changed. Review the new drive before saving.")).toBeVisible();
+  const restoredStop = travel.locator(".travel-recommendation-list label").filter({hasText:foundStop.gcCode}).getByRole("checkbox");
+  await expect(restoredStop).toBeDisabled();
+  await expect(restoredStop).toBeChecked();
   expect(downloads).toBe(1);
   expect(checks).toBe(2);
   await travel.close();
