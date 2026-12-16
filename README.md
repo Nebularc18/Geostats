@@ -80,9 +80,11 @@ Use `.env.agent.example` only for local development. Its secrets are fixed so lo
 
 1. Sign in with Clerk (or register a local account when password auth is enabled).
 2. Create a geocaching profile with your GC username and optional home coordinates.
-3. Upload a `.gpx` file, a `.zip` Pocket Query, an owner-log CSV, or sync from GSAK.
+3. Upload a `.gpx` file or a `.zip` Pocket Query.
 4. The API stores the source file in Garage and queues a BullMQ import job.
 5. The worker parses the file, upserts user-scoped cache metadata, records finds when present, and rebuilds stats.
+
+Owner-log CSV uploads (`POST /collector/received-logs/csv`) and GSAK connector syncs are processed directly by the API during the request rather than storing a source file in Garage or queueing a BullMQ worker job.
 
 ### GPX and ZIP uploads
 
@@ -124,10 +126,10 @@ The Mysteries page and Data hub detect the installed helper version and show an 
 
 ### Collector scripts
 
-`apps/tools` includes Playwright scripts for browser-assisted collection:
+`apps/tools` includes Playwright scripts for browser-assisted collection. Create a collector token under **Settings -> Profile -> Computer access tokens** and pass it with `--token <collector-token>` or the `GEOSTATS_COLLECTOR_TOKEN` environment variable. Pass `--server <url>` when targeting a remote API instead of a local server.
 
-- `corepack pnpm collect-owner-logs` collects received logs for your hides.
-- `corepack pnpm --filter @geostats/tools collect-project-gc-finder-countries` collects Project-GC finder-country statistics.
+- `corepack pnpm collect-owner-logs -- --token <collector-token>` collects received logs for your hides.
+- `corepack pnpm --filter @geostats/tools collect-project-gc-finder-countries -- --token <collector-token>` collects Project-GC finder-country statistics.
 
 ## Travel planner and outings
 
@@ -156,7 +158,7 @@ Open **Outings** (`/outings`) for:
 
 ### Capturing listings without partner API access
 
-`GET /mysteries/lookup/:gcCode` requires Geostats sign-in and checks only trusted catalog metadata plus the requesting user's imported data. It never fetches restricted Geocaching.com listings from the server. If the code is unknown or lacks puzzle text, the API returns `MYSTERY_BROWSER_IMPORT_REQUIRED` so the mobile app opens its on-device WebView capture flow (or the web app points you to the browser helper).
+`GET /mysteries/lookup/:gcCode` requires Geostats sign-in and checks only trusted catalog metadata plus the requesting user's imported data. It never fetches restricted Geocaching.com listings from the server. If the code is unknown, the API returns `MYSTERY_BROWSER_IMPORT_REQUIRED`. If the cache is already known to the user but lacks puzzle text, the API returns a normal response with `cache.listingComplete: false`. Clients check both paths before opening on-device WebView capture on mobile or directing the user to the browser helper on web.
 
 Your Geocaching session stays on your device. Capture reads cache-page content only, never cookies, passwords, tokens, or browser storage. Refreshing a listing preserves existing solutions, notes, clues, images, and attempts.
 
@@ -408,7 +410,7 @@ corepack pnpm --filter @geostats/worker dev
 corepack pnpm --filter @geostats/web dev
 corepack pnpm mobile:start
 corepack pnpm mobile:release:check
-corepack pnpm collect-owner-logs
+corepack pnpm collect-owner-logs -- --token <collector-token>
 ```
 
 ## Architecture notes
