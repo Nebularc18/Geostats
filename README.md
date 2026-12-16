@@ -1,57 +1,44 @@
 # Geostats
 
-Self-hosted geocaching statistics for the web and Android, built around GPX,
-Pocket Query, and owner-log imports.
+Self-hosted geocaching statistics, trip planning, and puzzle tracking for the web and Android, built around GPX, Pocket Query, GSAK, and browser-assisted imports.
+
+Geostats does not use Geocaching API partner access. That is a permanent constraint recorded in [AGENTS.md](AGENTS.md). Every feature works from your own GPX or Pocket Query files, GSAK imports, browser-helper captures, or on-device browser sessions, without partner keys, partner OAuth, or shared server accounts.
 
 ## Features
 
-- Import My Finds and My Hides GPX files, Pocket Query ZIP archives, and
-  owner-log CSV files.
-- Explore find statistics, milestones, achievement badges, FTF history, hides,
-  and received logs.
-- Keep a trackable logbook with owned, discovered, retrieved, dropped, visited,
-  and missing states, plus last-seen notes and stale-item warnings.
-- Import trackable journeys from Geocaching/GSAK GPX, ZIP/KMZ, CSV, KML, or
-  Geocaching API JSON. Movement logs are deduplicated, missing cache records
-  with coordinates are added to the cache database, and every journey can be
-  viewed as a map with chronological route lines.
-- Compare summary stats, country coverage, and cache-type finds with people who
-  enable sharing on the Friends page. Visit times stay private.
-- Build reusable challenge checkers and publish a result page for a cache.
-- Browse finds and hides on a map, or track country, region, and county coverage
-  with the scratch map. Filter map points by cache metadata, ratings, location,
-  date, and find or hide status.
-- Plan caching trips and keep a synchronized mystery-solving journal, including
-  computer access tokens for AI-assisted workflows.
-- Generate downloadable profile HTML and public, dynamically updated statistics
-  and scratch-map embeds.
-- Use browser-assisted collectors for received Geocaching.com logs and
-  Project-GC finder-country statistics.
-- Use the responsive web app or the Expo-based Android app against the same API.
-- Export or import portable geocaching data, or permanently delete the account
-  and its server-side data, from profile settings.
+- **Statistics and progress.** Track find statistics, milestones, achievement badges, First to Find history, personal goals (yearly targets, Jasmer, D/T grid, counties, streaks, cache types), hides, and received logs.
+- **Logbook and maps.** Search your logbook, browse finds and hides on an interactive map, and track country, region, and county coverage on the scratch map. Filter map points by cache metadata, ratings, location, date, and find or hide status.
+- **Cache library and travel planner.** Build a personal library of unfound caches, plan drives along OSRM routes, compare route scores, create and import route Pocket Queries with the browser helper, browse coverage sections, shortlist stops, and export an offline GPX reader.
+- **Outings.** Use Calendar (including February 29), Trips with Year in Review PNG exports, a private field Journal with photos and DNF tracking, Data quality checks, and invitation-code Groups for shared planning.
+- **Mysteries and AI solver journal.** Capture mystery caches from the web browser helper or on-device mobile browser, keep notes, clues, and tried approaches in sync, share context with AI apps, or connect automated solver jobs using revocable Bearer tokens.
+- **Trackables.** Maintain a trackable logbook across owned, discovered, retrieved, dropped, visited, and missing states, with last-seen notes and stale-item warnings. Import journeys from Geocaching/GSAK GPX, ZIP/KMZ, CSV, KML, or JSON with deduplicated logs and route maps.
+- **Challenge checkers.** Build reusable challenge checkers, track progress toward qualification, and publish shareable result pages.
+- **Community and sharing.** Compare summary stats, country coverage, and cache-type finds on the Friends page (visit times stay private), generate downloadable profile HTML, and publish dynamically updated stats and scratch-map embeds.
+- **Imports and connectors.** Upload My Finds, My Hides, and Cache List GPX or Pocket Query ZIP files with pre-import previews, sync directly from Windows GSAK via a one-click macro, and run Playwright collectors for received owner logs and Project-GC finder-country stats.
+- **Data portability and integrations.** Export or restore a server-independent JSON backup, permanently delete your account and server-side data, or expose a read-only visited-countries feed for World Traveler.
+- **Web and mobile clients.** Use the Next.js web app or the Expo Android app against the same NestJS API.
 
 ## Stack
 
-- `pnpm` workspaces
+- `pnpm` workspaces (Node.js 22, Corepack)
 - Next.js web app in `apps/web`
-- Expo/React Native mobile app in `apps/mobile`
+- Expo / React Native mobile app in `apps/mobile`
 - NestJS API in `apps/api`
 - BullMQ worker in `apps/worker`
-- Collector utilities in `apps/tools`
+- Playwright collector utilities in `apps/tools`
 - Prisma schema and migrations in `packages/db`
-- Shared types in `packages/shared`
-- Reusable statistics logic in `packages/stats`
-- GPX/ZIP parsing in `packages/gpx-parser`
-- PostgreSQL/PostGIS, Redis, and Garage (S3-compatible) through Docker Compose
+- Shared types and utilities in `packages/shared`
+- Statistics calculations in `packages/stats`
+- GPX and ZIP parser in `packages/gpx-parser`
+- PostgreSQL/PostGIS (`imresamu/postgis:16-3.5`), Redis (`redis:7-alpine`), Garage (`dxflrs/garage:v2.4.1`, S3-compatible), and an nginx GSAK gateway (`nginx:1.27-alpine`) via Docker Compose
 
 ## Requirements
 
 - Docker Engine with Docker Compose for the full local stack
 - Node.js 22 and Corepack when running workspace commands on the host
-- PowerShell for the automated agent/dev bootstrap script
+- PowerShell for the automated local dev bootstrap script (`agent:up`)
 
-## Local Setup
+## Local setup
 
 ### Full Docker stack
 
@@ -61,23 +48,21 @@ Copy the example environment file:
 cp .env.example .env
 ```
 
-PowerShell equivalent:
+PowerShell:
 
 ```powershell
 Copy-Item .env.example .env
 ```
 
-Replace the `replace-with-*` values in `.env`, then start the application:
+Replace every `replace-with-*` value in `.env`, then start the stack:
 
 ```bash
 docker compose up --build
 ```
 
-Compose starts PostgreSQL, Redis, Garage, the API, worker, and web app. It also
-runs database migrations and creates the object-storage bucket. The web app is
-available at `http://localhost:3000` and the API at `http://localhost:3001`.
+Compose starts PostgreSQL/PostGIS, Redis, Garage, a one-shot `migrate` service (which runs Prisma migrations before app services boot), `api`, `worker`, `web`, and `gsak-gateway`. Garage creates its default layout, access key, and bucket on first boot. The web app runs at `http://localhost:3000` and the API at `http://localhost:3001`.
 
-### Agent/dev quick start
+### Agent and dev quick start
 
 For an automated local Docker startup:
 
@@ -85,48 +70,131 @@ For an automated local Docker startup:
 corepack pnpm agent:up
 ```
 
-If `.env` does not exist, that command copies `.env.agent.example`, enabling
-automatic login as `dev@local.geostats`. It preserves an existing `.env`. The
-command then builds and starts the Compose stack in the foreground; migrations
-run before the API, worker, and web services start.
+If `.env` does not exist, this command copies `.env.agent.example`, which enables automatic dev login as `dev@local.geostats`. It preserves an existing `.env`, then builds and starts the Compose stack in the foreground.
 
-Use `.env.agent.example` only for local development. Its secrets are intentionally fixed so automation can launch the app without extra prompts.
+Use `.env.agent.example` only for local development. Its secrets are fixed so local automation can boot without prompts.
 
-## Importing a GPX or ZIP
+## Importing data
 
-Open **Data hub** for the most recent successful imports by source, import history, retries and missing information. The hub shows up to 100 caches with the most missing fields. A missing hint can mean the owner did not publish one. Open the listing in your own browser or import a newer GPX to fill gaps.
+### Workflow
 
-On web or Android, choose one or more GPX or ZIP files. You can also drop files on the website. Review each file before importing. Geostats suggests **My Finds** or **My Hides** when the file matches your profile or contains personal find dates. If a preview is unavailable, choose an import type and confirm to queue the file for processing. **Cache list** imports add waypoints for Travel. Import history shows the processed counts and warnings and lets you retry a failed upload.
+1. Sign in with Clerk (or register a local account when password auth is enabled).
+2. Create a geocaching profile with your GC username and optional home coordinates.
+3. Upload a `.gpx` file or a `.zip` Pocket Query.
+4. The API stores the source file in Garage and queues a BullMQ import job.
+5. The worker parses the file, upserts user-scoped cache metadata, records finds when present, and rebuilds stats.
 
-Previews compare listing metadata against this account's private cache records. Counts can change if another import finishes during review. Logs, finds and puzzle text are outside this comparison. The receipt counts cache records written during processing, including changes to raw waypoint data. The app shows completion and failure notices while open.
+Owner-log CSV uploads (`POST /collector/received-logs/csv`) and GSAK connector syncs are processed directly by the API during the request rather than storing a source file in Garage or queueing a BullMQ worker job.
 
-The API normally stores the file once and queues the same bytes after confirmation. A staged preview reserves quota for up to 15 minutes. Cancel releases the reservation and abandoned files are cleaned up automatically. If preview capacity or file size prevents staging, confirmation uploads the original file directly.
+### GPX and ZIP uploads
 
-Android 0.3.1 adds GPX and ZIP to **Share → Geostats**. Shared files require acceptance in the signed-in account. The inbox keeps local copies for that server and account until queued or removed, including across restarts. It accepts up to 50 MiB per file and 256 MiB in total. Keep Import Data open to automatically retry a disconnected preview, or tap **Review** later. The final import always requires confirmation.
+Open **Data hub** (`/imports`) to see recent imports by source, import history, retries, and up to 100 caches with the most missing fields. A missing hint can simply mean the owner never published one. Open the listing in your browser or import a newer GPX to fill gaps.
 
-Each account can hold up to 10 pending imports and 50 source files totaling 256 MiB. Geostats removes completed source files after one day and failed source files after seven days. Import history and processed data remain available after the files expire. To retry an expired import, upload the file again.
+On web or Android, pick one or more GPX or ZIP files (or drag and drop them anywhere on the website) and review each file before confirming:
 
-## Authentication
+- Geostats suggests **My Finds** or **My Hides** when a file matches your profile or contains personal find dates.
+- **Cache list** imports add waypoints to your personal Cache library for Travel planning.
+- Previews compare listing metadata against your account's private cache records. Logs, finds, and puzzle text are outside that comparison.
+- A staged preview reserves quota for up to 15 minutes. Canceling releases the reservation, and abandoned staged files are cleaned up automatically. If preview capacity or file size prevents staging, confirmation uploads the original file directly.
 
-Geostats uses Clerk for hosted web and native sign-in. After Clerk verifies a
-session, the API links the Clerk user to the existing local `User` record and
-issues Geostats' own cookie or bearer token. Existing local IDs and application
-data therefore remain stable.
+Each account can hold up to 10 pending imports and 50 source files totaling 256 MiB. Geostats deletes completed source files after 1 day and failed source files after 7 days. Processed data and import history remain available after source files expire; re-upload the file to retry an expired import.
 
-The web app reads the auth mode from `GET /auth/config`; `NEXT_PUBLIC_AUTH_MODE`
-is the runtime fallback when that request fails. Keep it aligned with
-`AUTH_MODE`. The provider label is controlled by
-`NEXT_PUBLIC_AUTH_PROVIDER_NAME`.
+### GSAK connector
+
+GSAK sync is manual. Because the macro opens the Windows GSAK desktop app and can close it afterward, Geostats never schedules it in the background.
+
+1. On the Windows PC running GSAK, download the `.gsk` connector from **Upload files** or **Data hub**, open it, and choose **Install the macro**.
+2. Click **Import from GSAK** in Geostats and allow the browser to launch GSAK.
+3. The first run performs a full sync; subsequent clicks use Quick sync and keep the last sync position for the same Geostats account, Geocaching account, and GSAK database. Keep the local GSAK settings file when updating.
+4. Run the macro directly inside GSAK to choose between normal sync, unfound caches, the active filter, the whole database, or a library refresh (which updates existing library entries only, omits user notes, and skips log sync).
+
+GSAK 9's HTTP client ignores non-standard ports, so `docker-compose.yml` includes `gsak-gateway` (an nginx proxy on port 80, configurable with `GSAK_PORT`). Set `GSAK_IMPORT_ORIGIN` to the port-80 gateway address reachable from the Windows PC.
+
+Development deployments (`NODE_ENV=development` or `AUTH_MODE=dev`) generate `Geostats-DEV-Import.gsk` and `Geostats-DEV-Admin-Fill-Missing-Cache-Details.gsk`, storing their sync cursor in `GeostatsDEVImportSync.xml` so dev and production installs do not collide.
+
+The import panel compares the user's downloaded version against `GSAK_IMPORT_SCRIPT_VERSION` (`1.16`) in `apps/api/src/collector/collector.controller.ts` and shows an update banner when a newer macro is available. Bump that constant whenever the macro changes.
+
+### Browser helper
+
+The web app provides a userscript helper (current version `2.17.0`, defined by `MYSTERY_USERSCRIPT_VERSION` in `apps/web/lib/mystery-userscript.ts`) for your signed-in Geocaching.com browser session. It supports:
+
+- Importing mystery listings, puzzle text, hints, and image links to Geostats (`Alt+Shift+G` or **Import to Geostats** on a cache page) and syncing corrected coordinates and personal cache notes.
+- Preparing route Pocket Queries on Geocaching.com and transferring finished downloads back into Travel.
+- Adding visible caches from Geocaching.com map markers or search results into your Cache library.
+
+The Mysteries page and Data hub detect the installed helper version and show an update banner when it is behind `MYSTERY_USERSCRIPT_VERSION`.
+
+### Collector scripts
+
+`apps/tools` includes Playwright scripts for browser-assisted collection. Create a collector token under **Settings -> Profile -> Computer access tokens** and pass it with `--token <collector-token>` or the `GEOSTATS_COLLECTOR_TOKEN` environment variable. Pass `--server <url>` when targeting a remote API instead of a local server.
+
+- `corepack pnpm collect-owner-logs -- --token <collector-token>` collects received logs for your hides.
+- `corepack pnpm --filter @geostats/tools collect-project-gc-finder-countries -- --token <collector-token>` collects Project-GC finder-country statistics.
+
+## Travel planner and outings
+
+### Planning an outing
+
+1. Import **My Finds** so Travel excludes caches you already logged, then import GPX or Pocket Query ZIP files as **Cache list** into **Cache library** (`/library`).
+2. In **Travel planner** (`/travel`), choose **Along a route**, set a corridor width, and search. OSRM receives the start, finish, and via coordinates. Add intermediate towns or stops and recalculate to compare drives. **Avoid stops** excludes caches within 5 km of a place.
+3. For a route Pocket Query (requires Geocaching Premium and browser helper 2.17.0+), click **Create Pocket Query** for the selected drive (repeat per leg on long drives). The helper keeps a local draft for 30 minutes, attaches the route KML on Geocaching.com's [routes page](https://www.geocaching.com/my/userroutes.aspx), and fills selected English query settings when you open **Create Pocket Query of Route**. Keep the generated query name so Travel can match it (pending routes are remembered locally for 14 days).
+4. When the query is ready on [Pocket Queries](https://www.geocaching.com/pocket/), click **Import into Geostats** beside the download. The helper transfers files up to 25 MB locally between tabs, imports them as a cache list, and recalculates the drive. For larger files or blocked transfers, upload the file manually and recalculate.
+5. Under **Browse individual sections**, open suggested sections on Geocaching.com, use the browser helper to **Review visible caches** or **Add to cache library** (up to 100 entries at a time; existing records are skipped), and mark sections reviewed.
+6. Compare routes using your library and solved mysteries. Known disabled and archived caches are excluded. Route scores count unfound matches, adding 5 points per distinct stat gap and 2 points per solved unfound mystery. The shortlist spreads up to 100 stops across the drive; lock stops to keep them across recalculations.
+7. Save the stops to your account. For offline field use, download the GPX before leaving and open the web app while online so the offline reader is cached.
+
+### Outings
+
+Open **Outings** (`/outings`) for:
+
+- **Calendar.** Shows missing calendar days, including February 29, alongside scheduled trips and goal reminders.
+- **Trips.** Groups finds by date (extend the end date for multi-day trips) and exports square PNG summaries for Trips and Year in Review without individual cache names, notes, photos, coordinates, or routes.
+- **Journal.** Stores private entries, optional resized photos, DNF logs (redeemed automatically by a find on or after the attempt date), and supply checklists (one item per line). Journal entries are included in account backups; dashboard layout, pinned pages, recent caches, saved map views, and supply checkmarks stay local to the device.
+- **Data quality.** Flags records for review. Event, DNF, and listing checks inspect up to 2,500 unfound map records.
+- **Groups.** Invitation-code groups where members share GC codes, votes, updates, and self-reported finds. Each member's map renders using their own imported listings and solved coordinates. Groups are live shared records and are excluded from personal backups.
+- **Challenge checkers.** Filter saved checkers by status. **Almost there** means every unmet rule has reached at least 80% of its numerical target. **Completed** requires qualification plus an imported find on the linked cache.
+
+## Mysteries and AI solver journal
+
+### Capturing listings without partner API access
+
+`GET /mysteries/lookup/:gcCode` requires Geostats sign-in and checks only trusted catalog metadata plus the requesting user's imported data. It never fetches restricted Geocaching.com listings from the server. If the code is unknown, the API returns `MYSTERY_BROWSER_IMPORT_REQUIRED`. If the cache is already known to the user but lacks puzzle text, the API returns a normal response with `cache.listingComplete: false`. Clients check both paths before opening on-device WebView capture on mobile or directing the user to the browser helper on web.
+
+Your Geocaching session stays on your device. Capture reads cache-page content only, never cookies, passwords, tokens, or browser storage. Refreshing a listing preserves existing solutions, notes, clues, images, and attempts.
+
+### AI agent API
+
+An AI job on any computer can read and update your Mystery workspace without your account password. Create a revocable token under **Settings -> Profile -> Computer access tokens** and send it as `Authorization: Bearer <token>`.
+
+- `GET /agent/mysteries` lists synchronized mysteries with notes, clues, tried entries, and planned entries.
+- `GET /agent/mysteries/:gcCode` returns one solver context.
+- `POST /agent/mysteries/:gcCode/attempts` creates or updates an attempt atomically.
+- `DELETE /agent/mysteries/:gcCode/attempts/:attemptId` deletes one entry by ID.
+- `PUT /agent/mysteries/:gcCode/notes` updates the Solution and Field notes boxes. Send `{"solution":"text"}` and/or `{"fieldNotes":"text"}` to replace, or include `"mode":"append"` to append (`{"notes":"text"}` still maps to Solution for older clients).
+
+Example `POST /agent/mysteries/:gcCode/attempts` body:
+
+```json
+{
+  "kind": "approach",
+  "answer": "Try ROT13 on the cache title",
+  "state": "planned",
+  "note": "Different from the Caesar shifts already tested",
+  "source": "garage-pc-agent"
+}
+```
+
+Valid kinds are `approach`, `keyword`, and `coordinate`. Valid states are `planned`, `wrong`, `correct`, and `unchecked`. Coordinate entries require numeric `latitude` and `longitude`, and optionally accept `finalLatitude` and `finalLongitude`. Reposting the same approach, keyword, or coordinate updates its state instead of creating a duplicate.
+
+## Authentication and administration
+
+Geostats uses Clerk by default for web and mobile sign-in. After verifying a Clerk session, the API links it to the local `User` record and issues Geostats' own cookie or bearer token so internal user IDs and application data stay stable.
+
+The web app reads auth configuration from `GET /auth/config` at runtime, falling back to `NEXT_PUBLIC_AUTH_MODE` and `NEXT_PUBLIC_AUTH_PROVIDER_NAME` if that request fails.
 
 ### Clerk authentication
 
-Each installation can use its own Clerk application. The Clerk app ID and keys
-used for one deployment are not part of the repository. People using a hosted
-Geostats instance simply sign up through that instance; people self-hosting
-Geostats should create or select their own Clerk application and configure its
-keys below.
-
-With the Clerk CLI, authenticate and link the checkout to your application:
+Each self-hosted deployment uses its own Clerk application. Authenticate and pull keys with the Clerk CLI, or copy them from the Clerk Dashboard:
 
 ```bash
 clerk auth login
@@ -134,10 +202,7 @@ clerk init --app <your-clerk-app-id>
 clerk env pull --instance dev
 ```
 
-Alternatively, copy the values from your Clerk Dashboard into the environment
-file. Never commit that file or share the secret key.
-
-Set the publishable key and API URL in the web container environment, and the secret key in the web and API container environments:
+Configure these variables across the API and web containers:
 
 ```env
 AUTH_MODE=clerk
@@ -150,25 +215,13 @@ CLERK_PUBLISHABLE_KEY=pk_live_or_pk_test_...
 CLERK_AUTHORIZED_PARTIES=https://geostats.example.com
 ```
 
-`CLERK_JWT_KEY` is optional. If set, the API verifies Clerk session tokens with
-that public key instead of discovering the instance JWKS. The web and mobile
-clients exchange their Clerk session token at `/auth/clerk/exchange` and
-`/auth/mobile/clerk`, respectively. The API also returns `CLERK_PUBLISHABLE_KEY`
-from its public `/auth/config` endpoint so a mobile client can use the Clerk
-application configured by the selected Geostats server.
+`CLERK_JWT_KEY` is optional; when set, the API verifies Clerk tokens locally with that public key instead of fetching JWKS. Web clients exchange tokens at `/auth/clerk/exchange` and mobile clients at `/auth/mobile/clerk`. The API returns `CLERK_PUBLISHABLE_KEY` from `/auth/config` so the mobile app works with any self-hosted server's Clerk instance.
 
-Password registration and sign-in remain available when `AUTH_MODE=password` is
-selected explicitly. Clerk is the default production mode. To migrate an existing
-password account, sign in with Clerk using the same verified primary email and
-enter the previous Geostats password when prompted. This keeps the account data
-and retires its password and collector tokens. Generate new collector tokens
-after linking. The security update also retires credentials on accounts linked
-by the earlier migration flow and requires existing sessions to sign in again.
-Sign-out revokes the current Geostats session when the API can be reached.
+Password registration and sign-in remain available when `AUTH_MODE=password` is set explicitly. Existing password accounts can migrate to Clerk by signing in with the same verified primary email and confirming the previous password; migration keeps account data and retires the old password and collector tokens. Sign-out revokes the current Geostats session when the API is reachable.
 
 ### Development authentication
 
-For local Docker development where you want the app to boot without signing in, enable dev auth and recreate the web container with its new environment:
+For local Docker development without a sign-in prompt:
 
 ```env
 AUTH_MODE=dev
@@ -178,93 +231,53 @@ DEV_AUTH_EMAIL=dev@local.geostats
 DEV_AUTH_USERNAME=dev
 ```
 
-With those values, opening a protected web page redirects through `/auth/dev`, creates the development user if needed, sets the session cookie, and returns to the page. Keep `NEXT_PUBLIC_DEV_AUTO_LOGIN=false` outside development.
+Opening a protected web route redirects through `/auth/dev`, creates the dev user if needed, and sets the session cookie. Keep `NEXT_PUBLIC_DEV_AUTO_LOGIN=false` outside development.
 
 ### Admin console
 
-The web app includes a small admin console at `/admin`. It is protected by the API. Configure administrators with the comma-separated `ADMIN_USER_IDS` environment variable, using existing immutable database user IDs. `ADMIN_EMAILS` no longer grants privileges in any authentication mode, including when the deployment switches providers. Migrate existing administrators by looking up their trusted account IDs in the `users` database table and setting `ADMIN_USER_IDS`. In development mode, the configured `DEV_AUTH_EMAIL` is also allowed so the local account can inspect the console. Admins can review platform totals, service health, recent imports, user activity, retry failed imports, rebuild an individual user's stats snapshot, and review cache references that still need shared metadata.
+The admin console lives at `/admin` and is enforced by the API. Grant admin access by setting `ADMIN_USER_IDS` to a comma-separated list of immutable database user IDs from the `users` table (`ADMIN_EMAILS` does not grant privileges). In development mode, `DEV_AUTH_EMAIL` is also granted access.
 
-The missing-cache panel provides an admin-only GSAK connector for unresolved caches. Shared enrichment requires a confirmed public listing and original listing coordinates. Premium listings and caches with corrected coordinates remain available through personal imports. The catalog migration removes previously shared details whose access restrictions were unknown. Cache codes and private imports are preserved, and administrators can enrich public listings again. Download the admin connector again after upgrading because the migration retires its previous credentials.
+Admins can inspect platform totals, service health, recent imports, and user activity, retry failed imports, rebuild a user's stats snapshot, and enrich unresolved public cache references using the admin-only GSAK connector (shared enrichment requires a confirmed public listing with original coordinates; premium listings and corrected coordinates remain private to personal imports).
 
-## AI mystery solver journal
+## Data portability and integrations
 
-An AI job on any computer can read and update the same Mystery workspace without sharing the user's password. Create a revocable token under **Settings → Profile → Computer access tokens**, then send it as `Authorization: Bearer <token>`.
+### Account backup, restore, and deletion
 
-- `GET /agent/mysteries` lists synchronized mysteries with notes, clues, tried entries, and not-yet-tried entries.
-- `GET /agent/mysteries/:gcCode` gets one solver context.
-- `POST /agent/mysteries/:gcCode/attempts` atomically creates or updates an entry.
-- `DELETE /agent/mysteries/:gcCode/attempts/:attemptId` deletes one entry by its id (listed by the GET endpoints).
-- `PUT /agent/mysteries/:gcCode/notes` writes the Solution box and the Field notes box. Send `{"solution":"text"}` and/or `{"fieldNotes":"text"}` to replace them, or add `"mode":"append"` to append without wiping existing text (`{"notes":"text"}` still works as Solution for older clients).
+Download a server-independent JSON backup from **Settings -> Profile -> Back up or move account data** and restore it into any Geostats server.
 
-Example body:
+The v2 `geostats-portable-data` format includes your geocaching profile, finds and log text, hides and received logs, trackable history, personal cache library and metadata, corrected coordinates, finder-country stats, stat snapshots, owned mystery workspaces, saved account trips, private journal entries, and challenge checker definitions. Version 1 backups can still be restored. Matching trips and checkers on the destination account take precedence, and restored checkers start private.
 
-```json
-{
-  "kind": "approach",
-  "answer": "Try ROT13 on the cache title",
-  "state": "planned",
-  "note": "Different from the Caesar shifts already tested",
-  "source": "garage-pc-agent"
-}
-```
+If a backup exceeds the destination upload limit, the web app restores core account data and referenced caches first, then uploads standalone library listings in smaller batches. Use **Travel -> Review browser trips** before backing up to move browser-only trips into your account.
 
-Kinds are `approach`, `keyword`, and `coordinate`. States are `planned` (not tried), `wrong`, `correct`, and `unchecked`. Coordinate entries use numeric `latitude` and `longitude`; an optional solved result uses `finalLatitude` and `finalLongitude`. Reposting the same approach, keyword, or coordinate updates its state instead of creating a duplicate, making it safe for several solver jobs to coordinate through the journal.
+Password hashes, OAuth links, sessions, collector tokens, object-storage keys, Mystery sharing grants, and live Groups stay on the original server. Restoring never changes the destination account's email or username.
 
-## Data portability
+Authenticated endpoints:
 
-Every signed-in user can download a server-independent JSON backup from **Settings → Profile → Back up or move account data** and import it into an account on another Geostats server.
+- `GET /portability/limits` returns the active upload byte limit.
+- `GET /portability/export` downloads the JSON archive.
+- `POST /portability/import` imports a multipart `file` upload (50 MiB hard max, optionally lowered with `PORTABILITY_MAX_BYTES`). The API spools uploads to temporary disk and processes one archive at a time per process.
+- `DELETE /portability/account` permanently deletes the authenticated account and queues uploaded objects for removal after receiving `{"confirmation":"DELETE"}`.
 
-The version 2 `geostats-portable-data` format includes the geocaching profile, finds and log text, hides and received logs, trackable history, personal cache library and associated metadata, corrected coordinates, finder-country statistics, stat snapshots, owned mystery workspaces, saved account trips, and challenge checker definitions. Version 1 backups can still be restored. Restore updates matching records for the original categories. Geostats rebuilds statistics from the restored records when they are next requested. Matching trips and checkers on the destination account take precedence. Restored checkers start private and receive a new link when published.
+### World Traveler sync
 
-Use **Travel → Review browser trips** to move trips kept in the current browser into your account before backing up. On Android, opening Travel while connected caches the account trips for offline access. Keep original uploads separately. Account backups include standalone library entries and private journal entries. When the JSON file exceeds the destination upload limit, the web app restores the account and its referenced caches first, then uploads standalone listings in smaller batches. Each part commits separately. Retry the same file if interrupted. The main account data and each individual listing must fit the upload limit.
+Under **Settings -> Profile -> World Traveler sync**, you can generate, rotate, or revoke a read-only token for the visited-countries feed:
 
-Password hashes, OAuth links, login sessions, collector tokens, object-storage keys, and Mystery sharing grants stay on their original server. The export includes account identity only as informational metadata and never changes the destination account's email or username.
+- `GET /integrations/world-traveler/status`
+- `POST /integrations/world-traveler/token`
+- `DELETE /integrations/world-traveler/token`
+- `GET /integrations/world-traveler/visited-countries` (Bearer token auth; supports `ETag` / `If-None-Match` and `sinceRevision` for `304 Not Modified`, plus optional `includeVisitDates=1` and `excludeVisitDatesFor=<ISO2>`).
 
-The authenticated endpoints are:
+## Deployment
 
-- `GET /portability/export` — download the current version of the JSON archive.
-- `POST /portability/import` — upload the archive in a multipart `file` field (50 MiB hard maximum, optionally lowered with `PORTABILITY_MAX_BYTES`). The API spools uploads to temporary disk and processes one archive at a time per API process.
-- `DELETE /portability/account` — permanently delete the authenticated account and its data after sending `{"confirmation":"DELETE"}`. Uploaded objects are removed through a durable retry queue.
+### Docker Compose
 
-## Docker Compose
+The web, API, and GSAK gateway ports bind to `127.0.0.1` by default. If a reverse proxy or Cloudflare Tunnel reaches the host over a LAN, set `WEB_BIND_ADDRESS=0.0.0.0` and `API_BIND_ADDRESS=0.0.0.0`, and restrict those ports with the host firewall.
 
-The local Compose workflow is described in [Local Setup](#local-setup). The
-Compose file includes a one-shot `migrate` service, so fresh databases run
-Prisma migrations before `api`, `worker`, and `web` start.
+### Dockhand
 
-The web and API ports bind to `127.0.0.1` by default. If the reverse proxy or
-Cloudflare Tunnel runs on another trusted machine, set
-`WEB_BIND_ADDRESS=0.0.0.0` and `API_BIND_ADDRESS=0.0.0.0` so it can reach them
-over the LAN, and restrict the configured web and API ports (3000 and 3001 by
-default) with the host firewall.
+Use `docker-compose.dockhand.yml` and paste the variables from `.env.dockhand.example` into Dockhand's environment editor.
 
-### Upgrading from MinIO to Garage
-
-MinIO's community Docker images were discontinued upstream, so the stack now
-uses Garage (`dxflrs/garage:v2.4.1`, multi-arch `amd64`/`arm64`) for
-S3-compatible object storage. Existing deployments need a one-time update:
-
-1. Add the new variables to `.env` (or the Dockhand environment editor) and
-   remove `MINIO_ROOT_USER`/`MINIO_ROOT_PASSWORD`:
-   `GARAGE_RPC_SECRET`, `GARAGE_ADMIN_TOKEN`, `S3_ACCESS_KEY_ID`
-   (`GK` + 32 hex chars), `S3_SECRET_ACCESS_KEY` (64 hex chars).
-   `S3_ENDPOINT` becomes `http://garage:3900`. See `.env.example` for the
-   `openssl` commands that generate each value.
-2. Start the stack: `docker compose up -d`. Garage auto-creates the layout,
-   access key, and bucket on first boot — no manual init step.
-3. Optional cleanup: the old `minio-data` volume is orphaned and can be
-   removed (`docker volume rm <project>_minio-data`) once the new stack is
-   healthy.
-
-Note: objects stored in MinIO are not migrated. Completed imports already live
-in the database and are unaffected; only retrying a pre-migration *failed*
-import will miss its original file — re-upload it instead.
-
-## Dockhand
-
-For Dockhand, use `docker-compose.dockhand.yml` as the Compose file and paste the environment values from `.env.dockhand.example` into Dockhand's environment editor.
-
-Before deploying, replace these public URLs with the real URLs from your Dockhand host or reverse proxy:
+Replace the public URLs and all `change-this-*` secrets before deploying:
 
 ```env
 WEB_ORIGIN=https://geostats.example.com
@@ -272,54 +285,22 @@ API_ORIGIN=https://geostats-api.example.com
 NEXT_PUBLIC_API_URL=https://geostats-api.example.com
 ```
 
-Then replace all `change-this-*` secrets in the env file. Mark these as secrets in Dockhand if you use its secret toggle:
-
-```text
-POSTGRES_PASSWORD
-REDIS_PASSWORD
-GARAGE_RPC_SECRET
-GARAGE_ADMIN_TOKEN
-S3_ACCESS_KEY_ID
-S3_SECRET_ACCESS_KEY
-JWT_SECRET
-COLLECTOR_TOKEN_ENCRYPTION_KEY
-CLERK_SECRET_KEY
-```
-
-Generate the Garage/S3 values with:
+Generate Garage/S3 secrets with:
 
 ```bash
-openssl rand -hex 32         # GARAGE_RPC_SECRET
-openssl rand -base64 32      # GARAGE_ADMIN_TOKEN
-echo -n "GK$(openssl rand -hex 16)"  # S3_ACCESS_KEY_ID
-openssl rand -hex 32         # S3_SECRET_ACCESS_KEY
+openssl rand -hex 32                   # GARAGE_RPC_SECRET
+openssl rand -base64 32                # GARAGE_ADMIN_TOKEN
+echo -n "GK$(openssl rand -hex 16)"    # S3_ACCESS_KEY_ID
+openssl rand -hex 32                   # S3_SECRET_ACCESS_KEY
 ```
 
-For a Git-backed Dockhand stack that builds this repo, keep:
+Mark `POSTGRES_PASSWORD`, `REDIS_PASSWORD`, `GARAGE_RPC_SECRET`, `GARAGE_ADMIN_TOKEN`, `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY`, `JWT_SECRET`, `COLLECTOR_TOKEN_ENCRYPTION_KEY`, and `CLERK_SECRET_KEY` as secrets in Dockhand.
 
-```env
-GEOSTATS_IMAGE_PREFIX=geostats
-GEOSTATS_IMAGE_TAG=dockhand
-```
+Keep `GEOSTATS_IMAGE_PREFIX=geostats` and `GEOSTATS_IMAGE_TAG=dockhand` for Git-backed builds, or point them at prebuilt GHCR images (`ghcr.io/owner/repo` and a `release-YYYYMMDD-HHMMSS-utc` tag).
 
-To deploy prebuilt GitHub Container Registry images instead, set:
+### GitHub Container Images
 
-```env
-GEOSTATS_IMAGE_PREFIX=ghcr.io/owner/repo
-GEOSTATS_IMAGE_TAG=release-YYYYMMDD-HHMMSS-utc
-```
-
-Set `NEXT_PUBLIC_API_URL` and the public auth settings in the `web` container environment when deploying prebuilt images. Recreate the container after changing them. The login page reads auth mode and provider name from the API at runtime.
-
-The Dockhand Compose file includes a one-shot `migrate` service, so fresh databases run Prisma migrations before `api`, `worker`, and `web` start.
-
-## GitHub Container Images
-
-Publish a stable GitHub Release for a commit on `main` with a tag in the
-format `release-YYYYMMDD-HHMMSS-utc`, for example
-`release-20260613-173045-utc`. This starts the **Docker Images** workflow,
-which builds the tagged commit for `linux/amd64` and `linux/arm64` and
-publishes its images to GitHub Container Registry:
+Publishing a stable GitHub Release on `main` with a tag matching `release-YYYYMMDD-HHMMSS-utc` triggers the **Docker Images** workflow, building `linux/amd64` and `linux/arm64` images for:
 
 ```text
 ghcr.io/OWNER/REPO/api:<tag>
@@ -327,416 +308,115 @@ ghcr.io/OWNER/REPO/worker:<tag>
 ghcr.io/OWNER/REPO/web:<tag>
 ```
 
-Each successful image build publishes `sha-<commit>`. The final
-**Publish matching release images** job waits for all three builds to succeed,
-then uses their image digests to publish the GitHub Release tag for all three
-images. It updates `latest` after publishing all three release tags.
+Each service build pushes `sha-<commit>`. After all three succeed, the final publishing job tags all three with the release tag and updates `latest`. Manual runs from `main` also generate a shared timestamp tag and update `latest`; manual runs from other branches publish commit tags only. Pin deployments to the shared release tag from the workflow's **Ready to deploy** summary rather than `latest`.
 
-You can still run **Docker Images** manually. A run from `main` generates a
-shared timestamp tag and updates `latest`. A manual build from another branch
-publishes only the commit tags.
+The web image reads deployment config at request time rather than baking values in at build time. Set `NEXT_PUBLIC_API_URL`, `NEXT_PUBLIC_AUTH_MODE`, `NEXT_PUBLIC_AUTH_PROVIDER_NAME`, `NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY`, `CLERK_SECRET_KEY`, and `NEXT_PUBLIC_DEV_AUTO_LOGIN` on the `web` container and recreate it when values change. Only the public settings are sent to the browser.
 
-Deploy only after the final job succeeds. Its **Ready to deploy** summary
-provides the shared tag and deployment commands. Registry tag updates are not
-atomic across images; a failed publishing job may leave partial tags. Keep
-using the previous successful release until publishing succeeds, and pin all
-services to the shared release tag instead of `latest`.
-
-The web image is independent of deployment configuration. GitHub Actions does
-not embed an API address or Clerk keys. Set these environment variables on each
-web container, including when using the prebuilt `latest` image:
-
-- `NEXT_PUBLIC_API_URL` — browser-accessible API URL, such as
-  `https://geostats-api.example.com`.
-- `NEXT_PUBLIC_AUTH_MODE` — fallback login mode; keep aligned with API `AUTH_MODE`.
-- `NEXT_PUBLIC_AUTH_PROVIDER_NAME` — fallback provider label; defaults to `Clerk`.
-- `NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY` — your Clerk application's publishable key.
-- `CLERK_SECRET_KEY` — the same application's secret key, used only by the server.
-- `NEXT_PUBLIC_DEV_AUTO_LOGIN` — defaults to `false`; enable only for development.
-
-The existing `NEXT_PUBLIC_` names are retained for compatibility, but these
-values are read at runtime. Only the explicitly listed public settings are
-sent to the browser. The secret key is never included in that configuration.
-Changing settings requires recreating the container, not rebuilding the image.
-Both Compose files pass the settings to the web container. Each installation
-must also configure its own API origins, CORS, and Clerk allowed domains.
-
-The root layout renders at request time so the initial HTML and Clerk provider
-use the container settings rather than values captured during the image build.
-This disables full-page prerendering for web routes and adds server rendering
-work on each request. Static JavaScript, CSS, and images remain cacheable.
-
-To verify configuration bootstrapping in a real browser, run:
+To verify runtime web config bootstrapping with Playwright:
 
 ```bash
 corepack pnpm --filter @geostats/web exec playwright install chromium
 corepack pnpm --filter @geostats/web test:runtime-browser
 ```
 
-The check builds once without deployment settings, then starts two production
-servers with different runtime API URLs, public Clerk keys, and auth modes. It
-checks initial HTML, the first browser API request, and the resulting login UI
-without contacting a real API or Clerk application.
-
-On deployment hardware, set the image prefix and pull the prebuilt app images before starting Compose:
+Pull and start prebuilt images on a server:
 
 ```bash
-export GEOSTATS_IMAGE_PREFIX="ghcr.io/OWNER/REPO"
-export GEOSTATS_IMAGE_TAG="release-20260613-173045-utc"
+export GEOSTATS_IMAGE_PREFIX="ghcr.io/owner/repo"
+export GEOSTATS_IMAGE_TAG="release-20261213-224508-utc"
 docker compose pull api worker web
 docker compose up -d
 ```
 
-PowerShell:
+Log in with `docker login ghcr.io` first if the packages are private.
 
-```powershell
-$env:GEOSTATS_IMAGE_PREFIX = "ghcr.io/OWNER/REPO"
-$env:GEOSTATS_IMAGE_TAG = "release-20260613-173045-utc"
-docker compose pull api worker web
-docker compose up -d
+### Raspberry Pi
+
+Geostats runs on 64-bit Raspberry Pi OS (Pi 4 or Pi 5, 4 GB RAM or more recommended). 32-bit OS releases are unsupported.
+
+Pull the prebuilt `linux/arm64` images from GHCR instead of building on the Pi:
+
+1. Install Docker Engine with the Compose plugin and copy `docker-compose.yml` and your `.env` onto the Pi.
+2. Set `GEOSTATS_IMAGE_PREFIX`, `GEOSTATS_IMAGE_TAG`, and `IMPORT_WORKER_CONCURRENCY=1` in `.env`.
+3. Set `NEXT_PUBLIC_API_URL` to an address reachable from your browser (such as `http://192.168.1.50:3001`, not `localhost`), and set `WEB_BIND_ADDRESS=0.0.0.0` and `API_BIND_ADDRESS=0.0.0.0` if accessing over LAN.
+4. Run `docker compose pull` followed by `docker compose up -d`.
+
+## Mobile app
+
+The Expo app lives in `apps/mobile` (current version `0.3.1`). It covers Dashboard, Map, Field Hub, Statistics, Logbook, Goals, Friends, FTF, Hides, Milestones, Mysteries, Travel (with offline account-trip caching), Trackables, Scratch map, Challenge checkers, Upload, Data hub, and Profile.
+
+### Sharing and on-device capture
+
+- **Share links to Mysteries.** From the Geocaching app, choose **Share -> Geostats** (or paste a Geocaching link or GC code in **Add from Geocaching**). Unknown codes or listings without puzzle text open in an on-device WebView (`react-native-webview`) so you can sign in and capture the page without sending credentials to the server.
+- **Share GPX and ZIP files (Android).** Choose **Share -> Geostats** for GPX or ZIP files. The local inbox holds up to 50 MiB per file and 256 MiB total across restarts until you review and confirm the import.
+- **Bulk mystery GPX import.** Expand **Import a GPX file** on Mysteries to import Unknown/Mystery caches from a GPX under 10 MB, respecting the 500 owned-mystery sync limit while preserving existing solutions, notes, clues, images, and attempts.
+- **AI sharing.** Tap **Share with AI** or **Copy for AI** inside a mystery to export cache details, clues, notes, and previous attempts.
+
+### Local development
+
+- By default, mobile targets the Android emulator host alias `http://10.0.2.2:3001`.
+- To target a remote API instead, copy `apps/mobile/.env.example` to `apps/mobile/.env` and set:
+
+```env
+EXPO_PUBLIC_API_URL=https://geostats-api.example.com
+EXPO_PUBLIC_WEB_URL=https://geostats.example.com
+EXPO_PUBLIC_GOOGLE_MAPS_ANDROID_API_KEY=your-google-maps-android-api-key
 ```
 
-Replace `OWNER/REPO` with the lowercase GitHub repository path. If the package visibility is private, log in first:
+Google Maps on Android requires a native rebuild after adding or changing `EXPO_PUBLIC_GOOGLE_MAPS_ANDROID_API_KEY`.
+
+### Clerk setup for mobile
+
+In your Clerk instance, enable the Native API and add `clerk://com.hampu.geostats.hosted-callback` to allowed redirect URLs. `CLERK_AUTHORIZED_PARTIES` continues to restrict browser origins, while `/auth/mobile/clerk` accepts verified native tokens without an `azp` browser-origin claim.
+
+### EAS builds and GitHub Mobile Release
+
+`eas.json` defines `preview` (sideloadable `.apk`) and `production` (Play Store `.aab`) profiles:
 
 ```powershell
-docker login ghcr.io
+corepack pnpm mobile:build:apk
+corepack pnpm mobile:update:preview
+corepack pnpm mobile:build:aab
 ```
 
-## Raspberry Pi
+Preview builds reuse the EAS-managed Android signing key and increment the version code remotely so new APKs update in place. Do not reset EAS Android credentials. OTA updates deliver compatible JS, styling, and asset changes; native plugin, permission, SDK, or map-key changes require a new binary build.
 
-The app runs on a 64-bit Raspberry Pi (Pi 4 or Pi 5 with 64-bit Raspberry Pi
-OS, 4 GB RAM or more recommended). 32-bit OS releases are not supported:
-several images only publish 64-bit (`arm64`) variants.
+The **Mobile Release** GitHub Actions workflow supports three manual dispatch modes:
 
-Do not build on the Pi unless you have to — the Next.js and NestJS builds are
-slow and memory-hungry there. The prebuilt multi-arch (`linux/amd64`,
-`linux/arm64`) images from GitHub Container Registry are the faster path:
+- `preview-release` (default, any branch): runs an Android emulator startup smoke test on the candidate APK, publishes the APK as a GitHub prerelease, and pushes the matching preview OTA update.
+- `production-update` (`main` only): publishes a JS/assets OTA update to production builds.
+- `play-internal` (`main` only): builds an `.aab` and submits it to Google Play internal testing.
 
-1. Install Docker Engine with the Compose plugin on the Pi, then copy
-   `docker-compose.yml` and your `.env` file onto it. Start from `.env.example`
-   and replace every `replace-with-*` secret.
-2. Point the stack at the prebuilt images, either in `.env` or exported in the
-   shell:
+Before running the workflow for the first time:
 
-   ```env
-   GEOSTATS_IMAGE_PREFIX=ghcr.io/nebularc18/geostats
-   GEOSTATS_IMAGE_TAG=release-YYYYMMDD-HHMMSS-utc
-   ```
+1. Create `mobile-preview` and `mobile-production` GitHub environments and add `EXPO_TOKEN` to both.
+2. Configure `EXPO_PUBLIC_API_URL`, `EXPO_PUBLIC_MOBILE_AUTH_REDIRECT_URI`, and `EXPO_PUBLIC_GOOGLE_MAPS_ANDROID_API_KEY` in EAS for `preview` and `production` (restrict the Maps key to the Android package and signing certificate in Google Cloud).
+3. For `play-internal`, upload a Google Play service-account key to EAS submit credentials.
 
-   Replace the placeholder with the shared tag for `api`, `worker`, and `web`
-   from the successful publishing job's **Ready to deploy** summary.
-3. On memory-constrained boards, lower the import concurrency:
+## Useful commands
 
-   ```env
-   IMPORT_WORKER_CONCURRENCY=1
-   ```
+Install workspace dependencies before running host commands. API, worker, and database commands require their environment variables exported on the host (Docker `.env` files use container hostnames).
 
-4. If the container packages are private, log in first with
-   `docker login ghcr.io`.
-5. Pull and start. Pull first so Compose uses the prebuilt images instead of
-   building locally:
-
-   ```bash
-   docker compose pull
-   docker compose up -d
-   ```
-
-   The one-shot `migrate` service runs Prisma migrations before `api` and
-   `worker` start.
-
-Two Pi-specific caveats:
-
-- Set `NEXT_PUBLIC_API_URL` in the web container to an address reachable by
-  your browser, such as `http://192.168.1.50:3001`. `localhost` refers to the
-  browser's own machine. The same prebuilt image supports any API address
-  without a new GitHub build.
-- The web and API ports bind to `127.0.0.1` by default. To reach the Pi over
-  the LAN, set `WEB_BIND_ADDRESS=0.0.0.0` and `API_BIND_ADDRESS=0.0.0.0` and
-  restrict ports 3000 and 3001 with the host firewall (see
-  [Docker Compose](#docker-compose)).
-
-## Import Workflow
-
-1. Sign in with the configured provider or register a local password account.
-2. Create a geocaching profile with your GC username and optional home coordinates.
-3. Upload a `.gpx` My Finds/My Hides file or a `.zip` Pocket Query.
-4. The API stores the original file in Garage (S3-compatible) and queues a BullMQ import job.
-5. The worker parses GPX data, upserts cache metadata, stores finds when found-log data is present, and recalculates stats.
-6. The web and mobile dashboards, statistics, import history, and maps read from
-   the API.
-
-## Useful Commands
-
-Install workspace dependencies before running these commands. API, worker, and
-database commands run on the host only when their required environment variables
-are exported; the `.env` values supplied for Compose use container hostnames.
-
-```powershell
+```bash
 corepack pnpm build
 corepack pnpm lint
 corepack pnpm test
 corepack pnpm typecheck
 corepack pnpm db:generate
 corepack pnpm db:migrate
+corepack pnpm db:seed
 corepack pnpm --filter @geostats/api dev
 corepack pnpm --filter @geostats/worker dev
 corepack pnpm --filter @geostats/web dev
 corepack pnpm mobile:start
+corepack pnpm mobile:release:check
+corepack pnpm collect-owner-logs -- --token <collector-token>
 ```
 
-## Mobile
+## Architecture notes
 
-The Expo app lives in `apps/mobile`.
-
-The quickest way to add a mystery on your phone is **Geocaching → Share → Geostats**. Geostats opens Mysteries and looks up the shared cache. You can also paste an official Geocaching link or GC code in **Add from Geocaching**. Existing caches open without replacing any saved work. Shared links remain pending while you sign in and complete onboarding.
-
-Geostats does not require or use Geocaching API partner access. For a new GC code, the phone app opens the cache in an on-device browser. Sign in on Geocaching there if needed. The listing imports automatically when its name, coordinates, and description are available, or you can tap **Import this page**. Puzzle text, hints as shown, and image links are included for AI sharing. Sign-in and membership restrictions remain in effect; the app never invents missing coordinates.
-
-The Geocaching session stays on the phone. The capture reads cache-page content, not cookies, passwords, tokens, or browser storage. Only the selected cache data is saved through your existing private mystery sync. On the web, enter a GC code to open its Geocaching page and use **Import to Geostats** from the browser helper. The helper also supports **Alt+Shift+G** on a cache page. Review and confirm the proposed listing changes in Geostats. Refreshing a listing preserves existing solutions, notes, clues, and attempts.
-
-For bulk imports, expand **Import a GPX file** and tap **Choose GPX file**. Use a downloaded Geocaching GPX or an extracted Pocket Query GPX. Mystery/Unknown caches, published coordinates, puzzle text, and hints are imported. For existing owned mysteries, a nonempty GPX description refreshes puzzle text and new hints are added. Solutions, notes, clues, images and attempts are preserved. Shared puzzles are unchanged. Files must be under 10 MB; listings that exceed the account sync limit are skipped. Bulk import waits for account sync to load and uses only the remaining space within the 500 owned-mystery limit. Excess entries are reported and are not queued for endless sync retries.
-
-Open a mystery and tap **Share with AI** to choose an installed app from the phone's share menu, or **Copy for AI** to copy and paste. Both include cache details, clues, notes, and previous attempts. Attach puzzle images separately.
-
-Text and URL sharing requires mobile version **0.3.0** or later and the API containing `GET /mysteries/lookup/:gcCode`. Android file sharing requires a new native **0.3.1** build. An OTA update alone cannot register the additional file types. Android accepts text, URL, GPX and ZIP shares; the iOS build includes a text/URL share extension. Paste and copy do not depend on incoming-share support.
-
-- By default it targets the Android emulator alias `http://10.0.2.2:3001`, so a local `expo start` works against a local API without extra config.
-- To point a device or Expo Go session at the hosted API instead, set `EXPO_PUBLIC_API_URL=https://geostats-api.hampusek.com` before starting Expo.
-
-### Cache data without partner API access
-
-Geostats will not have approved Geocaching API partner access. This permanent constraint is recorded in `AGENTS.md`. Features must work with GPX/Pocket Query files, GSAK imports, browser-helper capture, or the user's own on-device browser session. No consumer keys, partner OAuth, shared Geocaching account, or server-side session cookies are required.
-
-`GET /mysteries/lookup/:gcCode` requires Geostats sign-in and reads trusted catalog metadata plus only the requesting user's imported data. It does not fetch restricted listings remotely. An unknown code returns `MYSTERY_BROWSER_IMPORT_REQUIRED`, which opens the on-device capture flow. A known code without puzzle text also opens browser capture on the phone. The server receives the captured cache through existing mystery sync.
-
-The native phone build includes `react-native-webview` for on-device capture. This needs a new native app build, rather than an OTA update to an older binary. The web browser helper includes puzzle text and image links. Coordinate and field-note sync require helper version 2.12.0 or later. Keep the initiating Mysteries tab open until sync finishes. Premium-only listings remain available only when the user's Geocaching session has access. If Geocaching blocks an embedded browser or requires an unsupported sign-in method, use a GPX or the browser helper.
-
-### Android production builds
-
-The repo now includes EAS build profiles in `eas.json`:
-
-- `preview`: installs as a downloadable `.apk`
-- `production`: builds a Play Store `.aab`
-
-Before building, create `apps/mobile/.env` from `apps/mobile/.env.example` and set your public API URL:
-
-```powershell
-Copy-Item apps/mobile/.env.example apps/mobile/.env
-```
-
-```env
-EXPO_PUBLIC_API_URL=https://api.example.com
-EXPO_PUBLIC_GOOGLE_MAPS_ANDROID_API_KEY=your-google-maps-android-api-key
-```
-
-The Android map and scratch map screens require a Google Maps SDK for Android API key. After adding or changing `EXPO_PUBLIC_GOOGLE_MAPS_ANDROID_API_KEY`, rebuild and reinstall the Android app; a JS reload will not update the native manifest value.
-
-Then log into Expo and build:
-
-```powershell
-corepack pnpm mobile:build:apk
-```
-
-That produces an installable Android APK you can download and sideload onto your phone.
-
-Preview builds reuse the EAS-managed Android signing key and remotely increment the Android version code. Each new APK can therefore update the previous installation without uninstalling it. Do not replace or reset the Android credentials in EAS, because Android rejects an in-place update signed with a different key. After installing a preview APK with OTA updates enabled, compatible JavaScript, styling, and asset-only revisions can be delivered over the air:
-
-```powershell
-corepack pnpm mobile:update:preview
-```
-
-The app checks for a compatible revision when it starts, downloads it, and offers to restart. Changes to Expo SDK packages, native plugins, permissions, maps configuration, or other native code still require a new APK build.
-
-For Play Store submission instead:
-
-```powershell
-corepack pnpm mobile:build:aab
-```
-
-The mobile app uses Clerk's hosted Account Portal and exchanges the resulting
-session token with `/auth/mobile/clerk`. The Expo Clerk config plugin is already
-included in the app config. The selected Geostats server supplies its public
-Clerk publishable key through `/auth/config`, so the same mobile build can
-connect to different self-hosted Clerk applications.
-
-Enable the Native API in that Clerk instance and authorize the mobile callback
-`clerk://com.hampu.geostats.hosted-callback` in its redirect URL settings. These
-settings belong to each server's Clerk instance; distributing an APK does not
-configure them automatically.
-
-`CLERK_AUTHORIZED_PARTIES` continues to restrict browser session origins. The
-mobile token exchange also checks any origin present in a signed token, while
-allowing native tokens without an `azp` browser-origin claim. Signature and token
-expiry verification apply to both exchanges. Verification failures log a reason
-code on the API without logging tokens or claims.
-
-### GitHub mobile releases
-
-The **Mobile Release** workflow in GitHub Actions provides three manually selected release paths. `preview-release` is the default and handles both preview distribution paths with one button:
-
-- `preview-release`: creates an installable APK for first-time users and manual native updates, attaches it to a GitHub prerelease, and publishes the same compatible JavaScript/assets revision to installed preview apps over the air. Its deployment and workflow summary link directly to the download page.
-- `production-update`: publishes a JavaScript/assets update to installed production builds.
-- `play-internal`: builds an Android App Bundle and submits it to Google Play internal testing.
-
-Preview publication now requires an Android emulator smoke test of the candidate APK. The test checks fresh launch and reopening, and preserves screenshots and logcat on failure. A failing startup blocks both the downloadable prerelease and the preview OTA update. The release configuration check also resolves React and React DOM from the app, Expo, and Clerk module scopes; their versions must match exactly. Root pnpm overrides keep transitive renderers on the declared React version.
-
-Preview releases may be dispatched from any branch. `production-update` and
-`play-internal` are accepted only when dispatched from `main`.
-
-Android does not allow a sideloaded app to silently replace its installed APK. The automatic part of `preview-release` therefore covers JavaScript, styling, and asset changes. Changes to native packages, plugins, permissions, or Android configuration require the user to install the new APK from the release page; use Google Play distribution when automatic native-binary updates are required.
-
-Configure the following before the first workflow run:
-
-1. Create GitHub environments named `mobile-preview` and `mobile-production`. Require approval on `mobile-production` if production releases should be gated.
-2. Add an Expo access token as the `EXPO_TOKEN` secret to both environments.
-3. In the EAS project, define `EXPO_PUBLIC_API_URL`, `EXPO_PUBLIC_MOBILE_AUTH_REDIRECT_URI`, and `EXPO_PUBLIC_GOOGLE_MAPS_ANDROID_API_KEY` for the `preview` and `production` environments. Values embedded in a mobile app are public; restrict the Google Maps key to the Android package and signing certificate in Google Cloud.
-4. Preserve the signing identity of existing preview installs by retaining the Android credentials already managed by EAS. Do not generate or select a replacement key.
-5. For `play-internal`, create the Play Console app and upload a Google Play service-account key to the Android app's EAS submit credentials.
-
-The repository does not contain signing keystores or service-account credentials. Preview and production signing credentials and Play submission credentials remain managed by EAS.
-
-After a successful `preview-release` run, open the repository's **Releases**
-page in GitHub and select the newest **Geostats Mobile ... Preview** prerelease.
-Expand **Assets** in the GitHub mobile app, then tap the `.apk` file. Failed
-builds do not create a release.
-
-## Architecture Notes
-
-- The API is the source of truth for accounts, imported cache records, and
-  calculated statistics. Web and mobile clients never read from Prisma
-  directly.
-- User-owned records are scoped through user or owner relations. Cache metadata
-  is user-scoped by the `(user_id, gc_code)` pair.
-- Cache coordinates are stored as scalar latitude/longitude and as a PostGIS geography point.
-- Object storage uses S3-compatible environment variables (Garage by default in Compose) so it can be replaced with cloud S3 later.
-- The mobile app uses the same API contracts and shared packages as web.
-
-## Planning an outing
-
-1. Import **My Finds** so Travel can exclude caches you have logged. In
-   **Cache library**, import GPX or Pocket Query ZIP files as **Cache list**.
-   Several files can be reviewed together. Each GC code has one record per
-   account. The update date describes your record, not a live listing check.
-2. With GSAK connector 1.15, run the macro manually to choose normal sync,
-   unfound caches, the active filter, the whole database or a library refresh.
-   Refresh sends database batches but only updates existing library entries.
-   Library modes omit user notes and skip log sync. One-click sync continues
-   to use the normal finds, hides and trackable workflow.
-3. In **Travel planner**, choose **Along a route**, set the corridor width
-   and search. You can plan with an empty library. OSRM receives the start,
-   finish and via coordinates. It may return just one route. Add towns,
-   overnight stops or scenic places in order and recalculate to compare
-   another drive. Avoid stops excludes caches within 5 km of a place.
-   Road exclusions depend on routing support.
-4. For a route Pocket Query, sign in to Geocaching with Premium, install
-   browser helper 2.17.0 or later and reload Travel. Choose **Create Pocket
-   Query** for the selected drive. Repeat for each leg on long drives.
-   The helper keeps a local draft valid for 30 minutes. On the [routes
-   page](https://www.geocaching.com/my/userroutes.aspx), choose **Upload a
-   Route**. The helper attaches a KML file of the displayed route. If needed,
-   download the KML in Travel and choose the file manually. Preview the
-   route and save privately. In the same tab choose **Your Created Routes**
-   and **Create Pocket Query of Route**, then **Fill query settings**.
-   Check the route, radius, filters, schedule and delivery before submitting.
-   The helper recognizes selected English controls and lists what it filled.
-   Set other fields manually. Dismiss the helper to remove the draft.
-   Keep the generated query name so the helper can match it later.
-   Travel remembers the route and filters for this account in this browser
-   for 14 days from setup. You can close the tab. Use **Forget** to remove
-   a pending route if you decide against submitting it.
-
-   When notified, open [Pocket Queries](https://www.geocaching.com/pocket/)
-   and select **Pocket Queries Ready for Download**. Click **Import into
-   Geostats** beside the matching download. Allow the Travel tab to open.
-   The helper transfers the file locally between tabs. Geostats imports the
-   GPX or ZIP as a cache list and recalculates the drive after processing.
-   For an interrupted import, use **Check import** under **Pending Pocket
-   Queries**. If the button is missing or the browser blocks the transfer,
-   choose the downloaded file there instead. The shortcut supports up to
-   25 MB. For larger files use the regular import page and recalculate.
-5. Under **Browse individual sections**, open the suggested section on
-   Geocaching.com. Travel prioritizes unreviewed sections with no matches,
-   then those without recent matches. Use **Mark reviewed and continue** to
-   move on, or choose any section under **Route coverage**.
-   Install the linked browser helper and sign in to Geocaching. Open a map
-   marker or search results and choose **Review visible caches**. For a
-   code without coordinates, open the listing, scroll to the coordinates
-   and choose **Add to cache library**. Confirm up to 100 entries at a time.
-   Only visible names, codes and coordinates go to the library. Existing
-   records are skipped. Keep Travel open in the same browser. The selected
-   drive refreshes after new additions. Use **Recalculate** if browser
-   storage is disabled or after a file import. For bulk imports, **Route
-   coverage** suggests Pocket Query centres and radii. Review marks and
-   remembered preferences stay on this device for your account.
-6. Compare routes using matches from your imports and solved mysteries.
-   Results exclude known disabled and archived caches. A section with no
-   matches may still contain caches. Route scores count unfound matches,
-   add five points per distinct gap and two per solved unfound mystery.
-   Route counts cover all matches. The shortlist spreads up to 100 stops
-   across the drive. Lock stops to retain them when they remain eligible.
-   **Suggest stops** estimates time, distance and gaps. Verify current access
-   before leaving.
-7. Save the selected stops. For offline use, download the GPX before leaving
-   and visit the web app while online to install the offline reader. Reopen
-   the GPX on an offline launch. Checkmarks reset on reload.
-
-## Outings
-
-- **Calendar** shows missing days, including February 29. Schedule trips and
-  reminders in the journal. Goal deadlines are reminders you set yourself.
-- **Trips** groups finds by imported date. Extend the end date for a multi-day
-  outing. Lines follow log order and distances are straight-line estimates.
-  **Year in review** and Trips export a square PNG without names of individual
-  caches, notes, photos, coordinates or routes.
-- **Journal** stores private entries and optional resized photos. DNFs are
-  redeemed by a find on or after the attempt date. Use one supply per line.
-  Journal entries are included in account backups. Dashboard layout, pinned
-  pages, recent caches, saved map views and supply checkmarks are device-local.
-- **Data quality** flags records for review. A repeat find is not necessarily a
-  duplicate. Event, DNF and listing checks use the map's unfound sample of up
-  to 2,500 records. Travel searches the geographic subset of the full import.
-- **Groups** uses invitation codes. Anyone with the code can join. Members see
-  usernames, shared GC codes, votes, posted updates and self-reported finds.
-  Each member's map uses their own available listings and solved coordinates.
-  Groups are live shared records and are excluded from personal backups.
-- Run saved **Challenge checkers** to filter by progress. Almost there means
-  every unmet rule has at least 80% of its numerical requirement. Completed
-  requires qualification and an imported find on the linked cache.
-
-Apply migration `000052_field` before using the updated API. The deployment
-command is `pnpm --filter @geostats/db db:deploy`.
-
-### GSAK connector setup and updates
-
-GSAK sync is manual. The connector launches a desktop application and can close it after syncing, so Geostats never schedules it in the background.
-
-On the Windows PC running GSAK, download the connector from Imports, open the
-`.gsk` file, and choose **Install the macro**. Then click **Import from GSAK** in
-Geostats and allow the browser to open GSAK if prompted. The first import runs a
-full sync, and later clicks use Quick sync. Starting with connector 1.16,
-updates keep the last successful sync position for the same Geostats account,
-Geocaching account and GSAK database. Keep the local GSAK settings file
-when updating. GSAK closes after a successful
-button-launched import. To choose Full sync again, run the macro from GSAK.
-
-Development deployments (`NODE_ENV=development` or `AUTH_MODE=dev`) use
-`Geostats-DEV-Import.gsk` and `Geostats-DEV-Admin-Fill-Missing-Cache-Details.gsk`.
-Their descriptions start with DEV. The launch link targets the DEV macro and
-the sync cursor lives in `GeostatsDEVImportSync.xml`. Production names stay
-unchanged. Download and install each connector from its own server. Set
-`GSAK_IMPORT_ORIGIN` to the gateway address reachable from the Windows PC,
-using the standard HTTP port for GSAK 9 compatibility.
-
-The GSAK import panel compares the version last downloaded by the user with
-`GSAK_IMPORT_SCRIPT_VERSION` in `apps/api/src/collector/collector.controller.ts`.
-Bump that constant whenever the user-facing macro changes; it also sets the
-macro's `MacVersion`. Older downloads and connectors with an unknown version
-show an update banner. Downloading the current connector clears the banner.
-Open the downloaded file to install the update before using the import button.
-
-The Mysteries page also detects the installed Geocaching browser helper and
-shows an update banner when its version is older than `MYSTERY_USERSCRIPT_VERSION`
-in `apps/web/lib/mystery-userscript.ts`. Bump that constant when the helper changes.
-Legacy helpers that advertise note support but do not report a version also get
-an update notice. The banner clears when the current helper is active after
-installation and a page reload.
+- The API is the single source of truth for accounts, imported cache records, and calculated statistics. Web and mobile clients never query Prisma directly.
+- User-owned records are scoped by user or owner relations; private cache metadata is scoped by `(user_id, gc_code)`.
+- Cache coordinates are stored both as scalar latitude/longitude columns and as a PostGIS geography point.
+- Object storage uses standard S3-compatible environment variables (Garage by default in Compose) so any S3 provider can be substituted.
+- Web and mobile share API contracts and types from `packages/shared`.
