@@ -68,12 +68,30 @@ export async function refreshRules<T extends SourceRule>(
             item,
           ]),
         );
+        // A title-only capture can inherit a saved GUID only when the date
+        // and title identify exactly one record, regardless of capture order.
+        const byDateAndTitle = new Map<string, string | null>();
+        for (const [key, item] of previous) {
+          const identity =
+            item.date_discovered + ":" + item.title.toLowerCase();
+          byDateAndTitle.set(
+            identity,
+            byDateAndTitle.has(identity) ? null : key,
+          );
+        }
         const merged = entries.map((row) => {
           const title = String(row.title);
           const guid = String(row.souvenir_guid || "").toLowerCase();
           const titleKey = title.toLowerCase();
           // Older captures may have only a title. Upgrade them on first GUID capture.
-          const key = guid && previous.has(guid) ? guid : titleKey;
+          let key = guid && previous.has(guid) ? guid : titleKey;
+          if (!guid) {
+            const match = byDateAndTitle.get(
+              row.date_discovered + ":" + titleKey,
+            );
+            if (match === null) throw new Error("Ambiguous souvenir history");
+            key = match ?? titleKey;
+          }
           const old = previous.get(key);
           if (
             old &&

@@ -121,3 +121,21 @@ test("only verified empty lists may remove every bookmark", async () => {
   }));
   assert.deepEqual(next.bookmarkCodes, []);
 });
+
+test("title-only refresh keeps the GUID for a unique title and date and rejects ambiguity", async () => {
+  const saved = { ...first, souvenir_guid: "a", pgc_group: "Special" };
+  const input = (souvenirs: (typeof saved)[]) => [
+    { ...rule, data: JSON.stringify({ souvenirs }) },
+  ];
+  const read = async () => ({ rows: { first } });
+  const [next] = await refreshRules(input([saved]), read);
+  assert.deepEqual(JSON.parse(next.data).souvenirs, [saved]);
+  await assert.rejects(
+    refreshRules(input([saved, { ...saved, souvenir_guid: "b" }]), read),
+    /Ambiguous/,
+  );
+  await assert.rejects(
+    refreshRules(input([{ ...saved, date_discovered: "2025-02-01" }]), read),
+    /incomplete/,
+  );
+});

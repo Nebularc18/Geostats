@@ -46,6 +46,7 @@ test("extension scopes alarms and closes only its own background tab", async () 
   let alarm: number | null = null;
   const opened: string[] = [];
   const closed: number[] = [];
+  let status = "active";
   const chrome = {
     runtime: {
       id: "extension",
@@ -64,7 +65,7 @@ test("extension scopes alarms and closes only its own background tab", async () 
         opened.push(opts.url);
         return { id: 123 };
       },
-      sendMessage: async (id: number) => id === 123,
+      sendMessage: async (id: number) => (id === 123 ? status : undefined),
       remove: (id: number) => closed.push(id),
     },
   };
@@ -100,6 +101,12 @@ test("extension scopes alarms and closes only its own background tab", async () 
   events.message({ done: true }, { ...sender, tab: { id: 456 } });
   await settle();
   assert.equal(closed.length, 0);
+  status = "stopped";
+  events.alarm({ name: "checker-refresh" });
+  await settle();
+  assert.deepEqual(closed, [123]);
+  assert.deepEqual(opened, [sender.url, sender.url]);
+  closed.length = 0;
   events.message({ done: true, due: null }, sender);
   await settle();
   assert.deepEqual(closed, [123]);
@@ -108,6 +115,7 @@ test("extension scopes alarms and closes only its own background tab", async () 
 
 test("the content script forwards schedule changes and completion from the runner", () => {
   const origin = "https://geo.example";
+  let ping!: () => string | undefined;
   const observers: (() => void)[] = [];
   const attributes = new Map<string, string>();
   const messages: { due?: number | null; done?: boolean }[] = [];
@@ -129,7 +137,21 @@ test("the content script forwards schedule changes and completion from the runne
     setTimeout() {},
     chrome: {
       runtime: {
-        onMessage: { addListener() {} },
+        onMessage: {
+          addListener(
+            listener: (
+              message: object,
+              sender: object,
+              respond: (status: string) => void,
+            ) => void,
+          ) {
+            ping = () => {
+              let response: string | undefined;
+              listener({ running: true }, {}, (value) => (response = value));
+              return response;
+            };
+          },
+        },
         sendMessage: (msg: object) => messages.push({ ...msg }),
       },
     },
@@ -138,6 +160,10 @@ test("the content script forwards schedule changes and completion from the runne
   attributes.set("data-geostats-next-refresh", "123456789");
   observers[0]();
   observers[0]();
+  attributes.set("data-geostats-refresh-running", "true");
+  assert.equal(ping(), "active");
+  attributes.delete("data-geostats-refresh-running");
+  assert.equal(ping(), "stopped");
   attributes.set("data-geostats-next-refresh", "off");
   observers[0]();
   attributes.set("data-refresh-settled", "true");

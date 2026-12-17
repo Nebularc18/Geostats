@@ -16,7 +16,7 @@ export function schedulerFiles(origin: string) {
   const manifest = {
     manifest_version: 3,
     name: "Geostats checker scheduler",
-    version: "1.0.1",
+    version: "1.0.2",
     description:
       "Wake Geostats for daily checker updates while this browser is running.",
     permissions: ["alarms", "storage"],
@@ -47,7 +47,9 @@ async function wake() {
   if (typeof runnerId==="number") {
     // A long batch can still be active when the fallback alarm fires.
     try {
-      if(await chrome.tabs.sendMessage(runnerId,{running:true})) return;
+      const status=await chrome.tabs.sendMessage(runnerId,{running:true});
+      if(status==="active") return;
+      if(status==="stopped") await chrome.tabs.remove(runnerId);
     } catch { /* The tab was closed or navigated away. */ }
   }
   const tab = await chrome.tabs.create({url:runner,active:false});
@@ -84,8 +86,10 @@ if(location.origin===appOrigin){
   new MutationObserver(publish).observe(root,{attributes:true,attributeFilter:["data-geostats-next-refresh"]});
   publish();
   if(location.pathname==="/checker-refresh"){
+    const running=()=>root.hasAttribute("data-geostats-refresh-running");
     chrome.runtime.onMessage.addListener((message,sender,respond)=>{
-      if(message.running) respond(location.pathname==="/checker-refresh");
+      if(message.running && location.href===appOrigin+"/checker-refresh")
+        respond(running()?"active":"stopped");
     });
     const finish=()=>{
       if(location.pathname!=="/checker-refresh")return;
@@ -96,8 +100,8 @@ if(location.origin===appOrigin){
     });
     observer.observe(root,{attributes:true,attributeFilter:["data-refresh-settled"]});
     if(root.hasAttribute("data-refresh-settled"))finish();
-    // A batch can include multiple 15-minute captures. Only time out startup.
-    setTimeout(()=>{if(previous===undefined)finish();},20*60000);
+    // A batch can include multiple 15-minute captures. Leave active work alone.
+    setTimeout(()=>{if(!running())finish();},20*60000);
   }
 }
 `;

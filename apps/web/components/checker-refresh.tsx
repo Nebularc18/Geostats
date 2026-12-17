@@ -159,6 +159,10 @@ export function CheckerRefreshScheduler() {
       if (controller || suspended) return;
       const run = new AbortController();
       controller = run;
+      document.documentElement.setAttribute(
+        "data-geostats-refresh-running",
+        "true",
+      );
       try {
         const work = async () => {
           if (
@@ -193,6 +197,10 @@ export function CheckerRefreshScheduler() {
         nextAttempt = Date.now() + 3600000;
       } finally {
         controller = undefined;
+        if (mounted)
+          document.documentElement.removeAttribute(
+            "data-geostats-refresh-running",
+          );
         if (!run.signal.aborted) {
           schedule();
           window.dispatchEvent(new Event("geostats-refresh-settled"));
@@ -224,6 +232,7 @@ export function CheckerRefreshScheduler() {
     const timer = window.setInterval(start, 60000);
     return () => {
       mounted = false;
+      document.documentElement.removeAttribute("data-geostats-refresh-running");
       window.clearTimeout(first);
       window.clearInterval(timer);
       window.removeEventListener(changeEvent, change);
