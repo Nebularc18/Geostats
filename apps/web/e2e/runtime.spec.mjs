@@ -310,7 +310,7 @@ test("Geocaching helper update banner detects legacy and outdated helpers and cl
   await page.evaluate(() => document.documentElement.setAttribute("data-geostats-note-batch-support", "1"));
   await expect(banner).toBeVisible();
   await expect(banner).toContainText("Your helper does not report its version");
-  await expect(banner.getByRole("link", { name: "Update browser script" })).toHaveAttribute("href", `/mysteries/tampermonkey.user.js?v=${latestVersion}`);
+  await expect(banner.getByRole("link", { name: "Update browser script" })).toHaveAttribute("href", "/mysteries/tampermonkey.user.js");
   await page.evaluate(() => document.documentElement.setAttribute("data-geostats-helper-version", "2.8.0"));
   await expect(banner).toContainText("Your helper is version 2.8.0");
   // Only a helper reporting the current installed version clears the notice.

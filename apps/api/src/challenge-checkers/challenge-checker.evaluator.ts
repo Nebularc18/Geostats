@@ -1,3 +1,4 @@
+import { countryNameKey } from "@geostats/shared";
 import { cacheTypeIdentity, cacheTypeLabel } from "./cache-type-catalog";
 import { geocacheAttributeLabel } from "./geocache-attribute-catalog";
 
@@ -48,6 +49,7 @@ export type CountriesRule = {
   excludedGcCodes: string[];
   excludeSelf: boolean;
   bookmarkExclusionsUnavailable: boolean;
+  bookmarkCodes?: string[];
 };
 
 export type MonthlyAttributeRule = {
@@ -83,6 +85,7 @@ export type AlphabetRule = {
 };
 
 export type ChallengeRule =
+  | import("./project-gc-runtime").ScriptRule
   | { type: "TOTAL_FINDS"; minimum: number }
   | { type: "CACHE_TYPE"; cacheTypeId: string; cacheTypeLabel: string; minimum: number }
   | { type: "LOCATION"; field: "country" | "region" | "county"; value: string; country?: string; region?: string; minimum: number }
@@ -130,6 +133,7 @@ export type RuleResult = {
   passed: boolean;
   current: number;
   required: number;
+  progressFraction?: number;
   label: string;
   detail: string;
   evidence: Array<{ date: string; gcCode: string; name: string }>;
@@ -168,6 +172,15 @@ export function sameLocationText(left: string | null | undefined, right: string)
   const rightTrimmed = right.trim();
   if (TEXT_COLLATOR.compare(leftTrimmed, rightTrimmed) === 0) return true;
   return TEXT_COLLATOR.compare(normalizeLocationName(leftTrimmed), normalizeLocationName(rightTrimmed)) === 0;
+}
+
+export function sameCountry(left: string | null | undefined, right: string) {
+  return left != null && countryNameKey(left) === countryNameKey(right);
+}
+
+export function coordinateNumber(value: unknown) {
+  if (value == null || typeof value === "boolean" || String(value).trim() === "") return NaN;
+  return Number(value);
 }
 
 function loggedCalendarKey(find: CheckerFind) {
@@ -211,11 +224,11 @@ function rawText(...values: unknown[]): string | null {
   return null;
 }
 
-function favoritePoints(find: CheckerFind) {
+export function importedFavoritePoints(find: CheckerFind) {
   const extension = rawCacheExtension(find.cache.raw);
   const value = rawText(extension["groundspeak:favorite_points"], extension["groundspeak:favorites"], extension.favorite_points, extension.favorites, extension.favpoints);
   const number = Number(value);
-  return Number.isFinite(number) ? number : 0;
+  return value !== null && Number.isFinite(number) ? number : null;
 }
 
 function projectGcFilterMatches(filter: ProjectGcFindFilter, find: CheckerFind) {
@@ -224,9 +237,9 @@ function projectGcFilterMatches(filter: ProjectGcFindFilter, find: CheckerFind) 
   const cacheTypeId = find.cache.cacheType ? cacheTypeIdentity(find.cache.cacheType).id : null;
   const visitDate = loggedEvidenceDate(find);
   const hiddenDate = find.cache.hiddenDate?.toISOString().slice(0, 10);
-  const latitude = Number(find.cache.latitude);
-  const longitude = Number(find.cache.longitude);
-  return inLocationList(find.cache.country, filter.countries) &&
+  const latitude = coordinateNumber(find.cache.latitude);
+  const longitude = coordinateNumber(find.cache.longitude);
+  return (!filter.countries || filter.countries.some((country) => sameCountry(find.cache.country, country))) &&
     inLocationList(find.cache.region, filter.regions) &&
     inLocationList(find.cache.county, filter.counties) &&
     (!filter.cacheTypeIds || cacheTypeId !== null && filter.cacheTypeIds.includes(cacheTypeId)) &&
@@ -244,7 +257,7 @@ function projectGcFilterMatches(filter: ProjectGcFindFilter, find: CheckerFind) 
     (filter.maxLongitude === undefined || Number.isFinite(longitude) && longitude < filter.maxLongitude);
 }
 
-export function attributesFromRaw(raw: unknown): Array<{ id: string; label: string }> {
+export function attributesFromRaw(raw: unknown, positive = true): Array<{ id: string; label: string }> {
   const extension = rawCacheExtension(raw);
   const rawAttributes = extension["groundspeak:attributes"]?.["groundspeak:attribute"] ?? extension.attributes?.attribute;
   const attributes = rawAttributes == null ? [] : Array.isArray(rawAttributes) ? rawAttributes : [rawAttributes];
@@ -252,7 +265,8 @@ export function attributesFromRaw(raw: unknown): Array<{ id: string; label: stri
     if (!value || typeof value !== "object") return [];
     const attribute = value as Record<string, unknown>;
     const included = rawText(attribute.inc, attribute["@_inc"]);
-    if (included === "0" || included?.toLocaleLowerCase() === "false") return [];
+    const negative = attribute.inc === false || attribute["@_inc"] === false || included === "0" || included?.toLocaleLowerCase() === "false";
+    if (positive === negative) return [];
     const id = rawText(attribute.id, attribute["@_id"]);
     if (!id) return [];
     return [{ id, label: rawText(attribute.text, attribute["#text"]) ?? geocacheAttributeLabel(id) ?? `Attribute ${id}` }];
@@ -277,12 +291,20 @@ function bestFindStreak(finds: CheckerFind[]) {
 const MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
 const WEEKDAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
 
-export function evaluateChallenge(rules: ChallengeRule[], finds: CheckerFind[], options: { locationMatch?: (rule: Extract<ChallengeRule, { type: "LOCATION" }>, find: CheckerFind) => boolean } = {}) {
+export function evaluateChallenge(rules: ChallengeRule[], finds: CheckerFind[], options: { scriptPassed?: boolean; locationMatch?: (rule: Extract<ChallengeRule, { type: "LOCATION" }>, find: CheckerFind) => boolean } = {}) {
   const results: RuleResult[] = rules.map((rule) => {
     let current = 0;
     let label = "";
     let matchingFinds: CheckerFind[] = [];
-    if (rule.type === "TOTAL_FINDS") {
+    if (rule.type === "PROJECT_GC_SCRIPT") {
+      if (options.scriptPassed === undefined) throw new Error("Missing script verdict");
+      return {
+        rule: { type: rule.type, script: "", config: "" }, passed: options.scriptPassed,
+        current: Number(options.scriptPassed), required: 1, label: rule.data ? "Custom Project-GC script (user-supplied snapshot)" : "Custom Project-GC script",
+        detail: options.scriptPassed ? "Script conditions met." : "Script conditions not met.",
+        evidence: [], evidenceLimited: false
+      };
+    } else if (rule.type === "TOTAL_FINDS") {
       current = finds.length;
       matchingFinds = finds;
       label = "Total finds";
@@ -293,8 +315,8 @@ export function evaluateChallenge(rules: ChallengeRule[], finds: CheckerFind[], 
     } else if (rule.type === "LOCATION") {
       matchingFinds = finds.filter((find) => options.locationMatch
         ? options.locationMatch(rule, find)
-        : sameLocationText(find.cache[rule.field], rule.value) &&
-          (!rule.country || sameLocationText(find.cache.country, rule.country)) &&
+        : (rule.field === "country" ? sameCountry(find.cache.country, rule.value) : sameLocationText(find.cache[rule.field], rule.value)) &&
+          (!rule.country || sameCountry(find.cache.country, rule.country)) &&
           (!rule.region || sameLocationText(find.cache.region, rule.region)));
       current = matchingFinds.length;
       label = `Finds in ${[rule.value, rule.field === "county" ? rule.region : null, rule.field !== "country" ? rule.country : null]
@@ -345,7 +367,7 @@ export function evaluateChallenge(rules: ChallengeRule[], finds: CheckerFind[], 
       current = matchingFinds.length;
       label = `Terrain ${rule.rating.toFixed(1)} finds`;
     } else if (rule.type === "FAVORITE_POINTS") {
-      matchingFinds = finds.filter((find) => favoritePoints(find) >= rule.minimumFavoritePoints);
+      matchingFinds = finds.filter((find) => (importedFavoritePoints(find) ?? 0) >= rule.minimumFavoritePoints);
       current = matchingFinds.length;
       label = `Caches with at least ${rule.minimumFavoritePoints} Favorite points`;
     } else if (rule.type === "ATTRIBUTE") {
@@ -357,7 +379,7 @@ export function evaluateChallenge(rules: ChallengeRule[], finds: CheckerFind[], 
       current = matchingFinds.length;
       label = `Project-GC count: ${rule.filterLabel}`;
     } else if (rule.type === "COUNTRIES") {
-      const excluded = new Set(rule.excludedGcCodes.map((code) => code.trim().toUpperCase()));
+      const excluded = new Set([...rule.excludedGcCodes, ...(rule.bookmarkCodes ?? [])].map((code) => code.trim().toUpperCase()));
       // PGC.GetFinds applies tag filters before the Lua loop removes repeats.
       const filtered = finds.filter((find) => rule.filters.some((filter) => projectGcFilterMatches(filter, find)));
       const eligible = dedupedByCache(filtered).filter((find) =>
@@ -365,7 +387,7 @@ export function evaluateChallenge(rules: ChallengeRule[], finds: CheckerFind[], 
         !excluded.has(find.cache.gcCode.trim().toUpperCase()));
       const countries = new Map<string, CheckerFind[]>();
       for (const find of eligible) {
-        const country = find.cache.country!.trim();
+        const country = countryNameKey(find.cache.country!);
         const group = countries.get(country) ?? [];
         group.push(find);
         countries.set(country, group);
@@ -375,8 +397,9 @@ export function evaluateChallenge(rules: ChallengeRule[], finds: CheckerFind[], 
       matchingFinds = qualified.flatMap((group) => group.slice(0, rule.findsPerCountry));
       const passed = current >= rule.minimum && eligible.length >= rule.findsTotal;
       return {
-        rule, passed, current, required: rule.minimum,
-        label: `Countries with at least ${rule.findsPerCountry} finds (${rule.filterLabel})`,
+        rule: { ...rule, bookmarkCodes: undefined }, passed, current, required: rule.minimum,
+        progressFraction: Math.min(1, current / rule.minimum, eligible.length / rule.findsTotal),
+        label: `Countries with at least ${rule.findsPerCountry} finds (${rule.filterLabel})${rule.bookmarkCodes ? " · bookmark snapshot" : ""}`,
         detail: `${current.toLocaleString()} countries; ${rule.minimum.toLocaleString()} required. ${eligible.length.toLocaleString()} total finds; ${rule.findsTotal.toLocaleString()} required.${rule.bookmarkExclusionsUnavailable ? " Official Project-GC bookmark exclusions are unavailable and are not applied." : ""}`,
         evidence: matchingFinds.slice(0, MAX_EVIDENCE_ROWS).map((find) => ({ date: loggedEvidenceDate(find), gcCode: find.cache.gcCode, name: find.cache.name })),
         evidenceLimited: matchingFinds.length > MAX_EVIDENCE_ROWS
@@ -463,6 +486,11 @@ export function evaluateChallenge(rules: ChallengeRule[], finds: CheckerFind[], 
         passed,
         current,
         required: rule.minimumCaches,
+        progressFraction: Math.min(
+          1, current / rule.minimumCaches,
+          rule.minimumTotalAge ? totalAge / rule.minimumTotalAge : 1,
+          rule.minimumDifferentAges ? ages.size / rule.minimumDifferentAges : 1
+        ),
         label,
         detail,
         evidence: matchingFinds.slice(0, MAX_EVIDENCE_ROWS).map((find) => ({
@@ -480,7 +508,7 @@ export function evaluateChallenge(rules: ChallengeRule[], finds: CheckerFind[], 
       const filled = new Map<string, CheckerFind>();
       for (const find of eligible) {
         const raw = rule.field === "county" ? find.cache.county : find.cache.name;
-        const first = raw?.trim() ? Array.from(raw.trim())[0]!.toLocaleUpperCase() : null;
+        const first = raw?.trim() ? Array.from(raw.trim().normalize("NFC"))[0]!.toUpperCase() : null;
         if (!first || filled.has(first)) continue;
         filled.set(first, find);
       }
@@ -518,20 +546,21 @@ export function evaluateChallenge(rules: ChallengeRule[], finds: CheckerFind[], 
       current = complete.length;
       matchingFinds = complete.map(([, group]) => group[0]!);
       label = `Distinct calendar dates (${rule.filterLabel})`;
-      const passed = current >= rule.minimum ||
-        (rule.allowLeapDaySkip && rule.minimum === 366 && current === 365 && !leapComplete);
+      const skippedLeapDay = rule.allowLeapDaySkip && rule.minimum === 366 && !leapComplete;
+      const required = skippedLeapDay ? 365 : rule.minimum;
+      const passed = current >= required;
       const days: Record<string, number> = {};
       for (const [key, group] of byDate) days[key] = group.length;
       return {
         rule,
         passed,
         current,
-        required: rule.minimum,
-        label,
+        required,
+        label: skippedLeapDay ? `${label} (February 29 optional)` : label,
         calendar: { days, perDay: rule.perDay, allowLeapDaySkip: rule.allowLeapDaySkip },
         detail: passed
-          ? `${current.toLocaleString()} achieved; ${rule.minimum.toLocaleString()} required.`
-          : `${current.toLocaleString()} achieved; ${Math.max(rule.minimum - current, 0).toLocaleString()} more needed.`,
+          ? `${current.toLocaleString()} achieved; ${required.toLocaleString()} required.`
+          : `${current.toLocaleString()} achieved; ${Math.max(required - current, 0).toLocaleString()} more needed.`,
         evidence: matchingFinds.slice(0, MAX_EVIDENCE_ROWS).map((find) => ({
           date: loggedEvidenceDate(find),
           gcCode: find.cache.gcCode,
@@ -565,6 +594,6 @@ export function evaluateChallenge(rules: ChallengeRule[], finds: CheckerFind[], 
 
 export function proofText(username: string, name: string, result: ReturnType<typeof evaluateChallenge>) {
   const status = result.passed ? "qualifies" : "does not yet qualify";
-  const lines = result.rules.map((item) => `- ${item.label}: ${item.current}/${item.required} ${item.passed ? "✓" : "✗"}${item.rule.type === "COUNTRIES" ? ` ${item.detail}` : ""}`);
+  const lines = result.rules.map((item) => `- ${item.label}: ${item.current}/${item.required} ${item.passed ? "✓" : "✗"}${item.rule.type === "COUNTRIES" || item.rule.type === "BIRTHDAY" ? ` ${item.detail}` : ""}`);
   return [`${username} ${status} for “${name}”.`, ...lines, "Checked with Geostats using the user's imported find data."].join("\n");
 }

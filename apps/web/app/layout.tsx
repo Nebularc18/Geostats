@@ -1,3 +1,4 @@
+import { CheckerRefreshScheduler } from "../components/checker-refresh";
 import type { Metadata } from "next";
 import { ClerkProvider } from "@clerk/nextjs";
 import "flag-icons/css/flag-icons.min.css";
@@ -37,10 +38,10 @@ export default function RootLayout({ children }: Readonly<{ children: React.Reac
       <body>
         {clerkEnabled ? (
           <ClerkProvider publishableKey={runtimeConfig.clerkPublishableKey}>
-            <ClerkSessionGate>{children}</ClerkSessionGate>
+            <ClerkSessionGate><CheckerRefreshScheduler />{children}</ClerkSessionGate>
           </ClerkProvider>
         ) : (
-          children
+          <><CheckerRefreshScheduler />{children}</>
         )}
       </body>
     </html>

@@ -1,14 +1,17 @@
+import { parseCheckerData } from "./project-gc-data";
+import { GEOCACHE_ATTRIBUTE_LABELS } from "./geocache-attribute-catalog";
 import { BadRequestException, ConflictException, Injectable, NotFoundException, PayloadTooLargeException } from "@nestjs/common";
 import { countableFindWhere, personalCacheMetadata, Prisma } from "@geostats/db";
 import { randomBytes } from "node:crypto";
 import timezoneAt from "tz-lookup";
 import { PrismaService } from "../common/prisma.service";
-import { attributesFromRaw, ChallengeRule, evaluateChallenge, ProjectGcFindFilter, proofText, sameLocationText } from "./challenge-checker.evaluator";
+import { attributesFromRaw, ChallengeRule, evaluateChallenge, ProjectGcFindFilter, proofText, sameCountry, coordinateNumber, sameLocationText } from "./challenge-checker.evaluator";
 import { cacheTypeIdentity, cacheTypeOptions } from "./cache-type-catalog";
 import { BoundaryGeometry, GeographicBoundariesService, pointInBoundary } from "./geographic-boundaries";
-import { importProjectGcCountryScript, isProjectGcCountryScript, importProjectGcAlphabetScript, importProjectGcBirthdayScript, importProjectGcCalendarScript, importProjectGcMatrixScript, importProjectGcMonthlyScript, importProjectGcNumberScript, isProjectGcAlphabetScript, isProjectGcBirthdayScript, isProjectGcCalendarScript, isProjectGcMatrixScript, isProjectGcMonthlyScript, projectGcFilterLabel } from "./project-gc-importer";
+import { runScript, scriptRule, scriptSource } from "./project-gc-runtime";
+import { maskLua, importProjectGcCountryScript, isProjectGcCountryScript, importProjectGcAlphabetScript, importProjectGcBirthdayScript, importProjectGcCalendarScript, importProjectGcMatrixScript, importProjectGcMonthlyScript, importProjectGcNumberScript, isProjectGcAlphabetScript, isProjectGcBirthdayScript, isProjectGcCalendarScript, isProjectGcMatrixScript, isProjectGcMonthlyScript, projectGcFilterLabel } from "./project-gc-importer";
 
-type CheckerInput = { name?: unknown; gcCode?: unknown; description?: unknown; rules?: unknown };
+type CheckerInput = { expectedUpdatedAt?: unknown; name?: unknown; gcCode?: unknown; description?: unknown; rules?: unknown };
 
 const MAX_PUBLIC_FIND_HISTORY = 10_000;
 const MAX_FILTER_CHOICES = 256;
@@ -61,6 +64,10 @@ export function parseRules(value: unknown, { enforceComplexityLimits = true }: {
   const rules: ChallengeRule[] = value.map((candidate) => {
     if (!candidate || typeof candidate !== "object") throw new BadRequestException("Each rule must be an object");
     const rule = candidate as Record<string, unknown>;
+    if (rule.type === "PROJECT_GC_SCRIPT") {
+      if (value.length !== 1) throw new BadRequestException("Custom scripts must be the only rule.");
+      return scriptRule(rule.script, rule.config, rule.data);
+    }
     const usesMinimum = rule.type !== "MONTHLY_ATTRIBUTE" && rule.type !== "BIRTHDAY" && rule.type !== "ALPHABET";
     const minimum = Number(rule.minimum);
     if (usesMinimum && (!Number.isInteger(minimum) || minimum < 1 || minimum > 1_000_000)) {
@@ -160,7 +167,12 @@ export function parseRules(value: unknown, { enforceComplexityLimits = true }: {
       if (!Array.isArray(rule.excludedGcCodes) || rule.excludedGcCodes.length > MAX_FILTER_CHOICES || rule.excludedGcCodes.some((code) => typeof code !== "string" || !/^GC[A-Z0-9]{1,38}$/i.test(code))) throw new BadRequestException("Invalid excluded GC codes");
       if (rule.excludeSelf !== true) throw new BadRequestException("Country rules must exclude the challenge cache");
       if (typeof rule.bookmarkExclusionsUnavailable !== "boolean") throw new BadRequestException("Country rule must specify bookmark exclusion availability");
-      return { type: rule.type, minimum, findsPerCountry, findsTotal, filters, filterLabel: projectGcFilterLabel(filters), excludedGcCodes: rule.excludedGcCodes, excludeSelf: true, bookmarkExclusionsUnavailable: rule.bookmarkExclusionsUnavailable };
+      const bookmarkCodes = rule.bookmarkCodes;
+      if (bookmarkCodes !== undefined && (!Array.isArray(bookmarkCodes) || bookmarkCodes.length > 20000 ||
+        bookmarkCodes.some(code => typeof code !== "string" || !/^GC[A-Z0-9]{1,38}$/.test(code)))) {
+        throw new BadRequestException("Invalid country bookmark snapshot.");
+      }
+      return { type: rule.type, ...(bookmarkCodes ? { bookmarkCodes } : {}), minimum, findsPerCountry, findsTotal, filters, filterLabel: projectGcFilterLabel(filters), excludedGcCodes: rule.excludedGcCodes, excludeSelf: true, bookmarkExclusionsUnavailable: rule.bookmarkExclusionsUnavailable };
     }
     if (rule.type === "DISTINCT_TYPES") {
       if (minimum < 1 || minimum > 100) throw new BadRequestException("Distinct-types minimum must be between 1 and 100");
@@ -185,8 +197,8 @@ export function parseRules(value: unknown, { enforceComplexityLimits = true }: {
         return { month, minimum: entryMinimum };
       });
       const overallMinimum = Number(rule.overallMinimum);
-      if (!Number.isInteger(overallMinimum) || overallMinimum < 1 || overallMinimum > 12) {
-        throw new BadRequestException("Monthly overall minimum must be between 1 and 12");
+      if (!Number.isInteger(overallMinimum) || overallMinimum < 1 || overallMinimum > 12 || (enforceComplexityLimits && overallMinimum > months.length)) {
+        throw new BadRequestException("Monthly overall minimum must be between 1 and the number of configured months");
       }
       const attributeId = cleanOptionalText(rule.attributeId, "attributeId", 40);
       const attributeLabel = cleanOptionalText(rule.attributeLabel, "attributeLabel", 120);
@@ -328,7 +340,7 @@ export class ChallengeCheckersService {
       "Micro", "Small", "Regular", "Large", "Other", "Virtual",
       ...finds.map((find) => ({ ...find.cache, ...personalCacheMetadata(find.cache, find.cache.userData?.[0]?.raw) }).size?.trim()).filter((value): value is string => Boolean(value))
     ])].sort(compare);
-    const attributeMap = new Map<string, string>();
+    const attributeMap = new Map(Object.entries(GEOCACHE_ATTRIBUTE_LABELS));
     for (const find of finds) {
       for (const attribute of attributesFromRaw(find.cache.userData[0]?.raw)) attributeMap.set(attribute.id, attribute.label);
     }
@@ -337,6 +349,46 @@ export class ChallengeCheckersService {
   }
 
   importProjectGc(input: Record<string, unknown>) {
+    if (typeof input.script !== "string" || input.script.length > 275100) throw new BadRequestException("Paste a complete Lua checker.");
+    let script = input.script.trim();
+    let config = typeof input.config === "string" ? input.config.trim() : "";
+    // A separate label prevents a Lua table or an example in a comment being read as a tag.
+    const marker = /^TAG CONFIG:[ \t]*/im.exec(script);
+    if (marker) {
+      if (config) throw new BadRequestException("Provide the tag config only once.");
+      const bundled = script.slice(marker.index).match(/^TAG CONFIG:\s*(\{[\s\S]*\})$/i);
+      if (!bundled) throw new BadRequestException("Expected a JSON object after TAG CONFIG:");
+      config = bundled[1]!;
+      script = script.slice(0, marker.index).trim();
+    }
+    if (script.length > 250000 || config.length > 25000) throw new BadRequestException("Script or tag config too large.");
+    if (!config && /\.\s*config\b/.test(maskLua(script))) {
+      throw new BadRequestException("This script reads a separate tag config. Paste its JSON below or append TAG CONFIG: and the JSON on a new line. Use {} only for an empty tag.");
+    }
+    config ||= "{}";
+    if (input.data) {
+      if (isProjectGcCountryScript(script)) {
+        const imported = importProjectGcCountryScript(script, config);
+        const snapshot = parseCheckerData(input.data);
+        const codes = (snapshot?.bookmarks as Record<string, string[]> | undefined)?.BMAFMJR;
+        const rule = imported.rules[0]!;
+        if (!codes || !rule.bookmarkExclusionsUnavailable) throw new BadRequestException("Generic Country accepts a BMAFMJR snapshot only when bookmark exclusions are enabled.");
+        rule.bookmarkCodes = codes;
+        rule.bookmarkExclusionsUnavailable = false;
+        parseRules(imported.rules);
+        return { rules: imported.rules, summary: imported.summary.split(" Project-GC's")[0] + " Using the supplied BMAFMJR snapshot." };
+      }
+      return { rules: [scriptRule(script, config, input.data)], summary: "Custom Lua checker with a private data snapshot." };
+    }
+    try {
+      return this.translateProjectGc({ script, config });
+    } catch (error) {
+      if (!(error instanceof BadRequestException) || isProjectGcCountryScript(script) || !scriptSource.test(script)) throw error;
+      return { rules: [scriptRule(script, config, input.data)], summary: "Custom Lua checker using imported data." };
+    }
+  }
+
+  private translateProjectGc(input: Record<string, unknown>) {
     if (typeof input.script === "string" && isProjectGcCountryScript(input.script)) {
       return importProjectGcCountryScript(input.script, input.config);
     }
@@ -397,7 +449,10 @@ export class ChallengeCheckersService {
   }
 
   async update(userId: string, id: string, input: CheckerInput) {
-    await this.owned(userId, id);
+    const existing = await this.owned(userId, id);
+    if (input.expectedUpdatedAt !== undefined && existing.updatedAt.toISOString() !== input.expectedUpdatedAt) {
+      throw new ConflictException("Checker changed during refresh. Reload before retrying.");
+    }
     const data: Prisma.ChallengeCheckerUpdateInput = {};
     if (input.name !== undefined) {
       const name = cleanOptionalText(input.name, "name", 120);
@@ -413,8 +468,14 @@ export class ChallengeCheckersService {
     if (input.description !== undefined) data.description = cleanOptionalText(input.description, "description", 1000);
     if (input.rules !== undefined) data.rules = parseRules(input.rules) as unknown as Prisma.InputJsonValue;
     try {
-      return await this.prisma.challengeChecker.update({ where: { id }, data });
+      return await this.prisma.challengeChecker.update({
+        where: { id, userId, ...(input.expectedUpdatedAt !== undefined ? { updatedAt: existing.updatedAt } : {}) },
+        data
+      });
     } catch (error) {
+      if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2025") {
+        throw new ConflictException("Checker changed during refresh. Reload before retrying.");
+      }
       this.rethrowDuplicateCache(error);
       throw error;
     }
@@ -479,9 +540,10 @@ export class ChallengeCheckersService {
   private async run(checker: { id: string; userId: string; name: string; gcCode: string | null; description: string | null; rules: Prisma.JsonValue; publicSlug: string | null; publishedAt: Date | null; updatedAt: Date }, maximumFinds?: number) {
     // Revalidate stored rules before any history query: archives may contain old oversized rules.
     const rules = parseRules(checker.rules);
+    const custom = rules[0]?.type === "PROJECT_GC_SCRIPT" ? rules[0] : undefined;
     const workPerFind = ruleWork(rules);
     const workMaximumFinds = Math.floor(MAX_EVALUATION_WORK / workPerFind);
-    const queryMaximumFinds = Math.min(maximumFinds ?? workMaximumFinds, workMaximumFinds);
+    const queryMaximumFinds = Math.min(maximumFinds ?? workMaximumFinds, workMaximumFinds, custom ? 20000 : Infinity);
     const profile = await this.prisma.geocachingProfile.findUnique({ where: { userId: checker.userId } });
     const username = profile?.gcUsername ?? "Geocacher";
     const finds = await this.prisma.find.findMany({
@@ -497,6 +559,7 @@ export class ChallengeCheckersService {
     if (finds.length * workPerFind > MAX_EVALUATION_WORK) {
       throw new PayloadTooLargeException("Challenge evaluation exceeds the work limit. Reduce the number of filters or choices.");
     }
+    if (custom && finds.length > queryMaximumFinds) throw new PayloadTooLargeException("Custom scripts support up to 20,000 finds.");
     const checkerFinds = finds.map((find) => ({ ...find, cache: { ...find.cache, ...personalCacheMetadata(find.cache, find.cache.userData?.[0]?.raw), raw: find.cache.userData?.[0]?.raw } }));
     // Imported country and monthly checkers exclude the challenge cache itself (and any
     // configured codes), mirroring the engine's default exclusion.
@@ -515,6 +578,7 @@ export class ChallengeCheckersService {
       }
     }));
     const result = evaluateChallenge(effectiveRules, checkerFinds, {
+      scriptPassed: custom ? await runScript(custom, checkerFinds, username, checker.gcCode) : undefined,
       locationMatch: (rule, find) => {
         const same = (left: unknown, right: string) => sameLocationText(typeof left === "string" ? left : left == null ? null : String(left), right);
         const fieldValue = find.cache[rule.field];
@@ -523,15 +587,17 @@ export class ChallengeCheckersService {
         // field, it decides. Boundary geometry only fills gaps for finds
         // missing that field — coarse (archipelago) polygons must never
         // exclude a find whose metadata already places it.
-        if (same(fieldValue, rule.value) &&
-          (!rule.country || same(find.cache.country, rule.country)) &&
+        if ((rule.field === "country" ? sameCountry(find.cache.country, rule.value) : same(fieldValue, rule.value)) &&
+          (!rule.country || sameCountry(find.cache.country, rule.country)) &&
           (!rule.region || same(find.cache.region, rule.region))) {
           return true;
         }
         if (typeof fieldValue === "string" ? fieldValue.trim() : fieldValue != null) return false;
+        if (rule.country && find.cache.country?.trim() && !sameCountry(find.cache.country, rule.country)) return false;
+        if (rule.region && find.cache.region?.trim() && !sameLocationText(find.cache.region, rule.region)) return false;
         const geometry = geometries.get(rule);
-        const latitude = Number(find.cache.latitude);
-        const longitude = Number(find.cache.longitude);
+        const latitude = coordinateNumber(find.cache.latitude);
+        const longitude = coordinateNumber(find.cache.longitude);
         if (geometry && Number.isFinite(latitude) && Number.isFinite(longitude)) {
           return pointInBoundary([longitude, latitude], geometry);
         }
@@ -549,7 +615,7 @@ export class ChallengeCheckersService {
         name: checker.name,
         gcCode: checker.gcCode,
         description: checker.description,
-        rules,
+        rules: rules.map(rule => rule.type === "PROJECT_GC_SCRIPT" ? { type: rule.type } : rule.type === "COUNTRIES" ? { ...rule, bookmarkCodes: undefined } : rule),
         publicSlug: checker.publicSlug,
         publishedAt: checker.publishedAt,
         updatedAt: checker.updatedAt

@@ -1,4 +1,5 @@
 import { Body, Controller, Delete, Get, Param, Patch, Post, Query, UseGuards } from "@nestjs/common";
+import { runScript } from "./project-gc-runtime";
 import { AuthUser } from "@geostats/shared";
 import { AuthGuard } from "../auth/auth.guard";
 import { CurrentUser } from "../auth/current-user.decorator";
@@ -24,7 +25,12 @@ export class ChallengeCheckersController {
   }
 
   @Post("import-project-gc")
-  importProjectGc(@Body() body: Record<string, unknown>) { return this.checkers.importProjectGc(body); }
+  async importProjectGc(@Body() body: Record<string, unknown>) {
+    const imported = this.checkers.importProjectGc(body);
+    const rule = imported.rules[0];
+    if (rule?.type === "PROJECT_GC_SCRIPT") await runScript(rule);
+    return imported;
+  }
 
   @Post()
   async create(@CurrentUser() user: AuthUser, @Body() body: Record<string, unknown>) {

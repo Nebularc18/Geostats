@@ -90,6 +90,7 @@ test("copied country proofs retain the total requirement and bookmark limitation
   const result = evaluateChallenge(rules, finds);
   const proof = proofText("Geocacher", "Three countries", result);
   assert.equal(result.passed, false);
+  assert.equal(result.rules[0]!.progressFraction, 3 / 5);
   assert.match(proof, /3 countries; 3 required/);
   assert.match(proof, /3 total finds; 5 required/);
   assert.match(proof, /bookmark exclusions are unavailable and are not applied/);
@@ -99,4 +100,39 @@ test("copied country proofs retain the total requirement and bookmark limitation
   assert.match(passingProof, /bookmark exclusions are unavailable and are not applied/);
   const noBookmark = importProjectGcCountryScript(script, JSON.stringify({ ...config, ignoreBookmark: false })).rules;
   assert.doesNotMatch(proofText("Geocacher", "Three countries", evaluateChallenge(noBookmark, finds)), /bookmark exclusions/);
+});
+
+test("GC6X6BK counts Turkey only with a separate find and merges country aliases", async () => {
+  const checker = {
+    id: "three-countries", userId: "owner", gcCode: "GC6X6BK", name: "3 Ülke",
+    rules: importProjectGcCountryScript(script, JSON.stringify({ countries: 3, findsTotal: 3 })).rules
+  };
+  const history = [find("GC1", "Sweden"), find("GC2", "Denmark"), find("GC6X6BK", "Turkey")];
+  const service = new ChallengeCheckersService({
+    challengeChecker: { findFirst: async () => checker },
+    geocachingProfile: { findUnique: async () => null },
+    find: { findMany: async () => history },
+    import: { findFirst: async () => null }
+  } as never, {} as never);
+  const incomplete = await service.runOwned("owner", checker.id);
+  assert.equal(incomplete.passed, false);
+  assert.equal(incomplete.rules[0]!.current, 2);
+  history.push(find("GC3", "Türkiye"), find("GC4", "Turkey"));
+  const qualified = await service.runPublic("published");
+  assert.equal(qualified.passed, true);
+  assert.equal(qualified.rules[0]!.current, 3);
+  assert.deepEqual(qualified.rules[0]!.evidence.map((row) => row.gcCode), ["GC1", "GC2", "GC3"]);
+  assert.match(qualified.proofText, /3 countries; 3 required/);
+});
+
+test("Generic Country honors a supplied BMAFMJR list without publishing its contents", () => {
+  const service = new ChallengeCheckersService({} as never, {} as never);
+  const { rules } = service.importProjectGc({
+    script, config: JSON.stringify(config),
+    data: JSON.stringify({ bookmarks: { BMAFMJR: ["GC3", "GCSECRET"] } })
+  });
+  const result = evaluateChallenge(rules, finds);
+  assert.equal(result.passed, false);
+  assert.equal(result.rules[0]!.current, 2);
+  assert.doesNotMatch(JSON.stringify(result), /GCSECRET|bookmark exclusions are unavailable/);
 });

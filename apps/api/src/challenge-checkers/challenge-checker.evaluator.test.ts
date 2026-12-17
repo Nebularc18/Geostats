@@ -220,6 +220,10 @@ test("counts distinct calendar dates with a per-day minimum and leap-day skip", 
   const leapResult = evaluateChallenge([leapRule], fullYear);
   assert.equal(leapResult.rules[0]!.current, 365);
   assert.equal(leapResult.rules[0]!.passed, true);
+  assert.equal(leapResult.rules[0]!.required, 365);
+  const missingJanuary = evaluateChallenge([leapRule], [...fullYear.slice(1), small("GCLEAP", "2024-02-29")]);
+  assert.equal(missingJanuary.passed, false);
+  assert.equal(missingJanuary.rules[0]!.required, 366);
   const strictResult = evaluateChallenge([{ ...leapRule, allowLeapDaySkip: false }], fullYear);
   assert.equal(strictResult.rules[0]!.passed, false);
 });
@@ -312,6 +316,7 @@ test("counts birthday finds with total and distinct-age thresholds", () => {
     birthday("GC2", "2012-05-15", "2019-05-15")
   ]);
   assert.equal(failing.rules[0]!.passed, false);
+  assert.equal(failing.rules[0]!.progressFraction, 12 / 50);
   assert.match(failing.rules[0]!.detail, /total age.*only 12/);
   const unique = evaluateChallenge([{ ...rule, uniqueDates: true, minimumCaches: 1, minimumTotalAge: 1, minimumDifferentAges: 1 }], [
     birthday("GC1", "2010-05-15", "2015-05-15"),
@@ -349,4 +354,17 @@ test("fills alphabet grids from first uppercased letters", () => {
   const failing = evaluateChallenge([rule], [named("GC1", "apple")]);
   assert.equal(failing.rules[0]!.passed, false);
   assert.match(failing.rules[0]!.detail, /Missing: B, C/);
+});
+
+test("coordinate filters distinguish absent values from a real zero", () => {
+  const withLatitude = (latitude: unknown) => ({ ...finds[0]!, cache: { ...finds[0]!.cache, latitude } });
+  const result = evaluateChallenge([{
+    type: "PROJECT_GC_NUMBER", minimum: 2, filters: [{ minLatitude: -1, maxLatitude: 1 }], filterLabel: "equator"
+  }], [null, undefined, "", " ", 0].map(withLatitude));
+  assert.equal(result.rules[0]!.current, 1);
+  assert.equal(result.passed, false);
+});
+
+test("negative boolean attributes do not satisfy positive requirements", () => {
+  assert.deepEqual(attributesFromRaw({ attributes: { attribute: [{ id: "1", inc: false }, { "@_id": "2", "@_inc": false }] } }), []);
 });

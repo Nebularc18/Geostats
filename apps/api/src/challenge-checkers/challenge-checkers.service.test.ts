@@ -58,10 +58,15 @@ test("prefers imported metadata over coarse boundaries and uses geometry only fo
     foundDate: new Date("2025-05-03T00:00:00Z"),
     cache: { gcCode, name: gcCode, cacheType: "Traditional Cache", difficulty: 1, terrain: 1, country: "Sweden", region: "Blekinge", county, latitude, longitude, userData: [] }
   });
+  const wrongCountry = find("GCOTHER", null, 5, 5);
+  wrongCountry.cache.country = "Denmark";
+  const wrongRegion = find("GCREGION", null, 5, 5);
+  wrongRegion.cache.region = "Skåne";
   const prisma = {
     challengeChecker: { findFirst: async () => checker },
     geocachingProfile: { findUnique: async () => ({ gcUsername: "Geocacher", timeZone: "Europe/Stockholm" }) },
     find: { findMany: async () => [
+      wrongCountry, wrongRegion,
       find("GCMETA", "Karlskrona", 50, 50),
       find("GCGEO", null, 5, 5),
       find("GCOUT", null, 50, 50)
@@ -298,4 +303,20 @@ test("legacy checker lists remain accessible while saves and runs enforce curren
   await assert.rejects(service.update("owner", "0", { rules: oversizedRules }), /Invalid countries filter/);
   await assert.rejects(service.runOwned("owner", "0"), /Invalid countries filter/);
   await assert.rejects(service.runOwned("owner", "1"), /total checker complexity/);
+});
+
+test("snapshot refresh rejects stale edits and checks the owner and timestamp at write time", async () => {
+  const updatedAt = new Date("2025-01-02T00:00:00Z");
+  const writes: unknown[] = [];
+  const service = new ChallengeCheckersService({
+    challengeChecker: {
+      findFirst: async () => ({ updatedAt }),
+      update: async ({ where }: { where: unknown }) => { writes.push(where); }
+    }
+  } as never, {} as never);
+  const rules = [{type:"TOTAL_FINDS",minimum:10}];
+  await assert.rejects(service.update("owner","id",{rules,expectedUpdatedAt:"2025-01-01T00:00:00.000Z"}), /changed during refresh/);
+  assert.equal(writes.length,0);
+  await service.update("owner","id",{rules,expectedUpdatedAt:updatedAt.toISOString()});
+  assert.deepEqual(writes,[{id:"id",userId:"owner",updatedAt}]);
 });

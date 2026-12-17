@@ -1,13 +1,16 @@
 "use client";
 
-import { useEffect, useId, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import { Check, Clipboard, FileUp, Globe2, Pencil, Play, Plus, Search, Trash2, X } from "lucide-react";
+import { clearCheckerSchedule, SchedulerDownload, useCheckerRefresh } from "../../components/checker-refresh";
+import { CheckerCapture } from "../../components/checker-capture";
 import { AppShell } from "../../components/app-shell";
 import { CalendarGrid, type CalendarGridData } from "../../components/calendar-grid";
 import { apiFetch } from "../../lib/api";
 import { copyText } from "../../lib/copy-text";
 
 type Rule =
+  | { type: "PROJECT_GC_SCRIPT"; script: string; config: string; data?: string }
   | { type: "TOTAL_FINDS"; minimum: number }
   | { type: "CACHE_TYPE"; cacheTypeId: string; cacheTypeLabel: string; minimum: number }
   | { type: "LOCATION"; field: "country" | "region" | "county"; value: string; country?: string; region?: string; minimum: number }
@@ -31,7 +34,7 @@ type Rule =
   | { type: "ALPHABET"; letters: string[]; field: "cache_name" | "county"; filters: Array<Record<string, unknown>>; filterLabel: string };
 type Checker = { id: string; name: string; gcCode: string | null; description: string | null; rules: Rule[]; publicSlug: string | null; publishedAt: string | null; updatedAt: string };
 type Evidence = { date: string; gcCode: string; name: string };
-type Result = { found?:boolean; passed: boolean; username: string; checkedAt: string; dataUpdatedAt: string | null; proofText: string; rules: Array<{ label: string; current: number; required: number; passed: boolean; detail: string; evidence: Evidence[]; evidenceLimited: boolean; calendar?: CalendarGridData }> };
+type Result = { found?:boolean; passed: boolean; username: string; checkedAt: string; dataUpdatedAt: string | null; proofText: string; rules: Array<{ label: string; current: number; required: number; progressFraction?: number; passed: boolean; detail: string; evidence: Evidence[]; evidenceLimited: boolean; calendar?: CalendarGridData }> };
 type LocationCountry = { name: string; regions: Array<{ name: string; counties: string[] }> };
 type CacheTypeOption = { id: string; label: string; aliases: string[]; imported: boolean };
 type AttributeOption = { id: string; label: string };
@@ -41,9 +44,10 @@ const WEEKDAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Frida
 const RATINGS = Array.from({ length: 9 }, (_, index) => 1 + index / 2);
 
 function defaultRule(type: Rule["type"]): Rule {
+  if (type === "PROJECT_GC_SCRIPT") throw new Error("Import a Lua script first");
   if (type === "PROJECT_GC_NUMBER") return { type, minimum: 1, filters: [{}], filterLabel: "all finds" };
   if (type === "CALENDAR_FILL") return { type, minimum: 366, perDay: 1, allowLeapDaySkip: false, filters: [{}], filterLabel: "all finds" };
-  if (type === "COUNTRIES") return { type, minimum: 3, findsPerCountry: 1, findsTotal: 1, filters: [{}], filterLabel: "all finds", excludedGcCodes: [], excludeSelf: true, bookmarkExclusionsUnavailable: true };
+  if (type === "COUNTRIES") return { type, minimum: 3, findsPerCountry: 1, findsTotal: 1, filters: [{ excludedCacheTypeIds: ["12"] }], filterLabel: "excluding Locationless Cache", excludedGcCodes: [], excludeSelf: true, bookmarkExclusionsUnavailable: true };
   if (type === "DISTINCT_TYPES") return { type, minimum: 10, filters: [{}], filterLabel: "all finds" };
   if (type === "MONTHLY_ATTRIBUTE") return { type, months: MONTHS.map((_, monthIndex) => ({ month: monthIndex + 1, minimum: 1 })), overallMinimum: 12, attributeId: "", attributeLabel: "Select an attribute", filters: [{}], filterLabel: "all finds", excludedGcCodes: [], excludeSelf: true };
   if (type === "BIRTHDAY") return { type, minimumCaches: 1, minAge: 1, maxAge: 100, minimumTotalAge: 0, minimumDifferentAges: 0, uniqueDates: false, filters: [{}], filterLabel: "all finds" };
@@ -64,8 +68,8 @@ function defaultRule(type: Rule["type"]): Rule {
 }
 
 let nextDraftRuleId = 1;
-type DraftRule = { id: string; rule: Rule };
-function makeDraftRule(rule: Rule): DraftRule {
+type DraftRule = { id: string; rule: Rule | { type: "" } };
+function makeDraftRule(rule: DraftRule["rule"] = { type: "" }): DraftRule {
   return { id: `rule-${nextDraftRuleId++}`, rule };
 }
 
@@ -74,7 +78,7 @@ export default function ChallengeCheckersPage() {
   const [name, setName] = useState("");
   const [gcCode, setGcCode] = useState("");
   const [description, setDescription] = useState("");
-  const [rules, setRules] = useState<DraftRule[]>(() => [makeDraftRule(defaultRule("TOTAL_FINDS"))]);
+  const [rules, setRules] = useState<DraftRule[]>(() => [makeDraftRule()]);
   const [invalidExclusions, setInvalidExclusions] = useState<Record<string, string[]>>({});
   const [results, setResults] = useState<Record<string, Result>>({});
   const [locationCountries, setLocationCountries] = useState<LocationCountry[]>([]);
@@ -97,10 +101,19 @@ export default function ChallengeCheckersPage() {
   const [readingLuaFile, setReadingLuaFile] = useState(false);
   const [formGeneration, setFormGeneration] = useState(0);
   const [projectGcScript, setProjectGcScript] = useState("");
-  const [projectGcConfig, setProjectGcConfig] = useState('{\n  "limit": 100\n}');
+  const [projectGcData, setProjectGcData] = useState("");
+  const [projectGcConfig, setProjectGcConfig] = useState("");
   const [projectGcSummary, setProjectGcSummary] = useState("");
   const formSectionRef = useRef<HTMLElement>(null);
   const projectGcRequestVersionRef = useRef(0);
+
+  const applyRefresh = useCallback((saved: Checker, result: Result | null) => {
+    setCheckers(current => current.map(item => item.id === saved.id ? saved : item));
+    setResults(current => Object.fromEntries(Object.entries(current).filter(([id]) => id !== saved.id)));
+    if (result) setResults(current => ({ ...current, [saved.id]: result }));
+    else setError("Snapshot refreshed, but the checker could not run.");
+  }, []);
+  const refreshControl = useCheckerRefresh(checkers, !!editingId || showProjectGcImport || busy !== null, applyRefresh);
 
   async function load() {
     const [checkerData, locationData, catalog] = await Promise.all([
@@ -158,7 +171,9 @@ export default function ChallengeCheckersPage() {
 
   function resetForm() {
     projectGcRequestVersionRef.current += 1;
-    setName(""); setGcCode(""); setDescription(""); setRules([makeDraftRule(defaultRule("TOTAL_FINDS"))]); setInvalidExclusions({}); setEditingId(null); setProjectGcSummary(""); setProjectGcImported(false); setReadingLuaFile(false); setFormGeneration((g) => g + 1);
+    setShowProjectGcImport(false);
+    setProjectGcScript(""); setProjectGcConfig(""); setProjectGcData("");
+    setName(""); setGcCode(""); setDescription(""); setRules([makeDraftRule()]); setInvalidExclusions({}); setEditingId(null); setProjectGcSummary(""); setProjectGcImported(false); setReadingLuaFile(false); setFormGeneration((g) => g + 1);
     setBusy((current) => (current === "project-gc-import" ? null : current));
   }
 
@@ -170,16 +185,21 @@ export default function ChallengeCheckersPage() {
       setError("Translate the Project-GC script with “Use imported rules” before saving, or close the importer to build manual rules.");
       return;
     }
+    if (rules.some(({ rule }) => !rule.type)) {
+      setError("Choose a rule for each row before saving.");
+      return;
+    }
     if (allInvalidExclusions.length > 0) {
       setError(`Fix invalid excluded GC code${allInvalidExclusions.length === 1 ? "" : "s"} before saving: ${allInvalidExclusions.join(", ")}`);
       return;
     }
     setBusy("save"); setError("");
     try {
-      await apiFetch(editingId ? `/challenge-checkers/${editingId}` : "/challenge-checkers", { method: editingId ? "PATCH" : "POST", body: JSON.stringify({ name, gcCode, description, rules: rules.map((entry) => entry.rule) }) });
+      const saved = await apiFetch<{ checker: Checker }>(editingId ? `/challenge-checkers/${editingId}` : "/challenge-checkers", { method: editingId ? "PATCH" : "POST", body: JSON.stringify({ name, gcCode, description, rules: rules.map((entry) => entry.rule) }) });
       if (editingId) setResults((current) => Object.fromEntries(Object.entries(current).filter(([id]) => id !== editingId)));
       resetForm();
       await load();
+      if (projectGcImported || rules[0]?.rule.type === "PROJECT_GC_SCRIPT") await run(saved.checker);
     } catch (cause) { setError(cause instanceof Error ? cause.message : `Could not ${editingId ? "update" : "create"} checker`); }
     finally { setBusy(null); }
   }
@@ -190,7 +210,7 @@ export default function ChallengeCheckersPage() {
     try {
       const imported = await apiFetch<{ rules: Rule[]; summary: string }>("/challenge-checkers/import-project-gc", {
         method: "POST",
-        body: JSON.stringify({ script: projectGcScript, config: projectGcConfig })
+        body: JSON.stringify({ script: projectGcScript, config: projectGcConfig, data: projectGcData.trim() })
       });
       if (requestVersion !== projectGcRequestVersionRef.current) return;
       setRules(imported.rules.map((rule) => makeDraftRule(rule)));
@@ -208,6 +228,11 @@ export default function ChallengeCheckersPage() {
 
   function edit(checker: Checker) {
     projectGcRequestVersionRef.current += 1;
+    const custom = checker.rules[0]?.type === "PROJECT_GC_SCRIPT" ? checker.rules[0] : undefined;
+    setProjectGcScript(custom?.script ?? "");
+    setProjectGcData(custom?.data ?? "");
+    setProjectGcConfig(custom?.config ?? "");
+    setProjectGcSummary("");
     setEditingId(checker.id);
     setName(checker.name);
     setGcCode(checker.gcCode ?? "");
@@ -254,7 +279,7 @@ export default function ChallengeCheckersPage() {
       }
     }
     try {
-      await Promise.all(Array.from({ length: Math.min(3, targets.length) }, () => worker()));
+      await Promise.all(Array.from({ length: Math.min(2, targets.length) }, () => worker()));
       if (failures.length) setError(`Could not run ${failures.length} checker${failures.length === 1 ? "" : "s"}: ${failures.join(", ")}`);
     } finally {
       setBusy(null); setBatchProgress(null);
@@ -273,6 +298,7 @@ export default function ChallengeCheckersPage() {
   async function remove(checker: Checker) {
     if (!window.confirm(`Delete “${checker.name}”?`)) return;
     await apiFetch(`/challenge-checkers/${checker.id}`, { method: "DELETE" });
+    clearCheckerSchedule(checker.id);
     if (editingId === checker.id) resetForm();
     await load();
   }
@@ -289,7 +315,7 @@ export default function ChallengeCheckersPage() {
   function progressOf(result?:Result){
     if(!result)return "Not run"
     if(result.passed)return result.found?"Completed":"Qualified"
-    return result.rules.every(r=>r.passed||r.current>=r.required*.8)?"Almost there":"In progress"
+    return result.rules.every(r=>r.passed || (r.progressFraction ?? r.current / r.required) >= 0.8)?"Almost there":"In progress"
   }
   const visibleCheckers = useMemo(() => {
     const query = checkerSearch.trim().toLocaleLowerCase();
@@ -317,13 +343,39 @@ export default function ChallengeCheckersPage() {
     <div className="challenge-notice"><strong>Independent checker</strong><span>Geostats can validate and share your imported-data result, but Project-GC remains the checker accepted for newly published challenge caches on Geocaching.com.</span></div>
 
     <section className="panel" ref={formSectionRef}>
-      <div className="challenge-form-heading"><div><h2>{editingId ? "Edit checker" : "Create a checker"}</h2><p className="muted">Build the rules here or translate a supported Project-GC script.</p></div><button className="ghost-button challenge-small-button" type="button" onClick={() => { projectGcRequestVersionRef.current += 1; setReadingLuaFile(false); setBusy((current) => (current === "project-gc-import" ? null : current)); setShowProjectGcImport((current) => !current); setProjectGcImported(false); setInvalidExclusions({}); setFormGeneration((g) => g + 1); }}><FileUp size={17} />{showProjectGcImport ? "Close importer" : "Import from Project-GC"}</button></div>
+      <div className="challenge-form-heading"><div><h2>{editingId ? "Edit checker" : "Create a checker"}</h2><p className="muted">Choose the rules from the cache listing or import a supported Project-GC script. The GC code alone does not set the rules.</p></div><button className="ghost-button challenge-small-button" type="button" onClick={() => { projectGcRequestVersionRef.current += 1; setReadingLuaFile(false); setBusy((current) => (current === "project-gc-import" ? null : current)); setShowProjectGcImport((current) => !current); setProjectGcImported(false); setInvalidExclusions({}); setFormGeneration((g) => g + 1); }}><FileUp size={17} />{showProjectGcImport ? "Close importer" : "Import from Project-GC"}</button></div>
       {showProjectGcImport && <div className="challenge-project-gc-import">
-        <div><h3>Import a Project-GC checker</h3><p className="muted">Paste the Lua checker and its tag config. Geostats translates supported count (<code>c_number</code>), calendar (<code>c_calendar</code>), type-matrix and monthly-attribute rules and does not run the Lua.</p></div>
+        <div><h3>Import a Project-GC checker</h3><p className="muted">Paste a Lua checker. If it uses a tag, add its JSON below or append <code>TAG CONFIG:</code> on a new line followed by the JSON. Custom scripts run in isolation using your imported finds. Some Project-GC services are unavailable.</p></div>
         <label>Lua script<textarea disabled={busy === "project-gc-import" || readingLuaFile} value={projectGcScript} onChange={(event) => { projectGcRequestVersionRef.current += 1; setProjectGcScript(event.target.value); setProjectGcImported(false); setProjectGcSummary(""); }} placeholder="Paste the Project-GC Lua script…" rows={9} /></label>
         <label className="challenge-file-button"><span>Or choose a .lua file</span><input type="file" disabled={busy === "project-gc-import" || readingLuaFile} accept=".lua,text/plain" onChange={(event) => { const file = event.target.files?.[0]; if (!file) return; const fileReadVersion = ++projectGcRequestVersionRef.current; setProjectGcImported(false); setProjectGcSummary(""); setReadingLuaFile(true); void file.text().then((text) => { if (fileReadVersion !== projectGcRequestVersionRef.current) return; setProjectGcScript(text); }).catch(() => { if (fileReadVersion !== projectGcRequestVersionRef.current) return; setError("Could not read the Lua file"); }).finally(() => { if (fileReadVersion === projectGcRequestVersionRef.current) setReadingLuaFile(false); }); }} /></label>
-        <label>Project-GC tag config <small>JSON</small><textarea disabled={busy === "project-gc-import" || readingLuaFile} value={projectGcConfig} onChange={(event) => { projectGcRequestVersionRef.current += 1; setProjectGcConfig(event.target.value); setProjectGcImported(false); setProjectGcSummary(""); }} rows={6} spellCheck={false} /></label>
-        <div className="challenge-actions"><button className="ghost-button challenge-small-button" type="button" disabled={busy !== null || readingLuaFile || !projectGcScript.trim() || !projectGcConfig.trim()} onClick={() => void importProjectGc()}><FileUp size={17} />{busy === "project-gc-import" ? "Importing…" : readingLuaFile ? "Reading file…" : "Use imported rules"}</button>{projectGcSummary && <span className="challenge-import-success"><Check size={16} />Imported {projectGcSummary}</span>}</div>
+        <label>Project-GC tag config <small>JSON, if required</small><textarea disabled={busy === "project-gc-import" || readingLuaFile} value={projectGcConfig} onChange={(event) => { projectGcRequestVersionRef.current += 1; setProjectGcConfig(event.target.value); setProjectGcImported(false); setProjectGcSummary(""); }} rows={3} spellCheck={false} /></label>
+        <details>
+          <summary>Checker data · souvenirs, bookmark lists and elevation rankings {projectGcData.trim() && "(attached)"}</summary>
+          <CheckerCapture key={editingId ?? "new"} data={projectGcData} source={projectGcScript+" "+projectGcConfig} disabled={busy !== null || readingLuaFile} onChange={(value) => {
+            projectGcRequestVersionRef.current += 1;
+            setProjectGcData(value);
+            setProjectGcImported(false);
+            setProjectGcSummary("");
+          }} />
+          <p className="muted">Or paste JSON for the data this checker needs. After saving, enable daily refresh for supported sources on the checker card. Use a complete comparison catalog for rankings, including caches you haven’t found.</p>
+          <label>Private checker data<textarea rows={7} spellCheck={false} maxLength={750000} disabled={busy === "project-gc-import" || readingLuaFile}
+            value={projectGcData} onChange={(event) => {
+              projectGcRequestVersionRef.current += 1;
+              setProjectGcData(event.target.value);
+              setProjectGcImported(false);
+              setProjectGcSummary("");
+            }} /></label>
+          <details><summary>JSON example · omit unused sections</summary>
+            <pre style={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>{JSON.stringify({
+              souvenirs: [{ title: "Example", date_discovered: "2025-01-01" }],
+              bookmarks: { BMEXAMPLE: ["GCABC", "GCDEF"] },
+              ranking: { country: "Example", complete: true, caches: [
+                { gccode: "GCABC", country: "Example", elevation: 120, archived: false, disabled: false }
+              ] }
+            }, null, 2)}</pre>
+          </details>
+        </details>
+        <div className="challenge-actions"><button className="ghost-button challenge-small-button" type="button" disabled={busy !== null || readingLuaFile || !projectGcScript.trim()} onClick={() => void importProjectGc()}><FileUp size={17} />{busy === "project-gc-import" ? "Importing…" : readingLuaFile ? "Reading file…" : "Use imported rules"}</button>{projectGcSummary && <span className="challenge-import-success"><Check size={16} />Imported {projectGcSummary}</span>}</div>
       </div>}
       <form className="form" onSubmit={save}>
         <div className="challenge-form-grid">
@@ -334,7 +386,9 @@ export default function ChallengeCheckersPage() {
         {showProjectGcImport
           ? <div className="challenge-rules">
             {projectGcImported
-              ? rules.map(({ id: ruleId, rule }) => rule.type !== "COUNTRIES" && rule.type !== "PROJECT_GC_NUMBER" && rule.type !== "CALENDAR_FILL" && rule.type !== "DISTINCT_TYPES" && rule.type !== "MONTHLY_ATTRIBUTE" && rule.type !== "BIRTHDAY" && rule.type !== "ALPHABET" ? null : <div className="challenge-rule" key={ruleId}>
+              ? rules.map(({ id: ruleId, rule }) => rule.type === "PROJECT_GC_SCRIPT"
+                ? <div className="challenge-rule" key={ruleId}>Custom script · Runs automatically when you save.</div>
+                : rule.type !== "COUNTRIES" && rule.type !== "PROJECT_GC_NUMBER" && rule.type !== "CALENDAR_FILL" && rule.type !== "DISTINCT_TYPES" && rule.type !== "MONTHLY_ATTRIBUTE" && rule.type !== "BIRTHDAY" && rule.type !== "ALPHABET" ? null : <div className="challenge-rule" key={ruleId}>
                 <div className="challenge-imported-filter"><span>{rule.type === "COUNTRIES" ? "Imported Project-GC countries" : rule.type === "CALENDAR_FILL" ? "Imported Project-GC calendar" : rule.type === "DISTINCT_TYPES" ? "Imported Project-GC matrix" : rule.type === "MONTHLY_ATTRIBUTE" ? "Imported Project-GC monthly" : rule.type === "BIRTHDAY" ? "Imported Project-GC birthday" : rule.type === "ALPHABET" ? "Imported Project-GC alphabet" : "Imported Project-GC count"}</span><strong>{rule.type === "MONTHLY_ATTRIBUTE" ? `${rule.attributeLabel} · ${rule.filterLabel}` : rule.type === "COUNTRIES" ? `${rule.findsPerCountry} finds per country · ${rule.findsTotal} total finds · ${rule.filterLabel}` : rule.type === "BIRTHDAY" ? `${rule.minimumCaches} birthday finds (age ${rule.minAge}–${rule.maxAge}) · ${rule.filterLabel}` : rule.type === "ALPHABET" ? `${rule.letters.length} letters (${rule.field === "county" ? "county" : "cache name"}) · ${rule.filterLabel}` : rule.filterLabel}</strong><small>Re-import the script to change these filters.</small></div>
                 {(rule.type === "COUNTRIES" || rule.type === "MONTHLY_ATTRIBUTE") && (
                   <ExcludedGcInput
@@ -347,25 +401,27 @@ export default function ChallengeCheckersPage() {
                   />
                 )}
                 {rule.type === "MONTHLY_ATTRIBUTE"
-                  ? <label>Required months<input type="number" min={1} max={12} required value={rule.overallMinimum} onChange={(event) => replaceRule(ruleId, { ...rule, overallMinimum: Number(event.target.value) })} /></label>
+                  ? <label>Required months<input type="number" min={1} max={rule.months.length} required value={rule.overallMinimum} onChange={(event) => replaceRule(ruleId, { ...rule, overallMinimum: Number(event.target.value) })} /></label>
                   : rule.type === "BIRTHDAY"
                     ? <label>Required birthday caches<input type="number" min={1} max={1000000} required value={rule.minimumCaches} onChange={(event) => replaceRule(ruleId, { ...rule, minimumCaches: Number(event.target.value) })} /></label>
                     : rule.type === "ALPHABET"
                       ? null
-                      : <label>Required<input type="number" min={1} max={rule.type === "CALENDAR_FILL" ? 366 : 1000000} required value={rule.minimum} onChange={(event) => replaceRule(ruleId, { ...rule, minimum: Number(event.target.value) })} /></label>}
+                      : <label>Required<input type="number" min={1} max={rule.type === "CALENDAR_FILL" ? 366 : rule.type === "DISTINCT_TYPES" ? 100 : 1000000} required value={rule.minimum} onChange={(event) => replaceRule(ruleId, { ...rule, minimum: Number(event.target.value) })} /></label>}
               </div>)
               : <p className="muted">Paste the Lua script and tag config above, then choose “Use imported rules”. The manual rule builder stays hidden while importing.</p>}
           </div>
           : <div className="challenge-rules">
           {rules.map(({ id: ruleId, rule }) => <div className="challenge-rule" key={ruleId}>
-            <label>Rule type<select value={rule.type} onChange={(event) => replaceRule(ruleId, defaultRule(event.target.value as Rule["type"]))}>
+            <label>Rule type<select required value={rule.type} onChange={(event) => replaceRule(ruleId, defaultRule(event.target.value as Rule["type"]))}>
+              {rule.type === "PROJECT_GC_SCRIPT" && <option value="PROJECT_GC_SCRIPT">Custom Lua script</option>}
               {rule.type === "PROJECT_GC_NUMBER" && <option value="PROJECT_GC_NUMBER">Imported Project-GC count</option>}
-              {rule.type === "CALENDAR_FILL" && <option value="CALENDAR_FILL">Imported calendar fill</option>}
-              {rule.type === "COUNTRIES" && <option value="COUNTRIES">Imported countries</option>}
-              {rule.type === "DISTINCT_TYPES" && <option value="DISTINCT_TYPES">Imported type matrix</option>}
-              {rule.type === "MONTHLY_ATTRIBUTE" && <option value="MONTHLY_ATTRIBUTE">Imported monthly attribute</option>}
-              {rule.type === "BIRTHDAY" && <option value="BIRTHDAY">Imported birthday</option>}
-              {rule.type === "ALPHABET" && <option value="ALPHABET">Imported alphabet</option>}
+              <option value="CALENDAR_FILL">Calendar with a daily minimum</option>
+              <option value="" disabled>Choose a rule…</option>
+              <option value="COUNTRIES">Distinct countries</option>
+              <option value="DISTINCT_TYPES">Distinct cache types</option>
+              <option value="MONTHLY_ATTRIBUTE">Attribute by month</option>
+              <option value="BIRTHDAY">Cache birthdays</option>
+              <option value="ALPHABET">Alphabet</option>
               <option value="TOTAL_FINDS">Total finds</option>
               <option value="CACHE_TYPE">Finds by cache type</option>
               <option value="CACHE_SIZE">Finds by cache size</option>
@@ -388,14 +444,48 @@ export default function ChallengeCheckersPage() {
             {rule.type === "WEEKDAY" && <label>Weekday<select value={rule.weekday} onChange={(event) => replaceRule(ruleId, { ...rule, weekday: Number(event.target.value) })}>{WEEKDAYS.map((weekday, weekdayIndex) => <option value={weekdayIndex} key={weekday}>{weekday}</option>)}</select></label>}
             {(rule.type === "DIFFICULTY_RATING" || rule.type === "TERRAIN_RATING") && <label>{rule.type === "DIFFICULTY_RATING" ? "Difficulty" : "Terrain"}<select value={rule.rating} onChange={(event) => replaceRule(ruleId, { ...rule, rating: Number(event.target.value) })}>{RATINGS.map((rating) => <option value={rating} key={rating}>{rating.toFixed(1)}</option>)}</select></label>}
             {rule.type === "FAVORITE_POINTS" && <label>Favorite points per cache<input type="number" min={1} max={1000000} required value={rule.minimumFavoritePoints} onChange={(event) => replaceRule(ruleId, { ...rule, minimumFavoritePoints: Number(event.target.value) })} /></label>}
-            {rule.type === "ATTRIBUTE" && <label>Positive attribute<select required value={rule.attributeId} onChange={(event) => { const selected = attributes.find((attribute) => attribute.id === event.target.value); replaceRule(ruleId, { ...rule, attributeId: event.target.value, attributeLabel: selected?.label ?? event.target.value }); }}><option value="" disabled>Select an attribute</option>{attributes.map((attribute) => <option value={attribute.id} key={attribute.id}>{attribute.label}</option>)}</select></label>}
+            {(rule.type === "ATTRIBUTE" || rule.type === "MONTHLY_ATTRIBUTE") && <label>Positive attribute<select required value={rule.attributeId} onChange={(event) => { const selected = attributes.find((attribute) => attribute.id === event.target.value); replaceRule(ruleId, { ...rule, attributeId: event.target.value, attributeLabel: selected?.label ?? event.target.value }); }}><option value="" disabled>Select an attribute</option>{rule.attributeId && !attributes.some((attribute) => attribute.id === rule.attributeId) && <option value={rule.attributeId}>{rule.attributeLabel}</option>}{attributes.map((attribute) => <option value={attribute.id} key={attribute.id}>{attribute.label}</option>)}</select></label>}
+            {rule.type === "PROJECT_GC_SCRIPT" && <small>Open the Project-GC importer to review or replace this script and tag.</small>}
             {rule.type === "PROJECT_GC_NUMBER" && <div className="challenge-imported-filter"><span>Imported filters</span><strong>{rule.filterLabel}</strong><small>Re-import the script to change these filters.</small></div>}
-            {rule.type === "CALENDAR_FILL" && <div className="challenge-imported-filter"><span>Imported calendar</span><strong>{rule.filterLabel}{rule.allowLeapDaySkip ? " · Feb 29 skippable" : ""} · {rule.perDay} per day</strong><small>Re-import the script to change these filters.</small></div>}
-            {rule.type === "COUNTRIES" && <div className="challenge-imported-filter"><span>Imported countries</span><strong>{rule.findsPerCountry} finds per country · {rule.findsTotal} total finds · {rule.filterLabel}</strong><small>Re-import the script to change these filters.</small></div>}
-            {rule.type === "DISTINCT_TYPES" && <div className="challenge-imported-filter"><span>Imported matrix</span><strong>{rule.filterLabel}</strong><small>Re-import the script to change these filters.</small></div>}
-            {rule.type === "MONTHLY_ATTRIBUTE" && <div className="challenge-imported-filter"><span>Imported monthly</span><strong>{rule.attributeLabel} · {rule.filterLabel} · {rule.months.length} months</strong><small>Re-import the script to change these filters.</small></div>}
-            {rule.type === "BIRTHDAY" && <div className="challenge-imported-filter"><span>Imported birthday</span><strong>{rule.minimumCaches} birthday finds (age {rule.minAge}–{rule.maxAge}) · {rule.filterLabel}</strong><small>Re-import the script to change these filters.</small></div>}
-            {rule.type === "ALPHABET" && <div className="challenge-imported-filter"><span>Imported alphabet</span><strong>{rule.letters.length} letters ({rule.field === "county" ? "county" : "cache name"}) · {rule.filterLabel}</strong><small>Re-import the script to change these filters.</small></div>}
+            {rule.type === "CALENDAR_FILL" && <>
+              <label>Finds per date<input type="number" required min={1} max={1000000} value={rule.perDay} onChange={(event) => replaceRule(ruleId, { ...rule, perDay: Number(event.target.value) })} /></label>
+              <label>February 29<select value={rule.allowLeapDaySkip ? "skip" : "count"} onChange={(event) => replaceRule(ruleId, { ...rule, allowLeapDaySkip: event.target.value === "skip" })}>
+                <option value="count">Count normally</option><option value="skip">Optional at 366 dates</option>
+              </select></label>
+            </>}
+            {rule.type === "COUNTRIES" && <>
+              <label>Finds per country<input required type="number" min={1} max={1000000} value={rule.findsPerCountry} onChange={(event) => replaceRule(ruleId, { ...rule, findsPerCountry: Number(event.target.value) })} /></label>
+              <label>Minimum total finds<input required type="number" min={1} max={1000000} value={rule.findsTotal} onChange={(event) => replaceRule(ruleId, { ...rule, findsTotal: Number(event.target.value) })} /></label>
+              <small>{rule.filterLabel}. The challenge cache itself is excluded.</small>
+            </>}
+            {(rule.type === "CALENDAR_FILL" || rule.type === "DISTINCT_TYPES" || rule.type === "MONTHLY_ATTRIBUTE" || rule.type === "BIRTHDAY" || rule.type === "ALPHABET") && <small>Eligible finds · {rule.filterLabel}</small>}
+            {rule.type === "MONTHLY_ATTRIBUTE" && <details>
+              <summary>Monthly targets ({rule.months.length})</summary>
+              {rule.months.map(({ month, minimum }) => <label key={month}>{MONTHS[month - 1]}
+                <input type="number" min={1} required max={1000000} value={minimum} onChange={(event) => replaceRule(ruleId, {
+                  ...rule, months: rule.months.map((entry) => entry.month === month ? { month, minimum: Number(event.target.value) } : entry)
+                })} />
+              </label>)}
+              <small>{rule.excludeSelf ? "Challenge cache excluded" : "Challenge cache eligible unless listed below"}</small>
+            </details>}
+            {rule.type === "BIRTHDAY" && <>
+              {(["minAge", "maxAge", "minimumTotalAge", "minimumDifferentAges"] as const).map((field) => <label key={field}>
+                {{ minAge: "Youngest age", maxAge: "Oldest age", minimumTotalAge: "Minimum combined age", minimumDifferentAges: "Different ages required" }[field]}
+                <input type="number" required min={field === "maxAge" ? rule.minAge : 0} max={field === "minimumTotalAge" ? 1000000000 : field === "minimumDifferentAges" ? 366 : 999}
+                  value={rule[field]} onChange={(event) => replaceRule(ruleId, { ...rule, [field]: Number(event.target.value) })} />
+              </label>)}
+              <label>Same birthday<select value={rule.uniqueDates ? "oldest" : "all"} onChange={(event) => replaceRule(ruleId, { ...rule, uniqueDates: event.target.value === "oldest" })}>
+                <option value="all">Count all</option><option value="oldest">Oldest per month and day</option>
+              </select></label>
+            </>}
+            {rule.type === "ALPHABET" && <>
+              <label>First letter of<select value={rule.field} onChange={(event) => replaceRule(ruleId, { ...rule, field: event.target.value === "county" ? "county" : "cache_name" })}>
+                <option value="cache_name">Cache name</option><option value="county">County</option>
+              </select></label>
+              <label>Required letters<input required value={rule.letters.join("")} onChange={(event) => replaceRule(ruleId, {
+                ...rule, letters: [...new Set(Array.from(event.target.value.normalize("NFC").toUpperCase()).filter((letter) => letter.trim()))]
+              })} /></label>
+            </>}
             {(rule.type === "COUNTRIES" || rule.type === "MONTHLY_ATTRIBUTE") && (
               <ExcludedGcInput
                 key={`man-${ruleId}-${formGeneration}`}
@@ -407,16 +497,16 @@ export default function ChallengeCheckersPage() {
               />
             )}
             {rule.type === "MONTHLY_ATTRIBUTE"
-              ? <label>Required months<input type="number" min={1} max={12} required value={rule.overallMinimum} onChange={(event) => replaceRule(ruleId, { ...rule, overallMinimum: Number(event.target.value) })} /></label>
+              ? <label>Required months<input type="number" min={1} max={rule.months.length} required value={rule.overallMinimum} onChange={(event) => replaceRule(ruleId, { ...rule, overallMinimum: Number(event.target.value) })} /></label>
               : rule.type === "BIRTHDAY"
                 ? <label>Required birthday caches<input type="number" min={1} max={1000000} required value={rule.minimumCaches} onChange={(event) => replaceRule(ruleId, { ...rule, minimumCaches: Number(event.target.value) })} /></label>
-                : rule.type === "ALPHABET"
+                : rule.type === "ALPHABET" || rule.type === "PROJECT_GC_SCRIPT" || !rule.type
                   ? null
-                  : <label>Required<input type="number" min={1} max={rule.type === "CALENDAR_DAYS" || rule.type === "CALENDAR_FILL" ? 366 : rule.type === "DIFFICULTY_TERRAIN" ? 81 : rule.type === "FIND_STREAK" ? 365 : 1000000} required value={rule.minimum} onChange={(event) => replaceRule(ruleId, { ...rule, minimum: Number(event.target.value) })} /></label>}
+                  : <label>{rule.type === "COUNTRIES" ? "Required countries" : "Required"}<input type="number" min={1} max={rule.type === "CALENDAR_DAYS" || rule.type === "CALENDAR_FILL" ? 366 : rule.type === "DIFFICULTY_TERRAIN" ? 81 : rule.type === "FIND_STREAK" ? 365 : rule.type === "DISTINCT_TYPES" ? 100 : 1000000} required value={rule.minimum} onChange={(event) => replaceRule(ruleId, { ...rule, minimum: Number(event.target.value) })} /></label>}
             {rules.length > 1 && <button className="challenge-icon-button" type="button" aria-label="Remove rule" onClick={() => removeRule(ruleId)}><X size={18} /></button>}
           </div>)}
         </div>}
-        <div className="challenge-actions">{!showProjectGcImport && <button className="ghost-button challenge-small-button" type="button" disabled={rules.length >= 10} onClick={() => setRules((current) => [...current, makeDraftRule(defaultRule("TOTAL_FINDS"))])}><Plus size={17} />Add AND rule</button>}{editingId && <button className="ghost-button challenge-small-button" type="button" onClick={resetForm}><X size={17} />Cancel editing</button>}<button className="primary-button" disabled={busy !== null || readingLuaFile || (showProjectGcImport && !projectGcImported) || allInvalidExclusions.length > 0}>{busy === "save" ? "Saving…" : editingId ? "Update checker" : "Save checker"}</button></div>
+        <div className="challenge-actions">{!showProjectGcImport && rules[0]?.rule.type !== "PROJECT_GC_SCRIPT" && <button className="ghost-button challenge-small-button" type="button" disabled={rules.length >= 10} onClick={() => setRules((current) => [...current, makeDraftRule()])}><Plus size={17} />Add AND rule</button>}{editingId && <button className="ghost-button challenge-small-button" type="button" onClick={resetForm}><X size={17} />Cancel editing</button>}<button className="primary-button" disabled={busy !== null || readingLuaFile || (showProjectGcImport && !projectGcImported) || allInvalidExclusions.length > 0}>{busy === "save" ? "Saving…" : projectGcImported ? "Save and run" : editingId ? "Update checker" : "Save checker"}</button></div>
       </form>
     </section>
 
@@ -435,11 +525,16 @@ export default function ChallengeCheckersPage() {
       </div>
       <small className="muted">Showing {visibleCheckers.length} of {checkers.length} checker{checkers.length === 1 ? "" : "s"}</small>
     </section>}
+    {!!checkers.length && <SchedulerDownload />}
     <section className="challenge-list">
       {visibleCheckers.map((checker) => { const result = results[checker.id]; return <article className={`panel challenge-card ${selectedIds.has(checker.id) ? "selected" : ""}`} key={checker.id}>
         <div className="challenge-card-heading"><div className="challenge-card-title"><label className="challenge-card-selector"><input type="checkbox" checked={selectedIds.has(checker.id)} onChange={() => toggleSelected(checker.id)} aria-label={`Select ${checker.gcCode ?? checker.name}`} /></label><div><p className="eyebrow">{checker.gcCode || "Unlinked checker"}</p><h2>{checker.name}</h2>{checker.description && <p className="muted">{checker.description}</p>}</div></div><span className={`challenge-status ${result ? result.passed ? "pass" : "fail" : ""}`}>{result ? result.passed ? <><Check size={18} />{progressOf(result)}</> : <><X size={18} />{progressOf(result)}</> : "Not run"}</span></div>
         <div className="challenge-actions"><button className="primary-button" disabled={busy !== null} onClick={() => void run(checker)}><Play size={17} />{busy === checker.id ? "Running…" : "Run checker"}</button><button className="ghost-button challenge-small-button" disabled={busy !== null} onClick={() => edit(checker)}><Pencil size={17} />Edit</button><button className="ghost-button challenge-small-button" disabled={busy !== null} onClick={() => void publish(checker)}><Globe2 size={17} />{checker.publishedAt ? "Unpublish" : "Publish result"}</button>{checker.publishedAt && checker.gcCode && <button className="ghost-button challenge-small-button" disabled={busy !== null} onClick={() => void copy(shareUrl(checker), `url-${checker.id}`)}><Clipboard size={17} />{copied === `url-${checker.id}` ? "Copied" : "Copy public link"}</button>}<button className="challenge-icon-button danger" disabled={busy !== null} aria-label="Delete checker" onClick={() => void remove(checker)}><Trash2 size={17} /></button></div>
-        {result && <div className="challenge-result"><div className="challenge-result-rules">{result.rules.map((rule, index) => <div key={index}><span>{rule.passed ? <Check size={17} /> : <X size={17} />}{rule.label}</span><strong>{rule.current.toLocaleString()} / {rule.required.toLocaleString()}</strong><small>{rule.detail}</small>{!rule.passed&&<small>{Math.max(0,rule.required-rule.current)} remaining · <a href={checker.rules[index]?.type==="DIFFICULTY_TERRAIN"?"/travel?gapFilter=missing_dt":checker.rules[index]?.type==="PLACED_MONTHS"?"/travel?gapFilter=missing_jasmer":"/travel"}>Explore stops</a></small>}<EvidenceList evidence={rule.evidence} limited={rule.evidenceLimited} />{rule.calendar && <CalendarGrid calendar={rule.calendar} />}</div>)}</div><label>Proof for your log or cache owner<textarea readOnly value={result.proofText} /></label><button className="ghost-button challenge-small-button" onClick={() => void copy(result.proofText, `proof-${checker.id}`)}><Clipboard size={17} />{copied === `proof-${checker.id}` ? "Copied" : "Copy proof"}</button></div>}
+        {refreshControl(checker)}
+        {checker.rules.length === 1 && checker.rules[0]?.type === "TOTAL_FINDS" && checker.rules[0].minimum === 1000 && (
+          <small className="muted">This checker uses the former default of 1,000 total finds. Verify the requirement against the listing and edit it if needed.</small>
+        )}
+        {result && <div className="challenge-result"><div className="challenge-result-rules">{result.rules.map((rule, index) => <div key={index}><span>{rule.passed ? <Check size={17} /> : <X size={17} />}{rule.label}</span><strong>{rule.current.toLocaleString()} / {rule.required.toLocaleString()}</strong><small>{rule.detail}</small>{!rule.passed && rule.current < rule.required && <small>{Math.max(0,rule.required-rule.current)} remaining · <a href={checker.rules[index]?.type==="DIFFICULTY_TERRAIN"?"/travel?gapFilter=missing_dt":checker.rules[index]?.type==="PLACED_MONTHS"?"/travel?gapFilter=missing_jasmer":"/travel"}>Explore stops</a></small>}<EvidenceList evidence={rule.evidence} limited={rule.evidenceLimited} />{rule.calendar && <CalendarGrid calendar={rule.calendar} />}</div>)}</div><label>Proof for your log or cache owner<textarea readOnly value={result.proofText} /></label><button className="ghost-button challenge-small-button" onClick={() => void copy(result.proofText, `proof-${checker.id}`)}><Clipboard size={17} />{copied === `proof-${checker.id}` ? "Copied" : "Copy proof"}</button></div>}
       </article>; })}
       {!checkers.length && <div className="panel muted">No saved checkers yet. Create one above and run it against your imported finds.</div>}
       {!!checkers.length && !visibleCheckers.length && <div className="panel muted">No challenge caches match “{checkerSearch}”.</div>}
