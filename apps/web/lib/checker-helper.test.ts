@@ -124,7 +124,7 @@ test("installed helper collects a requested list across pages and clears it afte
   assert.equal(storage.size, 0);
 });
 
-function automatedSession(kind = "bookmarks") {
+function automatedSession(kind = "bookmarks", emptyRefresh = false) {
   const origin = "https://geo.example";
   const prefix = "geostats-checker:" + origin + ":";
   const token = "12345678-1111-2222-3333-123456789abc";
@@ -135,6 +135,7 @@ function automatedSession(kind = "bookmarks") {
         token,
         kind,
         value: "BMABC",
+        refresh: emptyRefresh,
         expires: Date.now() + 60000,
       }),
     ],
@@ -144,7 +145,7 @@ function automatedSession(kind = "bookmarks") {
   let clicks = 0,
     scrolls = 0;
   let mode = "next",
-    code = "GCA";
+    code = emptyRefresh ? "" : "GCA";
   let blocked = false;
   const pathname =
     kind === "bookmarks" ? "/plan/lists/BMABC" : "/my/souvenirs.aspx";
@@ -186,6 +187,7 @@ function automatedSession(kind = "bookmarks") {
       },
       document: {
         readyState: "complete",
+        querySelector: () => (emptyRefresh ? element("0 of 0") : null),
         documentElement: { scrollHeight: 900 },
         createElement: () => ({ style: {}, remove: () => {} }),
         body: { appendChild: () => {} },
@@ -346,4 +348,34 @@ test("refresh from the dashboard opens a background tab for the requested list a
   invoke();
   assert.equal(closed, 1);
   assert.equal(storage.size, 0);
+});
+
+test("two same-title souvenirs keep distinct GUIDs", () => {
+  const ids = [
+    "11111111-1111-1111-1111-111111111111",
+    "22222222-2222-2222-2222-222222222222",
+  ];
+  const doc = fixture(
+    ids.map((id) =>
+      element("2024-01-01", {
+        "data-title": "Event",
+        "data-souvenir-guid": id,
+      }),
+    ),
+  );
+  assert.deepEqual(
+    Object.values(readCheckerRows({ kind: "souvenirs", value: "" }, doc)).map(
+      (row) => row.souvenir_guid,
+    ),
+    ids,
+  );
+});
+
+test("a completed zero-count bookmark refresh returns a verified empty list", () => {
+  const s = automatedSession("bookmarks", true);
+  s.mode("last");
+  s.tick(5);
+  assert.equal(s.current().finished, true);
+  assert.equal(s.current().verified, true);
+  assert.deepEqual(s.current().rows, {});
 });

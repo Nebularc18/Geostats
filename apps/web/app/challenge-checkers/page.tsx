@@ -279,7 +279,10 @@ export default function ChallengeCheckersPage() {
       }
     }
     try {
-      await Promise.all(Array.from({ length: Math.min(2, targets.length) }, () => worker()));
+      // Each owner has one Lua worker. Keep ordinary batches parallel.
+      const scripts = targets.filter(checker => checker.rules.some(rule => rule.type === "PROJECT_GC_SCRIPT"));
+      if (scripts.length > 1) await worker();
+      else await Promise.all(Array.from({ length: Math.min(2, targets.length) }, () => worker()));
       if (failures.length) setError(`Could not run ${failures.length} checker${failures.length === 1 ? "" : "s"}: ${failures.join(", ")}`);
     } finally {
       setBusy(null); setBatchProgress(null);

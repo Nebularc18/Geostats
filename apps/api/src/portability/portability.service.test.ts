@@ -1,3 +1,4 @@
+import { PayloadTooLargeException } from "@nestjs/common";
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
@@ -924,4 +925,12 @@ test("account deletion requires exact confirmation and clears the session after 
   );
   assert.equal(deleted, true);
   assert.deepEqual(clearedCookies, ["geostats_session"]);
+});
+
+test("restore preserves the account quota error after rollback", async () => {
+  const quota = new PayloadTooLargeException("16 MiB checker limit");
+  const service = new PortabilityService({
+    $transaction: async () => { throw quota; },
+  } as never, {} as never);
+  await assert.rejects(service.importData(user, archiveWithCache()), (error) => error === quota);
 });

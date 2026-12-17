@@ -59,7 +59,11 @@ test("an infinite script is terminated and the next check still runs", async () 
 test("projects signed GPX attributes into Project-GC mask fields", async () => {
   const script = `local p=...
     local rows=PGC.GetFinds(p.profileId,{fields={"attributes_set","attributes_unset"}})
-    return {ok=rows[1].attributes_set_3==64 and rows[1].attributes_unset_1==1}`;
+    local all=PGC.GetFinds(p.profileId,{})
+    local selected=PGC.GetFinds(p.profileId,{fields={"attributes_set_1","attributes_unset_3"}})
+    return {ok=rows[1].attributes_set_3==64 and rows[1].attributes_unset_1==1
+      and all[1].attributes_set_2==0 and all[1].attributes_unset_2==0
+      and selected[1].attributes_set_1==0 and selected[1].attributes_unset_3==0}`;
   const row = history[0]!;
   const raw = { attributes: { attribute: [{ id: 71, inc: 1 }, { id: 1, inc: 0 }] } };
   assert.equal(await runScript("owner", scriptRule(script, "{}"), [{ ...row, cache: { ...row.cache, raw } }]), true);

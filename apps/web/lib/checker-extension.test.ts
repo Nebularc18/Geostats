@@ -64,6 +64,7 @@ test("extension scopes alarms and closes only its own background tab", async () 
         opened.push(opts.url);
         return { id: 123 };
       },
+      sendMessage: async (id: number) => id === 123,
       remove: (id: number) => closed.push(id),
     },
   };
@@ -90,6 +91,9 @@ test("extension scopes alarms and closes only its own background tab", async () 
   assert.deepEqual(opened, []);
   assert.ok(Number(alarm) > Date.now());
   navigator.onLine = true;
+  events.alarm({ name: "checker-refresh" });
+  await settle();
+  assert.deepEqual(opened, [sender.url]);
   events.alarm({ name: "checker-refresh" });
   await settle();
   assert.deepEqual(opened, [sender.url]);
@@ -124,7 +128,10 @@ test("the content script forwards schedule changes and completion from the runne
     },
     setTimeout() {},
     chrome: {
-      runtime: { sendMessage: (msg: object) => messages.push({ ...msg }) },
+      runtime: {
+        onMessage: { addListener() {} },
+        sendMessage: (msg: object) => messages.push({ ...msg }),
+      },
     },
   });
   assert.deepEqual(messages, []);

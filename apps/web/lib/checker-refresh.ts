@@ -50,7 +50,8 @@ export async function refreshRules<T extends SourceRule>(
     for (const target of targets) {
       const { rows, verified } = await read(target);
       const entries = Object.values(rows);
-      if (!entries.length) throw new Error("Empty capture");
+      if (!entries.length && !(target.kind === "bookmarks" && verified))
+        throw new Error("Empty capture");
       if (target.kind === "bookmarks") {
         const codes = entries.map((row) => String(row.gccode));
         const seen = new Set(codes);
@@ -62,20 +63,27 @@ export async function refreshRules<T extends SourceRule>(
         data.bookmarks![target.value] = codes;
       } else if (target.kind === "souvenirs") {
         const previous = new Map(
-          data.souvenirs!.map((item) => [item.title.toLowerCase(), item]),
+          data.souvenirs!.map((item) => [
+            (item.souvenir_guid || item.title).toLowerCase(),
+            item,
+          ]),
         );
         const merged = entries.map((row) => {
           const title = String(row.title);
-          const old = previous.get(title.toLowerCase());
+          const guid = String(row.souvenir_guid || "").toLowerCase();
+          const titleKey = title.toLowerCase();
+          // Older captures may have only a title. Upgrade them on first GUID capture.
+          const key = guid && previous.has(guid) ? guid : titleKey;
+          const old = previous.get(key);
           if (
             old &&
             (old.date_discovered !== row.date_discovered ||
               (old.souvenir_guid &&
                 row.souvenir_guid &&
-                old.souvenir_guid !== row.souvenir_guid))
+                old.souvenir_guid.toLowerCase() !== guid))
           )
             throw new Error("Souvenir history differs");
-          previous.delete(title.toLowerCase());
+          previous.delete(key);
           return {
             ...old,
             ...row,

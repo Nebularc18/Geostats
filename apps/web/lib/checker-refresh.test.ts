@@ -84,3 +84,40 @@ test("a verified list can remove obsolete exclusions and a full ranking is never
     /extremes/,
   );
 });
+
+test("same-title souvenirs retain their own metadata when reordered", async () => {
+  const a = { ...first, souvenir_guid: "a" };
+  const b = { ...first, souvenir_guid: "b" };
+  const data = JSON.stringify({
+    souvenirs: [
+      { ...a, pgc_group: "A" },
+      { ...b, pgc_group: "B" },
+    ],
+  });
+  const [next] = await refreshRules([{ ...rule, data }], async () => ({
+    rows: { b, a },
+  }));
+  assert.deepEqual(
+    JSON.parse(next.data).souvenirs.map(
+      (s: { pgc_group: string }) => s.pgc_group,
+    ),
+    ["B", "A"],
+  );
+  await assert.rejects(
+    refreshRules([{ ...rule, data }], async () => ({ rows: { a } })),
+    /incomplete/,
+  );
+});
+
+test("only verified empty lists may remove every bookmark", async () => {
+  const input = [{ type: "COUNTRIES", bookmarkCodes: ["GCA"] }];
+  await assert.rejects(
+    refreshRules(input, async () => ({ rows: {} })),
+    /Empty/,
+  );
+  const [next] = await refreshRules(input, async () => ({
+    rows: {},
+    verified: true,
+  }));
+  assert.deepEqual(next.bookmarkCodes, []);
+});

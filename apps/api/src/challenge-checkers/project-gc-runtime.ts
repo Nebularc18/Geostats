@@ -29,7 +29,10 @@ export function scriptRule(script: unknown, config: unknown, data?: unknown): Sc
 }
 
 function attributeMasks(raw: unknown) {
-  const masks: Record<string, number> = {};
+  const masks: Record<string, number> = {
+    attributes_set_1: 0, attributes_set_2: 0, attributes_set_3: 0,
+    attributes_unset_1: 0, attributes_unset_2: 0, attributes_unset_3: 0,
+  };
   for (const positive of [true, false]) {
     for (const { id } of attributesFromRaw(raw, positive)) {
       const index = Number(id) - 1;

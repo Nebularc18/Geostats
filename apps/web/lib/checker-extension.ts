@@ -16,7 +16,7 @@ export function schedulerFiles(origin: string) {
   const manifest = {
     manifest_version: 3,
     name: "Geostats checker scheduler",
-    version: "1.0.0",
+    version: "1.0.1",
     description:
       "Wake Geostats for daily checker updates while this browser is running.",
     permissions: ["alarms", "storage"],
@@ -43,6 +43,13 @@ async function wake() {
   // Retry if the browser goes offline or sign-in fails before the page loads.
   await schedule(Date.now()+3600000);
   if (!navigator.onLine) return;
+  const {runnerId}=await chrome.storage.session.get("runnerId");
+  if (typeof runnerId==="number") {
+    // A long batch can still be active when the fallback alarm fires.
+    try {
+      if(await chrome.tabs.sendMessage(runnerId,{running:true})) return;
+    } catch { /* The tab was closed or navigated away. */ }
+  }
   const tab = await chrome.tabs.create({url:runner,active:false});
   await chrome.storage.session.set({runnerId:tab.id});
 }
@@ -77,6 +84,9 @@ if(location.origin===appOrigin){
   new MutationObserver(publish).observe(root,{attributes:true,attributeFilter:["data-geostats-next-refresh"]});
   publish();
   if(location.pathname==="/checker-refresh"){
+    chrome.runtime.onMessage.addListener((message,sender,respond)=>{
+      if(message.running) respond(location.pathname==="/checker-refresh");
+    });
     const finish=()=>{
       if(location.pathname!=="/checker-refresh")return;
       chrome.runtime.sendMessage({done:true});

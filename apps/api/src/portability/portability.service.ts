@@ -3,6 +3,7 @@ import { checkJournalCapacity } from "../map/journal-capacity";
 import {entryData,text as fieldText} from "../map/field-data";
 import {
   BadRequestException,
+  PayloadTooLargeException,
   Injectable,
   Logger,
   OnModuleDestroy,
@@ -1007,7 +1008,7 @@ export class PortabilityService implements OnModuleInit, OnModuleDestroy {
         { maxWait: 10_000, timeout: 120_000 },
       );
     } catch (error) {
-      if (error instanceof BadRequestException) throw error;
+      if (error instanceof BadRequestException || error instanceof PayloadTooLargeException) throw error;
       throw new BadRequestException(
         "The export could not be imported. It may contain invalid or conflicting data.",
       );

@@ -98,10 +98,11 @@ export function readCheckerRows(
         continue;
       const guid = (
         el.getAttribute("data-souvenir-guid") ||
+        el.getAttribute("href") ||
         el.querySelector('a[href*="souvenir"]')?.getAttribute("href") ||
         ""
       ).match(/[a-f\d]{8}-(?:[a-f\d]{4}-){3}[a-f\d]{12}/i)?.[0];
-      const key = "souvenir:" + title.toLowerCase();
+      const key = "souvenir:" + (guid || title).toLowerCase();
       if (!rows[key] || guid)
         rows[key] = {
           title,
@@ -516,7 +517,21 @@ export function checkerHelper(
       return;
     }
     const count = Object.keys(rows).length;
-    const signature = JSON.stringify(Object.keys(captured));
+    const total = active.refresh
+      ? document.querySelector(
+          '[data-total-count],.dataTables_info,[data-testid="pagination-summary"]',
+        )
+      : null;
+    const rawTotal =
+      total?.getAttribute("data-total-count") ||
+      total?.textContent?.match(/\bof\s+([0-9,]+)\b/i)?.[1];
+    const expected =
+      rawTotal && /^(?:\d+|\d{1,3}(?:,\d{3})+)$/.test(rawTotal)
+        ? Number(rawTotal.replace(/,/g, ""))
+        : undefined;
+    const emptyList =
+      active.kind === "bookmarks" && count === 0 && expected === 0;
+    const signature = JSON.stringify([emptyList, Object.keys(captured)]);
     if (signature !== previous) {
       previous = signature;
       stable = 0;
@@ -545,7 +560,7 @@ export function checkerHelper(
           message = "No new entries. Check the source page before attaching.";
         } else message = "Waiting for the next page…";
       } else if (
-        !Object.keys(captured).length ||
+        (!Object.keys(captured).length && !emptyList) ||
         action?.state === "loading" ||
         stable < 2
       ) {
@@ -575,14 +590,8 @@ export function checkerHelper(
         ready = true;
         finished = true;
         if (active.refresh) {
-          const total = document.querySelector(
-            '[data-total-count],.dataTables_info,[data-testid="pagination-summary"]',
-          );
-          const expected =
-            total?.getAttribute("data-total-count") ||
-            total?.textContent?.match(/\bof\s+([0-9,]+)/i)?.[1];
-          verified = !!expected && Number(expected.replace(/,/g, "")) === count;
-          if (expected && !verified) {
+          verified = expected !== undefined && expected === count;
+          if (expected !== undefined && !verified) {
             finished = false;
             paused = true;
           }
