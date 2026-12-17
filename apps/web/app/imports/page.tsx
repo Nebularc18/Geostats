@@ -2,7 +2,6 @@
 
 import { type ImportHub, formatImportReceipt, ImportStatus } from "@geostats/shared";
 import Link from "next/link";
-import { MYSTERY_USERSCRIPT_VERSION } from "../../lib/mystery-userscript";
 import { useCallback, useEffect, useState } from "react";
 import { AppShell } from "../../components/app-shell";
 import { GsakImportPanel } from "../../components/gsak-import-panel";
@@ -25,13 +24,17 @@ const sourceLabels: Record<string, string> = {
 
 export default function ImportsPage() {
   const [hub, setHub] = useState<ImportHub>();
+  const [automatic, setAutomatic] = useState<string | null>(null);
   const [helper, setHelper] = useState<string | null>(null);
   useEffect(() => {
     const root = document.documentElement;
-    const detect = () => setHelper(root.getAttribute("data-geostats-helper-version"));
+    const detect = () => {
+      setHelper(root.getAttribute("data-geostats-helper-version"));
+      setAutomatic(root.getAttribute("data-geostats-helper-auto-update"));
+    };
     detect();
     const observer = new MutationObserver(detect);
-    observer.observe(root, { attributes: true, attributeFilter: ["data-geostats-helper-version"] });
+    observer.observe(root, { attributes: true, attributeFilter: ["data-geostats-helper-version", "data-geostats-helper-auto-update"] });
     return () => observer.disconnect();
   }, []);
   const [hubError, setHubError] = useState(false);
@@ -112,7 +115,7 @@ export default function ImportsPage() {
           <Link className="secondary-button" href="/trackables">Trackable journeys</Link>
           <button type="button" className="secondary-button" onClick={() => window.dispatchEvent(new Event("geostats:imports-updated"))}>Refresh status</button>
         </div>
-        <p>Browser helper · {helper ? `Version ${helper}` : "Not detected"} · <a href={`/mysteries/tampermonkey.user.js?v=${MYSTERY_USERSCRIPT_VERSION}`} target="_blank" rel="noreferrer">Install or update</a></p>
+        <p>Browser helper · {helper ? `Version ${helper}` : "Not detected"}{helper && automatic === "true" && " · Automatic updates enabled"}{helper && automatic === "false" && " · Automatic updates off. Enable checks in Tampermonkey or reinstall a locally edited copy."} · <a href="/mysteries/tampermonkey.user.js" target="_blank" rel="noreferrer">Install or update</a></p>
         <p className="muted">On a Geocaching listing, press Alt+Shift+G with helper 2.14 or later to review it in Mysteries.</p>
         {hubError && <p className="error">Could not check data sources. Refresh status to retry.</p>}
         {hub?.sources.map(({ source, lastSync }) => <p key={source}>{sourceLabels[source] ?? source} · Last successful import {new Date(lastSync).toLocaleString()}</p>)}

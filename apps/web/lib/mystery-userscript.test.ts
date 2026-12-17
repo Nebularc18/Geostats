@@ -1,12 +1,13 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { runInNewContext } from "node:vm";
-import { MYSTERY_USERSCRIPT_VERSION, userscript } from "./mystery-userscript.ts";
+import { MYSTERY_USERSCRIPT_VERSION, userscript, userscriptMetadata } from "./mystery-userscript.ts";
 
 function runGeostatsScript(
   initialStorage: Record<string, string> = {},
   acceptedReceiptToken?: string,
-  pathname = "/mysteries"
+  pathname = "/mysteries",
+  GM_info?: { scriptWillUpdate: boolean }
 ) {
   const attributes = new Map<string, string>();
   const storage = new Map(Object.entries(initialStorage));
@@ -17,6 +18,7 @@ function runGeostatsScript(
   let intervalCallback: (() => void) | null = null;
   runInNewContext(userscript("https://geostats.example"), {
     location,
+    GM_info,
     document: {
       documentElement: {
         getAttribute: (key: string) => attributes.get(key),
@@ -409,4 +411,23 @@ test("route handoff requires Travel and stores independent expiring drafts", () 
   script.storage.set(key, JSON.stringify({draft,expires:1}));
   script.request("geostats-route",{token:token.replace("1","a"),draft});
   assert.equal(script.storage.has(key), false);
+});
+
+test("Tampermonkey checks the same metadata served with the installable script", () => {
+  const origin = "https://geo.example:8443";
+  const metadata = userscriptMetadata(origin);
+  assert.ok(userscript(origin).startsWith(metadata));
+  assert.ok(metadata.endsWith("// ==/UserScript==\n"));
+  assert.equal(metadata.match(/@version\s+(\S+)/)?.[1], MYSTERY_USERSCRIPT_VERSION);
+  assert.equal(metadata.match(/@updateURL\s+(\S+)/)?.[1], origin + "/mysteries/tampermonkey.meta.js");
+  assert.equal(metadata.match(/@downloadURL\s+(\S+)/)?.[1], origin + "/mysteries/tampermonkey.user.js");
+});
+
+test("helper reports the manager's update status only when known", () => {
+  const name = "data-geostats-helper-auto-update";
+  assert.equal(runGeostatsScript().attributes.has(name), false);
+  for (const scriptWillUpdate of [true, false]) {
+    const script = runGeostatsScript({}, undefined, "/imports", { scriptWillUpdate });
+    assert.equal(script.attributes.get(name), String(scriptWillUpdate));
+  }
 });

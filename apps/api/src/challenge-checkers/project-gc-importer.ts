@@ -99,7 +99,7 @@ function compactFilter(filter: ProjectGcFindFilter): ProjectGcFindFilter {
   return Object.fromEntries(Object.entries(filter).filter(([, value]) => value !== undefined)) as ProjectGcFindFilter;
 }
 
-function maskLua(source: string) {
+export function maskLua(source: string) {
   // Keep line breaks and source positions while removing strings and comments.
   // Validation must inspect Lua syntax, not text that happens to look like syntax.
   // Bracket access with a plain identifier key (t['field']) is rewritten to
@@ -1863,8 +1863,8 @@ function parseMonthlyConfig(configTextValue: unknown): {
     throw new BadRequestException("Monthly tests must all use the same attribute");
   }
   const overallMinimum = config.min === undefined ? months.length : Number(config.min);
-  if (!Number.isInteger(overallMinimum) || overallMinimum < 1 || overallMinimum > 12) {
-    throw new BadRequestException("Monthly overall minimum must be between 1 and 12");
+  if (!Number.isInteger(overallMinimum) || overallMinimum < 1 || overallMinimum > months.length) {
+    throw new BadRequestException("Monthly overall minimum must be between 1 and the number of configured months");
   }
   let base: Record<string, unknown> = {};
   if (config.filter !== undefined) {

@@ -1,4 +1,4 @@
-const GEOCACHE_ATTRIBUTE_LABELS: Readonly<Record<string, string>> = {
+export const GEOCACHE_ATTRIBUTE_LABELS: Readonly<Record<string, string>> = {
   "1": "Dogs",
   "2": "Access or parking fee",
   "3": "Climbing gear required",

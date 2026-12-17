@@ -1,7 +1,9 @@
+import { lockCheckerOwner, enforceCheckerQuota } from "../challenge-checkers/checker-quota";
 import { checkJournalCapacity } from "../map/journal-capacity";
 import {entryData,text as fieldText} from "../map/field-data";
 import {
   BadRequestException,
+  PayloadTooLargeException,
   Injectable,
   Logger,
   OnModuleDestroy,
@@ -951,6 +953,7 @@ export class PortabilityService implements OnModuleInit, OnModuleDestroy {
             });
           }
           let restoredCheckers = 0;
+          if (data.challengeCheckers.length) await lockCheckerOwner(tx, user.id);
           for (const batch of batches(data.challengeCheckers)) {
             // Existing account records keep their publication state and content.
             const originalIds = new Set((await tx.challengeChecker.findMany({
@@ -964,6 +967,7 @@ export class PortabilityService implements OnModuleInit, OnModuleDestroy {
               restoredCheckers += (await tx.challengeChecker.createMany({ data: drafts, skipDuplicates: true })).count;
             }
           }
+          if (restoredCheckers) await enforceCheckerQuota(tx, user.id);
           for(const batch of batches(data.fieldEntries)){
             const existing=await tx.fieldEntry.findMany({where:{userId:user.id,id:{in:batch.map(r=>r.portableId)}},select:{id:true}})
             const ids=new Set(existing.map(r=>r.id))
@@ -1004,7 +1008,7 @@ export class PortabilityService implements OnModuleInit, OnModuleDestroy {
         { maxWait: 10_000, timeout: 120_000 },
       );
     } catch (error) {
-      if (error instanceof BadRequestException) throw error;
+      if (error instanceof BadRequestException || error instanceof PayloadTooLargeException) throw error;
       throw new BadRequestException(
         "The export could not be imported. It may contain invalid or conflicting data.",
       );

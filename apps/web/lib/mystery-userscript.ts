@@ -1,3 +1,4 @@
+import { checkerPageAction, checkerHelper, readCheckerRows } from "./checker-helper.ts";
 import { MYSTERY_BROWSER_CAPTURE_SOURCE } from "@geostats/shared";
 import { cachePageShowsCoordinate } from "./mystery-coordinate-confirmation.ts";
 import { solvedCoordinateEditorFromPage } from "./mystery-coordinate-editor.ts";
@@ -8,14 +9,17 @@ import { personalCacheNoteEditorFromPage, personalCacheNoteFromPage } from "./my
 import { pocketDownloadHelper } from "./pocket-download-helper.ts";
 import { routeQueryHelper } from "./route-query-helper.ts";
 
-export const MYSTERY_USERSCRIPT_VERSION = "2.17.0";
+export const MYSTERY_USERSCRIPT_VERSION = `2.22.${process.env.GEOSTATS_HELPER_REVISION || "0"}`;
 
-export function userscript(appOrigin: string) {
+export function userscriptMetadata(appOrigin: string) {
   return `// ==UserScript==
 // @name         Geostats Mystery Importer
 // @namespace    ${appOrigin}
 // @version      ${MYSTERY_USERSCRIPT_VERSION}
 // @description  Prepare route Pocket Queries, import caches and sync corrected coordinates and personal notes with Geostats.
+// @match        https://www.geocaching.com/my/souvenirs.aspx*
+// @match        https://www.geocaching.com/plan/lists/*
+// @match        https://project-gc.com/Tools/MapNESW*
 // @match        https://www.geocaching.com/my/userroute*
 // @match        https://www.geocaching.com/pocket/*
 // @match        https://www.geocaching.com/play/map*
@@ -27,7 +31,8 @@ export function userscript(appOrigin: string) {
 // @include      ${appOrigin}/*
 // @icon         ${appOrigin}/geostats-icon.svg
 // @downloadURL  ${appOrigin}/mysteries/tampermonkey.user.js
-// @updateURL    ${appOrigin}/mysteries/tampermonkey.user.js
+// @updateURL    ${appOrigin}/mysteries/tampermonkey.meta.js
+// @grant        GM_openInTab
 // @grant        GM_registerMenuCommand
 // @grant        GM_setClipboard
 // @grant        GM_getValue
@@ -36,11 +41,17 @@ export function userscript(appOrigin: string) {
 // @grant        GM_listValues
 // @run-at       document-idle
 // ==/UserScript==
+`;
+}
 
+export function userscript(appOrigin: string) {
+  return `${userscriptMetadata(appOrigin)}
 (function () {
   "use strict";
 
   const GEOSTATS_ORIGIN = ${JSON.stringify(appOrigin)};
+  const setupChecker = ${checkerHelper.toString()};
+  if (setupChecker(GEOSTATS_ORIGIN, ${readCheckerRows.toString()}, ${checkerPageAction.toString()})) return;
   const setupDownloads = ${pocketDownloadHelper.toString()};
   setupDownloads(GEOSTATS_ORIGIN);
   const setupRouteQuery = ${routeQueryHelper.toString()};
@@ -99,6 +110,9 @@ export function userscript(appOrigin: string) {
 
   if (location.origin === GEOSTATS_ORIGIN) {
     document.documentElement.setAttribute("data-geostats-helper-version", ${JSON.stringify(MYSTERY_USERSCRIPT_VERSION)});
+    if (typeof GM_info !== "undefined" && typeof GM_info?.scriptWillUpdate === "boolean") {
+      document.documentElement.setAttribute("data-geostats-helper-auto-update", String(GM_info.scriptWillUpdate));
+    }
     document.documentElement.setAttribute("data-geostats-note-batch-support", "1");
     document.documentElement.setAttribute("data-geostats-sync-receipt-support", "1");
     document.addEventListener("geostats-sync-request", () => {

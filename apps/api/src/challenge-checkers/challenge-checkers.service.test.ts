@@ -1,3 +1,4 @@
+import { quotaMock } from "./checker-quota.fixture";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { ChallengeCheckersService, resolveDisplayTimeZone } from "./challenge-checkers.service";
@@ -58,10 +59,15 @@ test("prefers imported metadata over coarse boundaries and uses geometry only fo
     foundDate: new Date("2025-05-03T00:00:00Z"),
     cache: { gcCode, name: gcCode, cacheType: "Traditional Cache", difficulty: 1, terrain: 1, country: "Sweden", region: "Blekinge", county, latitude, longitude, userData: [] }
   });
+  const wrongCountry = find("GCOTHER", null, 5, 5);
+  wrongCountry.cache.country = "Denmark";
+  const wrongRegion = find("GCREGION", null, 5, 5);
+  wrongRegion.cache.region = "Skåne";
   const prisma = {
     challengeChecker: { findFirst: async () => checker },
     geocachingProfile: { findUnique: async () => ({ gcUsername: "Geocacher", timeZone: "Europe/Stockholm" }) },
     find: { findMany: async () => [
+      wrongCountry, wrongRegion,
       find("GCMETA", "Karlskrona", 50, 50),
       find("GCGEO", null, 5, 5),
       find("GCOUT", null, 50, 50)
@@ -206,7 +212,7 @@ test("bounded filters with a large history reject excessive evaluation work befo
 
 test("ordinary Project-GC filters continue to be persisted", async () => {
   let saved: any;
-  const service = new ChallengeCheckersService({ challengeChecker: { create: async ({ data }: any) => { saved = data; return data; } } } as any, {} as any);
+  const service = new ChallengeCheckersService({ ...quotaMock, challengeChecker: { create: async ({ data }: any) => { saved = data; return data; } } } as any, {} as any);
   await service.create("owner", { name: "Normal", gcCode: "GC123", rules: [filterRule({ countries: ["Sweden", "Norway"], difficulties: [1, 1.5, 2] })] });
   assert.deepEqual(saved.rules[0].filters, [{ countries: ["Sweden", "Norway"], difficulties: [1, 1.5, 2] }]);
 });
@@ -298,4 +304,44 @@ test("legacy checker lists remain accessible while saves and runs enforce curren
   await assert.rejects(service.update("owner", "0", { rules: oversizedRules }), /Invalid countries filter/);
   await assert.rejects(service.runOwned("owner", "0"), /Invalid countries filter/);
   await assert.rejects(service.runOwned("owner", "1"), /total checker complexity/);
+});
+
+test("snapshot refresh rejects stale edits and checks the owner and timestamp at write time", async () => {
+  const updatedAt = new Date("2025-01-02T00:00:00Z");
+  const writes: unknown[] = [];
+  const service = new ChallengeCheckersService({
+    ...quotaMock,
+    challengeChecker: {
+      findFirst: async () => ({ updatedAt }),
+      update: async ({ where }: { where: unknown }) => { writes.push(where); }
+    }
+  } as never, {} as never);
+  const rules = [{type:"TOTAL_FINDS",minimum:10}];
+  await assert.rejects(service.update("owner","id",{rules,expectedUpdatedAt:"2025-01-01T00:00:00.000Z"}), /changed during refresh/);
+  assert.equal(writes.length,0);
+  await service.update("owner","id",{rules,expectedUpdatedAt:updatedAt.toISOString()});
+  assert.deepEqual(writes,[{id:"id",userId:"owner",updatedAt}]);
+});
+
+test("checker quota rejects writes exceeding either account limit inside the transaction", async () => {
+  for (const usage of [{ total: 1001, bytes: 100 }, { total: 2, bytes: 16 * 1024 * 1024 + 1 }]) {
+    const calls: string[] = [];
+    const service = new ChallengeCheckersService({
+      ...quotaMock,
+      $queryRaw: async (sql: TemplateStringsArray, owner: string) => {
+        assert.equal(owner, "owner");
+        calls.push(sql.join("").includes("FOR NO KEY UPDATE") ? "lock" : "usage");
+        return [usage];
+      },
+      challengeChecker: {
+        findFirst: async () => ({}),
+        create: async () => calls.push("create"),
+        update: async () => calls.push("update"),
+      },
+    } as never, {} as never);
+    const input = { name: "Test", gcCode: "GC123", rules: [{ type: "TOTAL_FINDS", minimum: 1 }] };
+    await assert.rejects(service.create("owner", input), /16 MiB/);
+    await assert.rejects(service.update("owner", "id", input), /16 MiB/);
+    assert.deepEqual(calls, ["lock", "create", "usage", "lock", "update", "usage"]);
+  }
 });

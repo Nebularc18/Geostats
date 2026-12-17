@@ -34,7 +34,8 @@
     "multer": "^2.0.2",
     "reflect-metadata": "^0.2.2",
     "rxjs": "^7.8.1",
-    "tz-lookup": "6.1.25"
+    "tz-lookup": "6.1.25",
+    "wasmoon": "1.16.0"
   },
   "devDependencies": {
     "@nestjs/cli": "^10.4.8",

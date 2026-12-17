@@ -55,7 +55,6 @@ import {
   MYSTERY_AI_CHECKER_MODE_STORAGE_KEY
 } from "../../lib/mystery-ai-prompt";
 import { normalizeMysteryArea } from "../../lib/mystery-area";
-import { MYSTERY_USERSCRIPT_VERSION } from "../../lib/mystery-userscript";
 import { bulkAttemptKey, parseBulkFailedAttempts, parseFailedCoordinateCsv } from "../../lib/mystery-bulk-attempts";
 import { automaticSyncRetryDelay, helperSupportsSyncReceipts } from "../../lib/mystery-sync-policy";
 import {
@@ -1302,7 +1301,7 @@ function MysteryWorkspace({ session, onAuthRejected }: {
     if (!showBrowserImport || userscript) return;
     let active = true;
     setUserscriptError("");
-    void fetch(`/mysteries/tampermonkey.user.js?v=${MYSTERY_USERSCRIPT_VERSION}`, { cache: "no-store" })
+    void fetch("/mysteries/tampermonkey.user.js", { cache: "no-store" })
       .then((response) => {
         if (!response.ok) throw new Error("Could not load userscript");
         return response.text();
@@ -2551,7 +2550,7 @@ function MysteryWorkspace({ session, onAuthRejected }: {
             <p className="browser-import-lead">The helper imports the cache name, coordinates, puzzle text, hints, image links, and location from the page you are viewing. Your Geocaching session stays in your browser. It also syncs corrected coordinates and field notes. Install or update it once, then open a cache and choose Import to Geostats.</p>
             <ol className="browser-import-steps">
               <li><span>1</span><div><strong>Install Tampermonkey</strong><small>Available for Chrome, Edge, Firefox and Safari.</small></div></li>
-              <li><span>2</span><div><strong>Install or update the helper</strong><small>Use the button below and confirm the installation in Tampermonkey.</small></div></li>
+              <li><span>2</span><div><strong>Install or update the helper</strong><small>Confirm the installation in Tampermonkey. If the button opens script text, copy its link and use Install from URL under Utilities in the Tampermonkey dashboard.</small></div></li>
               <li><span>3</span><div><strong>Keep it enabled</strong><small>Tampermonkey will automatically use the newest installed version on cache pages.</small></div></li>
               <li><span>4</span><div><strong>Open a mystery cache</strong><small>Press the green button; Geostats opens with the cache selected.</small></div></li>
             </ol>
@@ -2560,7 +2559,7 @@ function MysteryWorkspace({ session, onAuthRejected }: {
               {userscriptError ? <p className="coordinate-error"><AlertTriangle size={15} /> {userscriptError}</p> : <textarea ref={scriptTextRef} readOnly spellCheck={false} value={userscript || "Generating script…"} aria-label="Tampermonkey userscript" />}
             </div>
             <div className="browser-import-privacy"><WifiOff size={17} /><span><strong>Local and token-free</strong><small>The cache data travels directly between your browser tabs. Your collector token is never exposed.</small></span></div>
-            <div className="modal-actions"><button className="secondary-button" type="button" onClick={() => setShowBrowserImport(false)}>Close</button><button className="secondary-button icon-button" type="button" disabled={!userscript} onClick={copyUserscript}>{scriptCopied ? <Check size={17} /> : <Copy size={17} />} {scriptCopied ? "Copied" : "Copy script"}</button><a className="primary-button icon-button" href={`/mysteries/tampermonkey.user.js?v=${MYSTERY_USERSCRIPT_VERSION}`} target="_blank" rel="noreferrer"><ExternalLink size={17} /> Install/update helper</a></div>
+            <div className="modal-actions"><button className="secondary-button" type="button" onClick={() => setShowBrowserImport(false)}>Close</button><button className="secondary-button icon-button" type="button" disabled={!userscript} onClick={copyUserscript}>{scriptCopied ? <Check size={17} /> : <Copy size={17} />} {scriptCopied ? "Copied" : "Copy script"}</button><a className="primary-button icon-button" href="/mysteries/tampermonkey.user.js" target="_blank" rel="noreferrer"><ExternalLink size={17} /> Install/update helper</a></div>
           </div>
         </div>
       )}

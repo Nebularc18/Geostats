@@ -845,6 +845,7 @@ test("rejects monthly configs outside the supported pattern", () => {
   assert.throws(() => importProjectGcMonthlyScript(monthlyScript, withTests([{ ...base.tests[0], min: undefined }])), /positive integer min/);
   assert.throws(() => importProjectGcMonthlyScript(monthlyScript, withTests([{ ...base.tests[0], log: { func: [["bitmask"]] } }])), /log func/);
   assert.throws(() => importProjectGcMonthlyScript(monthlyScript, monthlyConfig({ min: 0 })), /overall minimum/);
+  assert.throws(() => importProjectGcMonthlyScript(monthlyScript, withTests([base.tests[0]])), /overall minimum/);
   assert.throws(() => importProjectGcMonthlyScript(monthlyScript, monthlyConfig({ min: 13 })), /overall minimum/);
   assert.throws(() => importProjectGcMonthlyScript(monthlyScript, monthlyConfig({ owned: true })), /Owned-cache/);
 });
