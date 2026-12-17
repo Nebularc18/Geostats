@@ -1,3 +1,4 @@
+import { lockCheckerOwner, enforceCheckerQuota } from "./checker-quota";
 import { parseCheckerData } from "./project-gc-data";
 import { GEOCACHE_ATTRIBUTE_LABELS } from "./geocache-attribute-catalog";
 import { BadRequestException, ConflictException, Injectable, NotFoundException, PayloadTooLargeException } from "@nestjs/common";
@@ -439,8 +440,13 @@ export class ChallengeCheckersService {
     const description = cleanOptionalText(input.description, "description", 1000);
     const rules = parseRules(input.rules);
     try {
-      return await this.prisma.challengeChecker.create({
-        data: { userId, name, gcCode, description, rules: rules as unknown as Prisma.InputJsonValue }
+      return await this.prisma.$transaction(async (tx) => {
+        await lockCheckerOwner(tx, userId);
+        const saved = await tx.challengeChecker.create({
+          data: { userId, name, gcCode, description, rules: rules as unknown as Prisma.InputJsonValue }
+        });
+        await enforceCheckerQuota(tx, userId);
+        return saved;
       });
     } catch (error) {
       this.rethrowDuplicateCache(error);
@@ -468,9 +474,14 @@ export class ChallengeCheckersService {
     if (input.description !== undefined) data.description = cleanOptionalText(input.description, "description", 1000);
     if (input.rules !== undefined) data.rules = parseRules(input.rules) as unknown as Prisma.InputJsonValue;
     try {
-      return await this.prisma.challengeChecker.update({
-        where: { id, userId, ...(input.expectedUpdatedAt !== undefined ? { updatedAt: existing.updatedAt } : {}) },
-        data
+      return await this.prisma.$transaction(async (tx) => {
+        await lockCheckerOwner(tx, userId);
+        const saved = await tx.challengeChecker.update({
+          where: { id, userId, ...(input.expectedUpdatedAt !== undefined ? { updatedAt: existing.updatedAt } : {}) },
+          data
+        });
+        await enforceCheckerQuota(tx, userId);
+        return saved;
       });
     } catch (error) {
       if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2025") {
@@ -578,7 +589,7 @@ export class ChallengeCheckersService {
       }
     }));
     const result = evaluateChallenge(effectiveRules, checkerFinds, {
-      scriptPassed: custom ? await runScript(custom, checkerFinds, username, checker.gcCode) : undefined,
+      scriptPassed: custom ? await runScript(checker.userId, custom, checkerFinds, username, checker.gcCode) : undefined,
       locationMatch: (rule, find) => {
         const same = (left: unknown, right: string) => sameLocationText(typeof left === "string" ? left : left == null ? null : String(left), right);
         const fieldValue = find.cache[rule.field];

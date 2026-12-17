@@ -25,10 +25,10 @@ export class ChallengeCheckersController {
   }
 
   @Post("import-project-gc")
-  async importProjectGc(@Body() body: Record<string, unknown>) {
+  async importProjectGc(@CurrentUser() user: AuthUser, @Body() body: Record<string, unknown>) {
     const imported = this.checkers.importProjectGc(body);
     const rule = imported.rules[0];
-    if (rule?.type === "PROJECT_GC_SCRIPT") await runScript(rule);
+    if (rule?.type === "PROJECT_GC_SCRIPT") await runScript(user.id, rule);
     return imported;
   }
 

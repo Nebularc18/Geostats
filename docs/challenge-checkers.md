@@ -44,6 +44,8 @@ Geostats translates supported variants of seven Project-GC script families with 
 
 Other find-based scripts can run in a time-limited Lua WebAssembly worker. They must read at least one supported data source and return a table with a boolean `ok`. Custom scripts run alone. They can perform calculations such as testing continuous placement months or comparing Haversine distances. Only the verdict is used. Published results omit the source, config and script-generated HTML and log text.
 
+Each account can store up to 1,000 checkers and 16 MiB of combined rules, scripts and snapshots. Saves and restores that exceed either limit roll back. Only one Lua operation per checker owner can run at a time, including validation and public runs.
+
 The worker provides Lua string, math, table and UTF-8 functions, basic iteration, `PGC.DistanceHaversine`, `PGC.ProfileId2Name` for the current profile and a silent `PGC.print`. The profile ID is a local token. The worker has no login or network connection. Runs are limited to four seconds, 48 MiB of Lua allocations and 20,000 finds (10,000 for published results).
 
 Supported find data includes GC codes, cache names, types, sizes, ratings, placement and visit dates, country, region, county, coordinates, attribute masks and Favorite points. Supported options include field selection, order, duplicate removal, limits and filters for geography, codes, types, sizes, ratings, dates and minimum Favorite points. Missing metadata can affect results.
@@ -62,6 +64,8 @@ Open **Checker data** inside the Project-GC importer. Install browser helper 2.2
 The helper recognizes year-first dates and English month names. Ambiguous dates are skipped. Project-GC capture uses English Highest and Lowest labels and explicit meter values. It supplies one reported cache per direction for a single country, only for a matching country-only limit of one. It cannot establish all tied caches. Use a complete comparison catalog for larger, tied or filtered rankings. A full catalog takes precedence over captured extremes.
 
 ### Browser helper updates
+
+For self-hosted installations, set the web service’s `WEB_ORIGIN` to the public Geostats URL. Both Compose files pass this setting to the web service.
 
 Install the helper through **Imports → Install or update** and keep Tampermonkey update checks enabled. Tampermonkey checks the published version on its own schedule. Reload existing tabs after an update. Geostats shows the update status on **Imports** when the helper and script manager report it.
 

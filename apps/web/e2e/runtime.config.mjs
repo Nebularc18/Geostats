@@ -18,6 +18,7 @@ export default defineConfig({
     reuseExistingServer: false,
     env: {
       NODE_ENV: "production",
+      WEB_ORIGIN: `http://127.0.0.1:${installation.port}`,
       NEXT_PUBLIC_API_URL: installation.apiUrl,
       NEXT_PUBLIC_AUTH_MODE: installation.name,
       NEXT_PUBLIC_AUTH_PROVIDER_NAME: `Provider ${installation.name}`,

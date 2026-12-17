@@ -1,3 +1,4 @@
+import { quotaMock } from "./checker-quota.fixture";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
@@ -56,6 +57,7 @@ test("country rules survive saving and loading, and exclude the challenge itself
   let saved: any;
   let history = finds;
   const prisma = {
+    ...quotaMock,
     challengeChecker: {
       create: async ({ data }: any) => { saved = { id: "country-checker", ...data }; return saved; },
       findFirst: async () => saved

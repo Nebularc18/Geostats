@@ -41,9 +41,9 @@ function attributeMasks(raw: unknown) {
   return masks;
 }
 
-let active = 0;
-export async function runScript(rule: ScriptRule, finds?: CheckerFind[], username?: string, gcCode?: string | null) {
-  if (active >= 2) throw new ServiceUnavailableException("Checker runners busy. Try again shortly.");
+const active = new Set<string>();
+export async function runScript(ownerId: string, rule: ScriptRule, finds?: CheckerFind[], username?: string, gcCode?: string | null) {
+  if (active.has(ownerId) || active.size >= 2) throw new ServiceUnavailableException("Checker runners busy. Try again shortly.");
   if (finds && finds.length > 20000) throw new BadRequestException("Custom scripts support up to 20,000 finds.");
   const history = finds?.map((find) => {
     const cache = find.cache;
@@ -62,7 +62,7 @@ export async function runScript(rule: ScriptRule, finds?: CheckerFind[], usernam
     workerData: { snapshot: parseCheckerData(rule.data) ?? {}, source: rule.script, validateOnly: !finds, history: history ?? [],
       params: { config: JSON.parse(rule.config), profileName: username, profileId: "self", gccode: gcCode } }
   });
-  active++;
+  active.add(ownerId);
   let timer: NodeJS.Timeout | undefined;
   try {
     return await new Promise<boolean>((resolve, reject) => {
@@ -74,7 +74,6 @@ export async function runScript(rule: ScriptRule, finds?: CheckerFind[], usernam
     });
   } finally {
     clearTimeout(timer);
-    await worker.terminate();
-    active--;
+    try { await worker.terminate(); } finally { active.delete(ownerId); }
   }
 }

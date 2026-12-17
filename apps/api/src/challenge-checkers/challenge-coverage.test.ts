@@ -1,3 +1,4 @@
+import { quotaMock } from "./checker-quota.fixture";
 import assert from "node:assert/strict";
 import test from "node:test";
 import type { ChallengeRule } from "./challenge-checker.evaluator";
@@ -49,6 +50,7 @@ for (const [type, config] of Object.entries(cases)) {
     let saved: Record<string, unknown> = {};
     let history = [find];
     const service = new ChallengeCheckersService({
+      ...quotaMock,
       challengeChecker: {
         create: async ({ data }: any) => saved = JSON.parse(JSON.stringify({ id: "id", ...data })),
         update: async ({ data }: any) => saved = JSON.parse(JSON.stringify({ ...saved, ...data })),

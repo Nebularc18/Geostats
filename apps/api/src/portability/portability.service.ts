@@ -1,3 +1,4 @@
+import { lockCheckerOwner, enforceCheckerQuota } from "../challenge-checkers/checker-quota";
 import { checkJournalCapacity } from "../map/journal-capacity";
 import {entryData,text as fieldText} from "../map/field-data";
 import {
@@ -951,6 +952,7 @@ export class PortabilityService implements OnModuleInit, OnModuleDestroy {
             });
           }
           let restoredCheckers = 0;
+          if (data.challengeCheckers.length) await lockCheckerOwner(tx, user.id);
           for (const batch of batches(data.challengeCheckers)) {
             // Existing account records keep their publication state and content.
             const originalIds = new Set((await tx.challengeChecker.findMany({
@@ -964,6 +966,7 @@ export class PortabilityService implements OnModuleInit, OnModuleDestroy {
               restoredCheckers += (await tx.challengeChecker.createMany({ data: drafts, skipDuplicates: true })).count;
             }
           }
+          if (restoredCheckers) await enforceCheckerQuota(tx, user.id);
           for(const batch of batches(data.fieldEntries)){
             const existing=await tx.fieldEntry.findMany({where:{userId:user.id,id:{in:batch.map(r=>r.portableId)}},select:{id:true}})
             const ids=new Set(existing.map(r=>r.id))
