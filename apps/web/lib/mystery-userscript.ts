@@ -687,10 +687,6 @@ export function userscript(appOrigin: string) {
     return solvedCoordinateEditorFromPage(document, isVisible);
   }
 
-  function hasVisibleSolvedCoordinatePopup() {
-    return Boolean(findSolvedCoordinateEditor());
-  }
-
   function findCoordinateEditorTriggers() {
     const candidates = [];
     const add = (candidate) => {
@@ -744,7 +740,7 @@ export function userscript(appOrigin: string) {
     return new Promise((resolve) => {
       const started = Date.now();
       const timer = window.setInterval(() => {
-        if (fillCoordinateEditor() || hasVisibleSolvedCoordinatePopup()) {
+        if (fillCoordinateEditor()) {
           window.clearInterval(timer);
           resolve(true);
           return;
@@ -759,10 +755,9 @@ export function userscript(appOrigin: string) {
 
   async function openAndFillCoordinateEditor() {
     if (fillCoordinateEditor()) return true;
-    if (hasVisibleSolvedCoordinatePopup()) return true;
     const instructions = document.getElementById("geostats-sync-instructions");
     for (let index = 0; index < MAX_COORDINATE_EDITOR_ATTEMPTS; index += 1) {
-      if (fillCoordinateEditor() || hasVisibleSolvedCoordinatePopup()) return true;
+      if (fillCoordinateEditor()) return true;
       const trigger = findCoordinateEditorTriggers()[0];
       if (instructions) instructions.textContent = "Opening Geocaching's coordinate editor (attempt " + (index + 1) + " of " + MAX_COORDINATE_EDITOR_ATTEMPTS + ")...";
       if (typeof trigger?.click === "function") trigger.click();
@@ -922,13 +917,7 @@ export function userscript(appOrigin: string) {
     copy.addEventListener("click", () => toast(copyText(syncPayload.coordinateText) ? "Coordinate copied" : "Could not copy coordinate", false));
     Object.assign(copy.style, { padding: "8px 10px", border: "1px solid #557363", borderRadius: "6px", color: "white", background: "transparent", cursor: "pointer", fontWeight: "700" });
 
-    const complete = document.createElement("button");
-    complete.type = "button";
-    complete.disabled = true;
-    complete.textContent = "Waiting for save…";
-    Object.assign(complete.style, { display: "none", flex: "1", padding: "8px 10px", border: "0", borderRadius: "6px", color: "#07110b", background: "#769182", cursor: "not-allowed", fontWeight: "700" });
-    complete.addEventListener("click", returnSyncReceipt);
-    actions.append(save, copy, complete);
+    actions.append(save, copy);
     panel.append(title, coordinate, instructions, actions);
     document.body.appendChild(panel);
     window.setTimeout(() => void performDirectSync(), 250);

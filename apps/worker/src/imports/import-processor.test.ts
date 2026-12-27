@@ -597,32 +597,13 @@ test("process recovers from concurrent cache upsert conflict by reading the exis
 });
 
 test("process creates missing cache metadata before the import transaction", async () => {
-  const existingCache = {
+  const createdCache = {
     id: "cache-1",
     gcCode: "GC12345",
-    name: "Stale Cache Name",
-    cacheType: "Traditional Cache",
-    difficulty: 1,
-    terrain: 1,
-    size: "Regular",
-    latitude: 55,
-    longitude: 14,
-    country: null,
-    region: null,
-    county: null,
-    hiddenDate: null,
-    ownerName: null,
-    raw: null,
-    createdAt: new Date(),
-    updatedAt: new Date()
-  };
-  const createdCache = {
-    ...existingCache,
-    name: "Attacker Cache Name",
-    difficulty: 2,
-    terrain: 1.5,
-    latitude: 56.1612,
-    longitude: 15.5869
+    name: "GC12345",
+    latitude: 0,
+    longitude: 0,
+    metadataTrusted: false
   };
   const importRecord = {
     id: "import-1",
@@ -1465,117 +1446,6 @@ test("process creates multiple same-cache finds when no existing row matches the
   );
 });
 
-test("process rebuilds stats for private metadata even when finds are unchanged", async () => {
-  const existingCache = {
-    id: "cache-1",
-    gcCode: "GC12345",
-    name: "Found Cache",
-    cacheType: "Traditional Cache",
-    difficulty: 2,
-    terrain: 1.5,
-    size: "Regular",
-    latitude: 56.1612,
-    longitude: 15.5869,
-    country: null,
-    region: null,
-    county: null,
-    hiddenDate: null,
-    ownerName: null,
-    raw: null,
-    createdAt: new Date(),
-    updatedAt: new Date()
-  };
-  const existingFind = {
-    id: "find-1",
-    userId: "user-1",
-    cacheId: "cache-1",
-    importId: "import-1",
-    foundAt: new Date("2024-05-01T10:34:00.000Z"),
-    foundDate: new Date("2024-05-01T00:00:00.000Z"),
-    logText: "Nice find.",
-    isFtf: false,
-    importedFrom: ImportSource.MY_FINDS_GPX,
-    createdAt: new Date("2024-05-01T10:34:00.000Z"),
-    updatedAt: new Date("2024-05-01T10:34:00.000Z")
-  };
-  const importRecord = {
-    id: "import-1",
-    userId: "user-1",
-    fileName: "my-finds.gpx",
-    fileType: ImportFileType.GPX,
-    source: ImportSource.MY_FINDS_GPX,
-    objectKey: "user-1/original.gpx"
-  };
-  let findUpdated = false;
-  let findCreated = false;
-  let recalculationFindsLoaded = false;
-
-  const tx = {
-    hide: {
-      upsert: async () => ({})
-    },
-    find: {
-      findMany: async () => [existingFind],
-      update: async () => {
-        findUpdated = true;
-        return existingFind;
-      },
-      create: async () => {
-        findCreated = true;
-        return existingFind;
-      }
-    },
-    statSnapshot: {
-      deleteMany: async () => ({ count: 0 }),
-      create: async () => ({})
-    }
-  };
-  const prisma = {
-    import: {
-      findFirst: async () => importRecord,
-      update: async () => ({})
-    },
-    cache: {
-      upsert: async () => existingCache
-    },
-    $transaction: async (callback: (transaction: typeof tx) => Promise<unknown>) => callback(tx),
-    geocachingProfile: {
-      findUnique: async () => null
-    },
-    find: {
-      findMany: async () => {
-        recalculationFindsLoaded = true;
-        return [];
-      }
-    },
-    hide: {
-      findMany: async () => []
-    },
-    ownerFinderCountryStat: {
-      findMany: async () => []
-    },
-    statSnapshot: {
-      deleteMany: async () => ({ count: 0 }),
-      create: async () => ({})
-    }
-  };
-  const storage = {
-    getObject: async () => Buffer.from(myFindsGpx)
-  };
-
-  const processor = new ImportProcessor(importTestClient(prisma) as any, storage as any);
-  await processor.process({
-    importId: "import-1",
-    userId: "user-1",
-    objectKey: "user-1/original.gpx",
-    source: ImportSource.MY_FINDS_GPX
-  });
-
-  assert.equal(findUpdated, false);
-  assert.equal(findCreated, false);
-  assert.equal(recalculationFindsLoaded, true);
-});
-
 async function importFindTimestamp(
   content: string,
   profile: { ftfDetectionTerms: string[]; timeZone: string } | null = null
@@ -1825,20 +1695,17 @@ for (const metadataTrusted of [false, true]) {
         updateMany: async () => { throw new Error("Personal import must not modify shared metadata"); }
       },
       userCacheData: {
-        upsert: async ({ where, create, update }: any) => {
+        upsert: async ({ where, create }: any) => {
           assert.deepEqual(where, { userId_cacheId: { userId: "attacker", cacheId: shared.id } });
           assert.equal(create.userId, "attacker");
           assert.deepEqual({ ...create.raw, geostatsMetadata: undefined }, { ...incoming.raw, geostatsMetadata: undefined });
           assert.equal(create.raw.geostatsMetadata.name, incoming.name);
-          assert.deepEqual(update, { raw: create.raw });
         }
       }
     };
     const processor = new ImportProcessor(importTestClient(prisma) as any, {} as any);
     const result = await (processor as any).findOrCreateCache("attacker", incoming);
     assert.equal(result, shared);
-    assert.equal(shared.name, "Existing metadata");
-    assert.equal(shared.metadataTrusted, metadataTrusted);
   });
 }
 

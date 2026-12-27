@@ -98,29 +98,24 @@ function Library({ account }: { account: string }) {
       const all: Listing[] = [];
       let after: string | null = null;
       do {
-        const page: { caches: Listing[]; after: string | null } =
-          await apiFetch<{ caches: Listing[]; after: string | null }>(
+        const fetchPage = () =>
+          apiFetch<{ caches: Listing[]; after: string | null }>(
             "/library?after=" + encodeURIComponent(after ?? ""),
             {
               signal: controller.signal,
               headers: { "X-Geostats-Account-Id": account },
               cache: "no-store",
             },
-          ).catch(async (error) => {
+          );
+        const page: { caches: Listing[]; after: string | null } =
+          await fetchPage().catch(async (error) => {
             if (!(error instanceof ApiError) || error.status !== 429)
               throw error;
             tell("Large library. Resuming automatically in one minute…");
             await new Promise((resolve) => setTimeout(resolve, 61000));
             controller.signal.throwIfAborted();
             tell("");
-            return apiFetch<{ caches: Listing[]; after: string | null }>(
-              "/library?after=" + encodeURIComponent(after ?? ""),
-              {
-                signal: controller.signal,
-                headers: { "X-Geostats-Account-Id": account },
-                cache: "no-store",
-              },
-            );
+            return fetchPage();
           });
         all.push(...page.caches);
         after = page.after;

@@ -66,3 +66,123 @@ test("map keeps the newest window, preserves sequence totals, and reports trunca
   assert.equal(result.points[0]?.gcCode, "GC123");
   assert.equal(result.points[0]?.cacheName, "Journey cache");
 });
+
+test("history gates cache coordinate fallback on metadataTrusted and validates bounds", async () => {
+  let findFirstInput: any;
+  const prisma = {
+    trackable: {
+      findFirst: async (input: any) => {
+        findFirstInput = input;
+        return {
+          id: "trackable-1",
+          trackingCode: "TB123",
+          name: "A traveller",
+          state: "VISITED",
+          lastSeenAt: null,
+          distanceKm: null,
+          logs: [
+            {
+              id: "log-untrusted-placeholder",
+              logType: "VISITED",
+              loggedAt: new Date("2024-01-01T00:00:00.000Z"),
+              locationName: null,
+              holderName: null,
+              gcCode: "GC001",
+              cacheName: null,
+              latitude: null,
+              longitude: null,
+              notes: null,
+              source: "IMPORT",
+              raw: {},
+              cache: {
+                id: "cache-1",
+                gcCode: "GC001",
+                name: "GC001",
+                latitude: 0,
+                longitude: 0,
+                metadataTrusted: false,
+              },
+            },
+            {
+              id: "log-trusted-fallback",
+              logType: "VISITED",
+              loggedAt: new Date("2024-01-02T00:00:00.000Z"),
+              locationName: null,
+              holderName: null,
+              gcCode: "GC002",
+              cacheName: null,
+              latitude: null,
+              longitude: null,
+              notes: null,
+              source: "IMPORT",
+              raw: {},
+              cache: {
+                id: "cache-2",
+                gcCode: "GC002",
+                name: "Trusted Cache",
+                latitude: 56.16,
+                longitude: 15.58,
+                metadataTrusted: true,
+              },
+            },
+            {
+              id: "log-invalid-bounds",
+              logType: "VISITED",
+              loggedAt: new Date("2024-01-03T00:00:00.000Z"),
+              locationName: null,
+              holderName: null,
+              gcCode: "GC003",
+              cacheName: null,
+              latitude: 95,
+              longitude: 15,
+              notes: null,
+              source: "IMPORT",
+              raw: {},
+              cache: null,
+            },
+            {
+              id: "log-partial-coords",
+              logType: "VISITED",
+              loggedAt: new Date("2024-01-04T00:00:00.000Z"),
+              locationName: null,
+              holderName: null,
+              gcCode: "GC004",
+              cacheName: null,
+              latitude: 56.1,
+              longitude: null,
+              notes: null,
+              source: "IMPORT",
+              raw: {},
+              cache: {
+                id: "cache-4",
+                gcCode: "GC004",
+                name: "Untrusted Partial",
+                latitude: 0,
+                longitude: 0,
+                metadataTrusted: false,
+              },
+            },
+          ],
+        };
+      },
+    },
+  };
+  const controller = new TrackablesController(prisma as any, {} as any);
+
+  const result = await controller.history({ id: "user-1" } as any, "trackable-1");
+
+  assert.equal(findFirstInput.include.logs.include.cache.select.metadataTrusted, true);
+  assert.deepEqual(
+    result.logs.map((log) => ({
+      id: log.id,
+      latitude: log.latitude,
+      longitude: log.longitude,
+    })),
+    [
+      { id: "log-untrusted-placeholder", latitude: null, longitude: null },
+      { id: "log-trusted-fallback", latitude: 56.16, longitude: 15.58 },
+      { id: "log-invalid-bounds", latitude: null, longitude: null },
+      { id: "log-partial-coords", latitude: null, longitude: null },
+    ],
+  );
+});

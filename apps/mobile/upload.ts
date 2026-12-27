@@ -18,7 +18,6 @@ type UploadDependencies = {
   request: (path: string, body: FormData) => Promise<unknown>;
   refresh: () => Promise<unknown>;
   onMessage: (message: string) => void;
-  mode?: CacheImportMode;
 };
 
 const uploadSpecs: Record<UploadKind, { types: string[]; path: string; uploading: string; complete: string }> = {
@@ -197,7 +196,7 @@ export async function pickAndUploadDocument(kind: UploadKind, dependencies: Uplo
     if (!asset) throw new Error("The selected file could not be opened");
 
     const file = dependencies.createFile(asset.uri);
-    const form = kind === "cache" ? cacheImportForm(asset, file, dependencies.mode) : new FormData();
+    const form = kind === "cache" ? cacheImportForm(asset, file) : new FormData();
     if (kind !== "cache") form.append("file", fileForUpload(kind, asset, file), asset.name);
     dependencies.onMessage(spec.uploading);
     const response = await dependencies.request(spec.path, form);

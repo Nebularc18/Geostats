@@ -21,11 +21,11 @@ import {
   Server,
   ShieldCheck,
   ScrollText,
-  Users as UsersIcon,
 } from "lucide-react";
 import { AppShell } from "../../components/app-shell";
 import { StatCard } from "../../components/stat-card";
 import { apiFetch } from "../../lib/api";
+import { sourceLabels } from "../../lib/imports";
 
 type ServiceKey = "database" | "importQueue" | "objectStorage";
 type ServiceState = "ok" | "unhealthy";
@@ -185,16 +185,6 @@ type CacheFormValues = {
 const DEV_OFFLINE =
   process.env.NODE_ENV === "development" &&
   process.env.NEXT_PUBLIC_DEV_OFFLINE === "true";
-
-const sourceLabels: Record<string, string> = {
-  MY_FINDS_GPX: "My Finds GPX",
-  MY_HIDES_GPX: "My Hides GPX",
-  POCKET_QUERY: "Pocket Query",
-  MANUAL_GPX: "Manual GPX",
-  GEOCACHING_API: "Geocaching JSON",
-  GSAK: "GSAK",
-  GEOSTATS_EXPORT: "Geostats transfer",
-};
 
 const serviceLabels: Record<
   ServiceKey,

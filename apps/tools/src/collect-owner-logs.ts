@@ -48,7 +48,6 @@ type CollectedCache = {
 const DEFAULT_PROFILE_DIR = ".codex/geocaching-browser";
 const DEFAULT_OUTPUT = "received-logs.csv";
 const DEFAULT_SERVER = "http://127.0.0.1:3001";
-const DEFAULT_HELIUM_PATH = "";
 const CSV_HEADER = ["gcCode", "logId", "date", "type", "finder", "text"];
 
 function workspaceRoot(): string {
@@ -67,7 +66,7 @@ function parseArgs(argv: string[]): Args {
     pageSize: 100,
     delayMs: 1500,
     profileDir: DEFAULT_PROFILE_DIR,
-    browser: existsSync(DEFAULT_HELIUM_PATH) ? DEFAULT_HELIUM_PATH : undefined,
+    browser: undefined,
     headless: false,
     upload: true
   };

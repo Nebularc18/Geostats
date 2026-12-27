@@ -136,10 +136,18 @@ export class AuthController {
   }
 
   private webRedirectUrl(returnTo?: string): string {
-    if (returnTo && returnTo.startsWith("/") && !returnTo.startsWith("//")) {
-      return new URL(returnTo, envOrDefault("WEB_ORIGIN", "http://localhost:3000")).toString();
+    const base = new URL(envOrDefault("WEB_ORIGIN", "http://localhost:3000"));
+    if (returnTo && returnTo.startsWith("/") && !returnTo.startsWith("//") && !returnTo.startsWith("/\\")) {
+      try {
+        const target = new URL(returnTo, base);
+        if (target.origin === base.origin) {
+          return target.toString();
+        }
+      } catch {
+        // Fall back to /dashboard for malformed returnTo values.
+      }
     }
-    return new URL("/dashboard", envOrDefault("WEB_ORIGIN", "http://localhost:3000")).toString();
+    return new URL("/dashboard", base).toString();
   }
 
   private bearerToken(request: Request): string {

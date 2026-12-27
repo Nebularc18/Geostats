@@ -185,13 +185,12 @@ export default function ProfilePage() {
   }
 
   async function copyWorldTravelerValue(kind: "feedUrl" | "token" | "deepLink", value: string) {
-    try {
-      if (!(await copyText(value))) throw new Error("Copy failed");
+    if (await copyText(value)) {
       setWorldTravelerCopied(kind);
-    } catch {
-      setWorldTravelerCopied(null);
-      setWorldTravelerMessage("Could not copy to clipboard. Select the text and copy it manually.");
+      return;
     }
+    setWorldTravelerCopied(null);
+    setWorldTravelerMessage("Could not copy to clipboard. Select the text and copy it manually.");
   }
 
   async function refreshTokens() {
@@ -245,17 +244,16 @@ export default function ProfilePage() {
     if (!token.token) {
       return;
     }
-    try {
-      const success = await copyText(
-        mode === "csv" ? hidesCsvCommand(token.token) : mode === "project-gc" ? projectGcCommand(token.token) : mode === "ai-solver" ? aiSolverInstructions(token.token) : hidesCommand(token.token)
-      );
-      if (!success) throw new Error("Copy failed");
+    const success = await copyText(
+      mode === "csv" ? hidesCsvCommand(token.token) : mode === "project-gc" ? projectGcCommand(token.token) : mode === "ai-solver" ? aiSolverInstructions(token.token) : hidesCommand(token.token)
+    );
+    if (success) {
       setCopiedCommandId(`${token.id}:${mode}`);
       setMessage(null);
-    } catch {
-      setCopiedCommandId(null);
-      setMessage("Could not copy command. Select the command text and copy it manually.");
+      return;
     }
+    setCopiedCommandId(null);
+    setMessage("Could not copy command. Select the command text and copy it manually.");
   }
 
   async function exportAllData() {

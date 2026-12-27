@@ -319,15 +319,14 @@ export default function TrackablesPage() {
     if (!mapCacheQuery.trim()) return visibleMapPoints;
     return visibleMapPoints.filter((point) => matchesJourneySearch(point, mapCacheQuery));
   }, [mapCacheQuery, visibleMapPoints]);
-  const stopListSource = mapCacheQuery.trim() ? mapCacheMatches : visibleMapPoints;
   const highlightedMapPointIds = useMemo(() => mapCacheQuery.trim() ? mapCacheMatches.map((point) => point.id) : [], [mapCacheMatches, mapCacheQuery]);
-  const stopListPoints = stopListSource.slice(stopListStart, stopListStart + STOP_PAGE_SIZE);
-  const stopListEnd = Math.min(stopListStart + STOP_PAGE_SIZE, stopListSource.length);
+  const stopListPoints = mapCacheMatches.slice(stopListStart, stopListStart + STOP_PAGE_SIZE);
+  const stopListEnd = Math.min(stopListStart + STOP_PAGE_SIZE, mapCacheMatches.length);
   const focusedIndex = visibleMapPoints.findIndex((point) => point.id === focusedMapPointId);
   const focusedStop = visibleMapPoints[focusedIndex];
 
   function focusMapPoint(point: TrackableMapPoint) {
-    const index = stopListSource.findIndex((candidate) => candidate.id === point.id);
+    const index = mapCacheMatches.findIndex((candidate) => candidate.id === point.id);
     if (index >= 0) setStopListStart(Math.floor(index / STOP_PAGE_SIZE) * STOP_PAGE_SIZE);
     setFocusedMapPointId(point.id);
   }
@@ -448,9 +447,9 @@ export default function TrackablesPage() {
           <div className="trackable-stop-heading">
             <div><h3>Journey stops</h3><p className="muted">{mapCacheQuery.trim() ? `${mapCacheMatches.length} matching stop${mapCacheMatches.length === 1 ? "" : "s"} · ` : ""}Select a stop to center the map and open its details.</p></div>
             <div className="trackable-stop-nav">
-              <span>{stopListSource.length > 0 ? `Stops ${stopListStart + 1}–${stopListEnd} of ${stopListSource.length}` : "No matching stops"}</span>
-              <button className="secondary-button" type="button" disabled={stopListStart === 0 || stopListSource.length === 0} onClick={() => setStopListStart(Math.max(0, stopListStart - STOP_PAGE_SIZE))}>Previous</button>
-              <button className="secondary-button" type="button" disabled={stopListEnd >= stopListSource.length} onClick={() => setStopListStart(stopListStart + STOP_PAGE_SIZE)}>Next</button>
+              <span>{mapCacheMatches.length > 0 ? `Stops ${stopListStart + 1}–${stopListEnd} of ${mapCacheMatches.length}` : "No matching stops"}</span>
+              <button className="secondary-button" type="button" disabled={stopListStart === 0 || mapCacheMatches.length === 0} onClick={() => setStopListStart(Math.max(0, stopListStart - STOP_PAGE_SIZE))}>Previous</button>
+              <button className="secondary-button" type="button" disabled={stopListEnd >= mapCacheMatches.length} onClick={() => setStopListStart(stopListStart + STOP_PAGE_SIZE)}>Next</button>
             </div>
           </div>
           {stopListPoints.length > 0 ? <ol className="trackable-stop-list" start={stopListStart + 1}>

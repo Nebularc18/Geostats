@@ -2,9 +2,8 @@ import { useRef, useState } from "react";
 import { ActivityIndicator, Linking, Modal, Pressable, StyleSheet, Text, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { WebView } from "react-native-webview";
-import { mysteryBrowserCaptureScript } from "@geostats/shared";
+import { MAX_MYSTERY_SNAPSHOT_BYTES, mysteryBrowserCaptureScript, mysterySnapshotByteLength } from "@geostats/shared";
 import { browserCapturedMystery } from "./mystery-tools";
-import { MAX_MYSTERY_SNAPSHOT_BYTES, mysterySnapshotByteLength } from "./mystery-storage";
 
 type BrowserListing = NonNullable<ReturnType<typeof browserCapturedMystery>>;
 export function MysteryBrowser({ gcCode, onImport, onClose }: { gcCode: string; onImport: (listing: BrowserListing) => boolean; onClose: () => void }) {

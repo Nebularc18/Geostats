@@ -1,9 +1,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import type { File } from "expo-file-system";
+import { MAX_MYSTERY_SNAPSHOT_BYTES, mysterySnapshotByteLength } from "@geostats/shared";
 import {
-  MAX_MYSTERY_SNAPSHOT_BYTES,
-  mysterySnapshotByteLength,
   mysteryStorageNamespace,
   readJsonArrayWithRecovery,
   replaceJsonFile,

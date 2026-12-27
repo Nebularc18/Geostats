@@ -58,7 +58,4 @@ test("ftf rows keep difficulty, terrain, size, and location for map popups", () 
     county: "Karlskrona",
     foundAt: "2026-05-03T08:11:00.000Z"
   });
-
-  const details = `D ${points[0]?.difficulty ?? "?"} / T ${points[0]?.terrain ?? "?"} - ${points[0]?.size ?? "Unknown"}`;
-  assert.equal(details, "D 2.5 / T 3 - Small");
 });

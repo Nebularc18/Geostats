@@ -918,6 +918,16 @@ test("rejects birthday scripts that diverge from the tag totals", () => {
   assert.throws(() => importProjectGcBirthdayScript(birthdayScript.replace("filter.types = conf.types", "filter.types = { 'Traditional Cache' }"), config), /tag config/);
   assert.throws(() => importProjectGcBirthdayScript(birthdayScript.replace("for _, v in ipairs(myFinds) do", "table.remove(myFinds, 1)\nfor _, v in ipairs(myFinds) do"), config), /must not change/);
   assert.throws(() => importProjectGcBirthdayScript(birthdayScript + "\nlocal hides = PGC.GetHides(profileId, {})", config), /must not call PGC.GetHides/);
+  assert.throws(
+    () => importProjectGcBirthdayScript(
+      birthdayScript.replace(
+        "local myFinds = PGC.GetFinds(",
+        "local decoy = PGC.GetFinds(profileId, { fields = {'gccode', 'hidden', 'visitdate'}, filter = filter })\nlocal myFinds = PGC.GetFinds("
+      ),
+      config
+    ),
+    /single PGC\.GetFinds call/
+  );
 });
 
 test("rejects birthday configs outside the supported pattern", () => {
@@ -1011,10 +1021,19 @@ test("rejects alphabet scripts that diverge from the tag grid", () => {
   assert.throws(() => importProjectGcAlphabetScript(alphabetScript.replace("for _,v in ipairs(myFinds) do", "table.remove(myFinds, 1)\nfor _,v in ipairs(myFinds) do"), config), /must not change/);
   assert.throws(() => importProjectGcAlphabetScript(alphabetScript.replace("return { ok = madeIt,", "return { ok = madeIt and conf.brief,"), config), /pass verdict once/);
   assert.throws(() => importProjectGcAlphabetScript(alphabetScript + "\nlocal h = PGC.GetHides(profileId, {})", config), /must not call PGC.GetHides/);
+  assert.throws(
+    () => importProjectGcAlphabetScript(
+      alphabetScript.replace(
+        "myFinds = PGC.GetFinds(",
+        "local decoy = PGC.GetFinds(profileId, { fields = {'gccode', 'visitdate', 'cache_name'}, filter = filter })\n  myFinds = PGC.GetFinds("
+      ),
+      config
+    ),
+    /single PGC\.GetFinds call/
+  );
 });
 
 test("rejects alphabet configs outside the supported pattern", () => {
-  const base = JSON.stringify({ region: "Blekinge", alphabet: "ABC" });
   assert.throws(() => importProjectGcAlphabetScript(alphabetScript, '{"region":"Blekinge","alphabet":"ABC","eqtest":"owner_name"}'), /eqtest/);
   assert.throws(() => importProjectGcAlphabetScript(alphabetScript, '{"region":"Blekinge","alphabet":"ABC","multiple":["X"]}'), /multiple/);
   assert.throws(() => importProjectGcAlphabetScript(alphabetScript, '{"region":"Blekinge","alphabet":"ABC","alphafield":"placed_by"}'), /only support/);

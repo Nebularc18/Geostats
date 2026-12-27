@@ -2,7 +2,7 @@ import { BadRequestException, ServiceUnavailableException } from "@nestjs/common
 import { elevation, parseCheckerData } from "./project-gc-data";
 import { Worker } from "node:worker_threads";
 import { join } from "node:path";
-import { canonicalCacheTypeName } from "./cache-type-catalog";
+import { canonicalCacheTypeName } from "@geostats/shared";
 import { CheckerFind, coordinateNumber, importedFavoritePoints, attributesFromRaw } from "./challenge-checker.evaluator";
 
 export type ScriptRule = { type: "PROJECT_GC_SCRIPT"; script: string; config: string; data?: string };

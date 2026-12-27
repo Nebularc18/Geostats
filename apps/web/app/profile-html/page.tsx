@@ -68,27 +68,19 @@ export default function ProfileHtmlPage() {
     ? `<a href="${dynamicHtmlUrl}" target="_top"><img src="${dynamicImageUrl}" width="750"><br><img src="${dynamicExtremesImageUrl}" width="750"><br><img src="${dynamicScratchMapImageUrl}" width="750"></a>`
     : "";
 
-  async function copyHtml() {
-    if (!html) {
+  async function copySnippet(value: string, setCopiedFlag: (copied: boolean) => void) {
+    if (!value) {
       return;
     }
-    const success = await copyText(html);
+    const success = await copyText(value);
     setCopyError(!success);
     if (!success) return;
-    setCopied(true);
-    window.setTimeout(() => setCopied(false), 1800);
+    setCopiedFlag(true);
+    window.setTimeout(() => setCopiedFlag(false), 1800);
   }
 
-  async function copyEmbedHtml() {
-    if (!embedHtml) {
-      return;
-    }
-    const success = await copyText(embedHtml);
-    setCopyError(!success);
-    if (!success) return;
-    setCopiedEmbed(true);
-    window.setTimeout(() => setCopiedEmbed(false), 1800);
-  }
+  const copyHtml = () => copySnippet(html, setCopied);
+  const copyEmbedHtml = () => copySnippet(embedHtml, setCopiedEmbed);
 
   async function setPublicStatsEnabled(enabled: boolean) {
     if (!profile) {
@@ -175,7 +167,7 @@ export default function ProfileHtmlPage() {
         <textarea
           readOnly
           rows={5}
-          value={embedHtml || (profile?.publicStatsEnabled ? "Set your geocaching username in Profile first." : "Enable public statistics to create a dynamic snippet.")}
+          value={embedHtml || "Enable public statistics to create a dynamic snippet."}
           aria-label="Dynamic geocaching profile image snippet"
         />
         {dynamicHtmlUrl ? (

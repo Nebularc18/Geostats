@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { destinations as PAGES } from "./destinations";
 import { useRouter } from "next/navigation";
-import { ArrowRight, Compass, KeyRound, Navigation, Search, X } from "lucide-react";
+import { ArrowRight, Compass, KeyRound, Search, X } from "lucide-react";
 import {
   formatCoordinateDd,
   formatCoordinateDdm,

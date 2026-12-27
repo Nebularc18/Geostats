@@ -42,7 +42,6 @@ export default function MapPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [historyTruncated, setHistoryTruncated] = useState(false);
-  const [totalCount, setTotalCount] = useState(0);
   const [displayMode, setDisplayMode] = useState<MapDisplayMode>("clusters");
   const [basemap, setBasemap] = useState<MapBasemapStyle>("dark");
   const [selectedGcCode, setSelectedGcCode] = useState<string | null>(null);
@@ -157,7 +156,6 @@ export default function MapPage() {
         setOptionPoints(next.points);
       }
       setHistoryTruncated(next.truncated);
-      setTotalCount(next.totalCount);
     };
 
     void Promise.allSettled(paths.map((path) => loadMapPoints(path, abortController.signal, requestFilters, apiFetch, 0, publishProgress))).then((results) => {

@@ -71,7 +71,3 @@ export const GEOCACHE_ATTRIBUTE_LABELS: Readonly<Record<string, string>> = {
   "71": "Challenge cache",
   "72": "Geocaching.com solution checker"
 };
-
-export function geocacheAttributeLabel(id: string) {
-  return GEOCACHE_ATTRIBUTE_LABELS[id];
-}

@@ -7,6 +7,7 @@ import { CountBarChart, CumulativeFindsChart } from "../../components/charts";
 import { DifficultyTerrainGrid } from "../../components/difficulty-terrain-grid";
 import { StatCard } from "../../components/stat-card";
 import { apiFetch, getStatsSummary } from "../../lib/api";
+import { monthLabels, ratingValues } from "../../lib/stats-constants";
 
 type CountBucket = { key: string; count: number };
 type PercentBucket = CountBucket & { percent: number };
@@ -78,9 +79,6 @@ type HideStats = {
     daysSinceLastFind: number | null;
   }>;
 };
-
-const monthLabels = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
-const ratingValues = ["1.0", "1.5", "2.0", "2.5", "3.0", "3.5", "4.0", "4.5", "5.0"];
 
 function percentFor(data: PercentBucket[], key: string) {
   return data.find((row) => row.key === key) ?? { key, count: 0, percent: 0 };

@@ -25,14 +25,14 @@ import {
   MAX_TRAVEL_DIRECTIONS_STOPS, countryCodeOverride, countryNameKey, isTurkeyScratchCountry, mysteryFinalCoordinate, moveTravelStop, normalizeAccountTravelPlan, normalizeTravelPlan,
   splitWorldTerritories, TURKEY_REGION_BOUNDARY_SOURCE, type ScratchBoundarySource, travelPlanDirectionsUrl, travelPlanGpx, type AccountTravelPlan, type TravelPlan, WORLD_COUNTRY_GEOJSON_URL, worldTerritory
 } from "@geostats/shared";
-import { CACHE_IMPORT_MODES, DEFAULT_MYSTERY_AI_CHECKER_MODE, formatCacheImportPreview, formatImportReceipt, isSafeMysteryAttempt, isSafeMysterySnapshot, type ImportHub, type ImportReceipt, MAX_MYSTERY_WORKSPACES_PER_OWNER, MYSTERY_AI_CHECKER_MODE_OPTIONS, type MysteryAiCheckerMode, normalizeMysteryListing, parseCoordinate, type MysteryListing, type MergeableMysteryCache, stableJsonStringify } from "@geostats/shared";
+import { CACHE_IMPORT_MODES, DEFAULT_MYSTERY_AI_CHECKER_MODE, formatCacheImportPreview, formatImportReceipt, isSafeMysteryAttempt, isSafeMysterySnapshot, type ImportHub, type ImportReceipt, MAX_MYSTERY_SNAPSHOT_BYTES, MAX_MYSTERY_WORKSPACES_PER_OWNER, MYSTERY_AI_CHECKER_MODE_OPTIONS, type MysteryAiCheckerMode, mysterySnapshotByteLength, normalizeMysteryListing, parseCoordinate, type MysteryListing, type MergeableMysteryCache, stableJsonStringify } from "@geostats/shared";
 import { openImportInbox } from "./import-inbox";
 import { type UploadAsset, createCacheImportFlow, pickAndUploadDocument, type CacheImportState } from "./upload";
 import { MAX_MYSTERY_GPX_BYTES, mysteryAiPrompt, mysteryCodeFromText, parseMysteryGpx, refreshMysteryListing, selectMysteryImports } from "./mystery-tools";
 import { groupTrackableJourneyPoints, hasNativeMapSupport, scratchMapGeometryBudget, SCRATCH_WORLD_REGION, selectNativeMapPoints } from "./mobile-map";
 import { formatShortDt, ftfRowToListPoint, ftfRowToMapPoint, hasDtData } from "./ftf-points";
 import { schedulePostImportStatsRefresh } from "./import-refresh";
-import { clearImportStatusTracking, importStatusScopeKey, observeImportStatuses } from "./import-status";
+import { clearImportStatusTracking, observeImportStatuses } from "./import-status";
 import {
   getStatsSummaryCache,
   getStatsSummaryCacheGeneration,
@@ -43,8 +43,6 @@ import {
   type StatsSummaryCacheEvent
 } from "./stats-cache";
 import {
-  MAX_MYSTERY_SNAPSHOT_BYTES,
-  mysterySnapshotByteLength,
   mysteryStorageNamespace,
   readJsonArrayWithRecovery,
   replaceJsonFile,
@@ -178,8 +176,6 @@ type ChallengeChecker = { id: string; name: string; gcCode: string | null; descr
 type ChallengeEvidence = { date: string; gcCode: string; name: string };
 type ChallengeRuleResult = { label: string; current: number; required: number; passed: boolean; detail: string; evidence: ChallengeEvidence[]; evidenceLimited: boolean };
 type ChallengeResult = { passed: boolean; username: string; checkedAt: string; dataUpdatedAt: string | null; proofText: string; rules: ChallengeRuleResult[] };
-
-const MAX_GOOGLE_MAPS_ROUTE_CACHES = MAX_TRAVEL_DIRECTIONS_STOPS;
 
 const HOSTED_API_URL = process.env.EXPO_PUBLIC_API_URL ?? "https://geostats-api.hampusek.com";
 const DEFAULT_API_URL = process.env.EXPO_PUBLIC_API_URL ?? (__DEV__ ? "http://10.0.2.2:3001" : HOSTED_API_URL);
@@ -767,7 +763,7 @@ function regionForScratch(level: ScratchLevel, boundaryData: BoundaryFeatureColl
     maxLongitude = Math.max(maxLongitude, longitude);
   });
   if (![minLatitude, maxLatitude, minLongitude, maxLongitude].every(Number.isFinite)) {
-    return { latitude: 24, longitude: 11, latitudeDelta: 140, longitudeDelta: 170 };
+    return SCRATCH_WORLD_REGION;
   }
   return {
     latitude: (minLatitude + maxLatitude) / 2,
@@ -1107,7 +1103,7 @@ function useStatsSummary(baseUrl: string, token: string) {
 function useImports(baseUrl: string, token: string) {
   const result = useApi<{ imports: ImportListItem[] }>(baseUrl, token, "/imports", { imports: [] });
   useEffect(() => {
-    const scope = importStatusScopeKey(baseUrl, token);
+    const scope = statsSummaryCacheKey(baseUrl, token);
     if (observeImportStatuses(scope, result.data.imports)) invalidateStatsSummary(baseUrl, token);
   }, [baseUrl, result.data.imports, token]);
   return result;
@@ -1669,7 +1665,7 @@ function ScreenSwitch({ onQueued, incomingMysteryShare, onIncomingShareHandled, 
   if (screen === "dashboard") return <DashboardScreen apiBaseUrl={apiBaseUrl} token={token} username={username} onNavigate={onNavigate} />;
   if (screen === "explore") return <ExploreScreen username={username} onNavigate={onNavigate} />;
   if (screen === "stats") return <StatsScreen apiBaseUrl={apiBaseUrl} token={token} />;
-  if (screen === "field") return <FieldHubScreen key={userId} userId={userId} />;
+  if (screen === "field") return <FieldHubScreen key={JSON.stringify([apiBaseUrl, userId])} apiBaseUrl={apiBaseUrl} userId={userId} />;
   if (screen === "logbook") return <LogbookScreen key={JSON.stringify([apiBaseUrl, userId])} apiBaseUrl={apiBaseUrl} token={token} apiFetch={apiFetch} />;
   if (screen === "goals") return <GoalsScreen apiBaseUrl={apiBaseUrl} token={token} apiFetch={apiFetch} />;
   if (screen === "friends") return <FriendsScreen apiBaseUrl={apiBaseUrl} token={token} apiFetch={apiFetch} />;
@@ -1760,7 +1756,6 @@ function DashboardScreen({ apiBaseUrl, token, username, onNavigate }: { apiBaseU
   const stats = useStatsSummary(apiBaseUrl, token);
   const imports = useImports(apiBaseUrl, token);
   const s = stats.data.stats;
-  const latestImport = imports.data.imports[0];
   const importActive = hasActiveImports(imports.data.imports);
   const hadActiveImport = useRef(false);
   useEffect(() => {
@@ -3851,7 +3846,7 @@ function TravelScreen({ apiBaseUrl, token, userId }: { apiBaseUrl: string; token
       setSearchResult(result);
       setSelectedRecommendations(new Set(result.recommendations
         .filter((cache) => !cache.found)
-        .slice(0, MAX_GOOGLE_MAPS_ROUTE_CACHES)
+        .slice(0, MAX_TRAVEL_DIRECTIONS_STOPS)
         .map((cache) => cache.id)));
     } catch (error) {
       setSearchResult(null);
@@ -3868,8 +3863,8 @@ function TravelScreen({ apiBaseUrl, token, userId }: { apiBaseUrl: string; token
       if (next.has(cacheId)) {
         next.delete(cacheId);
         setSearchError(null);
-      } else if (next.size >= MAX_GOOGLE_MAPS_ROUTE_CACHES) {
-        setSearchError(`Google Maps accepts up to ${MAX_GOOGLE_MAPS_ROUTE_CACHES} caches in one route.`);
+      } else if (next.size >= MAX_TRAVEL_DIRECTIONS_STOPS) {
+        setSearchError(`Google Maps accepts up to ${MAX_TRAVEL_DIRECTIONS_STOPS} caches in one route.`);
       } else {
         next.add(cacheId);
         setSearchError(null);
@@ -3987,7 +3982,7 @@ function TravelScreen({ apiBaseUrl, token, userId }: { apiBaseUrl: string; token
         {searchResult ? <View style={styles.travelResults}>
           <View style={styles.travelResultHeading}>
             <View style={styles.flex}><Text style={styles.panelTitle}>{searchResult.recommendations.length} recommendations</Text><Text style={styles.muted}>{searchResult.origin.label}{searchResult.destination ? ` to ${searchResult.destination.label}` : ""}</Text></View>
-            <Text style={styles.travelResultCount}>{selectedRecommendations.size}/{MAX_GOOGLE_MAPS_ROUTE_CACHES} picked</Text>
+            <Text style={styles.travelResultCount}>{selectedRecommendations.size}/{MAX_TRAVEL_DIRECTIONS_STOPS} picked</Text>
           </View>
           {searchResult.route ? <Text style={styles.note}>{Math.round(searchResult.route.distanceMeters / 1000)} km, about {Math.max(1, Math.round(searchResult.route.durationSeconds / 60))} min</Text> : null}
           {searchResult.recommendations.map((cache) => {

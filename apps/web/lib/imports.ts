@@ -15,6 +15,16 @@ export type ImportsResponse = {
   imports: ImportListItem[];
 };
 
+export const sourceLabels: Record<string, string> = {
+  MY_FINDS_GPX: "My Finds GPX",
+  MY_HIDES_GPX: "My Hides GPX",
+  POCKET_QUERY: "Pocket Query",
+  MANUAL_GPX: "Manual GPX",
+  GEOCACHING_API: "Geocaching JSON",
+  GSAK: "GSAK",
+  GEOSTATS_EXPORT: "Geostats transfer",
+};
+
 const ACTIVE_IMPORT_STATUSES = new Set<ImportStatus>([
   ImportStatus.UPLOADED,
   ImportStatus.QUEUED,

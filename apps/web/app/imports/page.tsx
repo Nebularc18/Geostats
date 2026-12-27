@@ -8,19 +8,10 @@ import { GsakImportPanel } from "../../components/gsak-import-panel";
 import { apiFetch } from "../../lib/api";
 import {
   hasActiveImports,
+  sourceLabels,
   type ImportListItem,
   type ImportsResponse,
 } from "../../lib/imports";
-
-const sourceLabels: Record<string, string> = {
-  MY_FINDS_GPX: "My Finds GPX",
-  MY_HIDES_GPX: "My Hides GPX",
-  POCKET_QUERY: "Pocket Query",
-  MANUAL_GPX: "Manual GPX",
-  GEOCACHING_API: "Geocaching JSON",
-  GSAK: "GSAK",
-  GEOSTATS_EXPORT: "Geostats transfer",
-};
 
 export default function ImportsPage() {
   const [hub, setHub] = useState<ImportHub>();

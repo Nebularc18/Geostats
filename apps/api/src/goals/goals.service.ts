@@ -22,7 +22,6 @@ export type GoalKind = (typeof GOAL_KINDS)[number];
 export interface GoalConfig {
   year?: number;
   cacheType?: string;
-  country?: string;
   manualCurrent?: number;
   note?: string;
 }
@@ -66,9 +65,6 @@ function parseConfig(value: unknown): GoalConfig {
   }
   if (typeof raw.cacheType === "string" && raw.cacheType.trim()) {
     config.cacheType = raw.cacheType.trim().slice(0, 80);
-  }
-  if (typeof raw.country === "string" && raw.country.trim()) {
-    config.country = raw.country.trim().slice(0, 80);
   }
   if (typeof raw.manualCurrent === "number" && Number.isFinite(raw.manualCurrent) && raw.manualCurrent >= 0) {
     config.manualCurrent = Math.floor(raw.manualCurrent);

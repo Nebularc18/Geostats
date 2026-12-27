@@ -62,10 +62,9 @@ export function selectNativeMapPoints<T extends MapPointKind>(points: T[], limit
   const proportionalHideSlots = Math.round((limit * hides.length) / points.length);
   const hideSlots = Math.min(hides.length, Math.max(1, Math.min(limit - 1, proportionalHideSlots)));
   const findSlots = Math.min(finds.length, limit - hideSlots);
-  const unusedSlots = limit - hideSlots - findSlots;
 
   return [
-    ...evenlySample(finds, findSlots + unusedSlots),
+    ...evenlySample(finds, findSlots),
     ...evenlySample(hides, hideSlots)
   ];
 }

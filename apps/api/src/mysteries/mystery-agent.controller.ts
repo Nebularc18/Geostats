@@ -1,5 +1,6 @@
 import { BadRequestException, Body, Controller, Delete, Get, Headers, NotFoundException, Param, Post, Put } from "@nestjs/common";
 import { Prisma } from "@geostats/db";
+import { MAX_MYSTERY_SNAPSHOT_BYTES } from "@geostats/shared";
 import { randomUUID } from "node:crypto";
 import { CollectorTokenAuthService } from "../collector/collector-token-auth.service";
 import { PrismaService } from "../common/prisma.service";
@@ -20,8 +21,43 @@ type AgentAttemptBody = {
   source?: unknown;
 };
 
-const MAX_SNAPSHOT_BYTES = 256 * 1024;
 const MAX_NOTES_LENGTH = 100_000;
+
+async function loadLockedWorkspace(tx: Prisma.TransactionClient, userId: string, normalizedCode: string) {
+  await lockMystery(tx, userId, normalizedCode);
+  const existing = await tx.mysteryWorkspace.findUnique({
+    where: { ownerId_gcCode: { ownerId: userId, gcCode: normalizedCode } },
+    select: { id: true, clientId: true, data: true, snapshotRevision: true }
+  });
+  if (!existing) throw new NotFoundException("Mystery was not found in your synced workspace");
+  return existing;
+}
+
+function withUpdatedAttemptStatus(
+  mystery: Record<string, unknown>,
+  attempts: Record<string, unknown>[],
+  hadSolution: boolean
+): Prisma.InputJsonObject {
+  const hasSolution = attempts.some(attemptRevealsSolution);
+  // An archived cache stays archived when new attempts land, matching the
+  // web and mobile clients. The solution is still recorded, so
+  // unarchiving resurfaces it; only an explicit unarchive changes status.
+  const status = mystery.status === "archived"
+    ? "archived"
+    : hasSolution
+      ? "solved"
+      : mystery.status === "solved" && hadSolution
+        ? "solving"
+        : mystery.status;
+  // Stamp explicit status changes so offline merge reconciliation can
+  // resolve conflicts by recency instead of silently undoing them.
+  return {
+    ...mystery,
+    attempts,
+    status,
+    ...(status !== mystery.status ? { statusUpdatedAt: new Date().toISOString() } : {})
+  } as Prisma.InputJsonObject;
+}
 
 function agentNotes(value: unknown, name: string) {
   if (typeof value !== "string") throw new BadRequestException(`${name} must be text`);
@@ -195,12 +231,7 @@ export class MysteryAgentController {
     const input = normalizedAttempt(body);
 
     const workspace = await this.prisma.$transaction(async (tx) => {
-      await lockMystery(tx, userId, normalizedCode);
-      const existing = await tx.mysteryWorkspace.findUnique({
-        where: { ownerId_gcCode: { ownerId: userId, gcCode: normalizedCode } },
-        select: { id: true, clientId: true, data: true, snapshotRevision: true }
-      });
-      if (!existing) throw new NotFoundException("Mystery was not found in your synced workspace");
+      const existing = await loadLockedWorkspace(tx, userId, normalizedCode);
 
       const mystery = record(existing.data);
       const attempts = Array.isArray(mystery.attempts) ? mystery.attempts.map(record) : [];
@@ -212,15 +243,8 @@ export class MysteryAgentController {
       if (duplicateIndex >= 0) attempts[duplicateIndex] = attempt;
       else attempts.push(attempt);
 
-      const hasSolution = attempts.some(attemptRevealsSolution);
-      // An archived cache stays archived when new attempts land, matching the
-      // web and mobile clients. The solution is still recorded, so
-      // unarchiving resurfaces it; only an explicit unarchive changes status.
-      const status = mystery.status === "archived" ? "archived" : hasSolution ? "solved" : mystery.status === "solved" && hadSolution ? "solving" : mystery.status;
-      // Stamp explicit status changes so offline merge reconciliation can
-      // resolve conflicts by recency instead of silently undoing them.
-      const data = { ...mystery, attempts, status, ...(status !== mystery.status ? { statusUpdatedAt: new Date().toISOString() } : {}) } as Prisma.InputJsonObject;
-      if (Buffer.byteLength(JSON.stringify(data), "utf8") > MAX_SNAPSHOT_BYTES) {
+      const data = withUpdatedAttemptStatus(mystery, attempts, hadSolution);
+      if (Buffer.byteLength(JSON.stringify(data), "utf8") > MAX_MYSTERY_SNAPSHOT_BYTES) {
         throw new BadRequestException("Mystery data is too large");
       }
       const updated = await tx.mysteryWorkspace.update({
@@ -246,12 +270,7 @@ export class MysteryAgentController {
     if (!normalizedAttemptId) throw new BadRequestException("An attempt id is required");
 
     const workspace = await this.prisma.$transaction(async (tx) => {
-      await lockMystery(tx, userId, normalizedCode);
-      const existing = await tx.mysteryWorkspace.findUnique({
-        where: { ownerId_gcCode: { ownerId: userId, gcCode: normalizedCode } },
-        select: { id: true, clientId: true, data: true, snapshotRevision: true }
-      });
-      if (!existing) throw new NotFoundException("Mystery was not found in your synced workspace");
+      const existing = await loadLockedWorkspace(tx, userId, normalizedCode);
 
       const mystery = record(existing.data);
       const attempts = Array.isArray(mystery.attempts) ? mystery.attempts.map(record) : [];
@@ -261,15 +280,7 @@ export class MysteryAgentController {
       const hadSolution = attempts.some(attemptRevealsSolution);
       const [deleted] = attempts.splice(index, 1);
 
-      const hasSolution = attempts.some(attemptRevealsSolution);
-      const status = mystery.status === "archived"
-        ? "archived"
-        : hasSolution
-          ? "solved"
-          : mystery.status === "solved" && hadSolution
-            ? "solving"
-            : mystery.status;
-      const data = { ...mystery, attempts, status, ...(status !== mystery.status ? { statusUpdatedAt: new Date().toISOString() } : {}) } as Prisma.InputJsonObject;
+      const data = withUpdatedAttemptStatus(mystery, attempts, hadSolution);
       const updated = await tx.mysteryWorkspace.update({
         where: { id: existing.id },
         data: { data, snapshotRevision: { increment: 1 } },
@@ -304,12 +315,7 @@ export class MysteryAgentController {
     const fieldNotesMode = agentNotesMode(payload.fieldNotesMode ?? payload.mode, "fieldNotesMode");
 
     const updated = await this.prisma.$transaction(async (tx) => {
-      await lockMystery(tx, userId, normalizedCode);
-      const existing = await tx.mysteryWorkspace.findUnique({
-        where: { ownerId_gcCode: { ownerId: userId, gcCode: normalizedCode } },
-        select: { id: true, clientId: true, data: true, snapshotRevision: true }
-      });
-      if (!existing) throw new NotFoundException("Mystery was not found in your synced workspace");
+      const existing = await loadLockedWorkspace(tx, userId, normalizedCode);
 
       const mystery = record(existing.data);
       const currentSolution = typeof mystery.notes === "string" ? mystery.notes : "";
@@ -325,7 +331,7 @@ export class MysteryAgentController {
           ? appendNotes(currentFieldNotes, fieldNotesInput)
           : fieldNotesInput;
       const data = { ...mystery, notes: nextSolution, fieldNotes: nextFieldNotes } as Prisma.InputJsonObject;
-      if (Buffer.byteLength(JSON.stringify(data), "utf8") > MAX_SNAPSHOT_BYTES) {
+      if (Buffer.byteLength(JSON.stringify(data), "utf8") > MAX_MYSTERY_SNAPSHOT_BYTES) {
         throw new BadRequestException("Mystery data is too large");
       }
       return tx.mysteryWorkspace.update({

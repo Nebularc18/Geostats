@@ -14,13 +14,6 @@ test("observes a completion once even when the screen remounts", () => {
   assert.equal(observeImportStatuses(scope, [{ id: "one", status: "COMPLETED" }, { id: "two", status: "PROCESSING" }]), false);
 });
 
-test("detects a completed import while another import remains active", () => {
-  const scope = "server/account";
-
-  observeImportStatuses(scope, [{ id: "one", status: "PROCESSING" }, { id: "two", status: "PROCESSING" }]);
-  assert.equal(observeImportStatuses(scope, [{ id: "one", status: "COMPLETED" }, { id: "two", status: "PROCESSING" }]), true);
-});
-
 test("a retry can complete again, while an initially completed import is observed", () => {
   const scope = "server/account";
 

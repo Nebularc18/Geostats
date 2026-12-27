@@ -480,21 +480,9 @@ function gcCodeFromValue(value: unknown): string | null {
 function fallbackTrackableCode(value: unknown): string | null {
   const text = firstText(value);
   if (!text) return null;
-  const code = normalizedTrackableCode(text);
+  const code = trackableCodeFromValue(text);
   if (!code) throw new Error("Public trackable code must look like TB1234");
   return code;
-}
-
-function normalizedTrackableCode(value: unknown): string | null {
-  const text = firstText(value);
-  if (!text) return null;
-  return trackableCodeFromValue(text) ?? (/^TB[A-Z0-9]{2,80}$/i.test(text) ? text.toUpperCase() : null);
-}
-
-function normalizedGcCode(value: unknown): string | null {
-  const text = firstText(value);
-  if (!text) return null;
-  return gcCodeFromValue(text) ?? (/^GC[A-Z0-9]{2,20}$/i.test(text) ? text.toUpperCase() : null);
 }
 
 function trackableLogType(value: unknown): ParsedTrackableLogType {
@@ -568,14 +556,14 @@ export function parseTrackableCsv(content: string | Buffer): ParsedTrackableImpo
   const logs: ParsedTrackableLog[] = [];
   for (const row of rows.slice(1)) {
     const raw = rawRow(headers, row);
-    const code = normalizedTrackableCode(valueByHeader(headers, row, ...codeNames));
+    const code = trackableCodeFromValue(valueByHeader(headers, row, ...codeNames));
     if (!code) continue;
     const name = valueByHeader(headers, row, "trackableName", "name", "item", "title") || code;
     const action = valueByHeader(headers, row, "action", "activity", "trackableLogType", "logType", "type", "event", "status");
     const parsedType = trackableLogType(action);
     const dateText = valueByHeader(headers, row, "loggedAt", "loggedDate", "date", "visited", "timestamp", "time");
     const loggedAt = toDate(dateText);
-    const gcCode = normalizedGcCode(valueByHeader(headers, row, "gcCode", "geocacheCode", "cacheCode", "cache", "waypoint", "geocache"));
+    const gcCode = gcCodeFromValue(valueByHeader(headers, row, "gcCode", "geocacheCode", "cacheCode", "cache", "waypoint", "geocache"));
     const cacheName = valueByHeader(headers, row, "cacheName", "geocacheName", "cacheTitle") || null;
     const locationName = valueByHeader(headers, row, "locationName", "location", "place", "locality", "city") || null;
     const holderName = valueByHeader(headers, row, "holderName", "holder", "owner", "username", "userName") || null;
@@ -653,7 +641,7 @@ function nestedCoordinate(object: Record<string, any>, fallbackLatitude: number 
 
 function directTrackableCode(object: Record<string, any>): string | null {
   for (const key of ["trackingCode", "trackingNumber", "trackableCode", "referenceCode", "groundspeak:ref", "ref", "code", "id"]) {
-    const code = normalizedTrackableCode(nestedValue(object, key));
+    const code = trackableCodeFromValue(nestedValue(object, key));
     if (code) return code;
   }
   for (const value of Object.values(object)) {
@@ -665,7 +653,7 @@ function directTrackableCode(object: Record<string, any>): string | null {
 
 function directGcCode(object: Record<string, any>): string | null {
   for (const key of ["gcCode", "geocacheCode", "cacheCode", "waypoint", "geocache", "cache"]) {
-    const code = normalizedGcCode(nestedValue(object, key));
+    const code = gcCodeFromValue(nestedValue(object, key));
     if (code) return code;
   }
   return null;
@@ -701,7 +689,7 @@ function parseJsonTrackableImport(content: string | Buffer, suppliedTrackingCode
     const coordinate = nestedCoordinate(item, null, null);
     const state = trackableState(nestedValue(item, "state", "status", "currentState"));
     const currentCache = nestedValue(item, "currentGeocacheCode", "geocacheCode", "cacheCode");
-    const gcCode = normalizedGcCode(currentCache);
+    const gcCode = gcCodeFromValue(currentCache);
     const distanceKm = toNumber(nestedValue(item, "kilometersTraveled", "kilometresTraveled", "distanceKm"));
     const latestDate = toDate(nestedValue(item, "lastDiscoveredDate", "loggedDate", "loggedAt"));
     trackables.push({
@@ -1013,7 +1001,7 @@ function parseGpxTrackableImport(content: string | Buffer): ParsedTrackableImpor
   for (const waypoint of waypoints) {
     const latitude = toNumber(waypoint.lat);
     const longitude = toNumber(waypoint.lon);
-    const gcCode = normalizedGcCode(waypoint.name);
+    const gcCode = gcCodeFromValue(waypoint.name);
     const cacheExtension = findCacheExtension(waypoint);
     const cacheName = firstText(cacheExtension?.["groundspeak:name"], cacheExtension?.name, waypoint.desc);
     walkTrackableObjects(waypoint, ["wpt"], (object, path) => {

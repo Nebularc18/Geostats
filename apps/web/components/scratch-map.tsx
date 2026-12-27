@@ -7,6 +7,7 @@ import {
   boundaryConfigForLevel,
   COUNTRY_GEOJSON_URL,
   COUNTRY_KEY_PROPERTY,
+  countryConfig,
   loadCountryGeoJson,
   SWEDEN_COUNTY_GEOJSON_URL,
   SWEDEN_REGION_GEOJSON_URL,
@@ -43,7 +44,6 @@ const COUNTRY_HIT_LAYER_ID = "scratch-country-hit-targets";
 const COUNTRY_LINE_LAYER_ID = "scratch-country-lines";
 const COUNTRY_SELECTED_LINE_LAYER_ID = "scratch-selected-country";
 const COUNTRY_NAME_PROPERTY = "name";
-export { SWEDEN_COUNTY_GEOJSON_URL, SWEDEN_REGION_GEOJSON_URL };
 
 type GeoJsonFeature = GeoJSON.Feature<GeoJSON.Geometry, Record<string, unknown> | null>;
 type GeoJsonFeatureCollection = GeoJSON.FeatureCollection<GeoJSON.Geometry, Record<string, unknown> | null>;
@@ -79,14 +79,6 @@ const scratchStyle: StyleSpecification = {
       }
     }
   ]
-};
-
-const countryBoundaryConfig: ScratchBoundaryConfig = {
-  source: COUNTRY_GEOJSON_URL,
-  propertyName: COUNTRY_NAME_PROPERTY,
-  center: [11, 24],
-  zoom: 1.22,
-  isDetail: false
 };
 
 function mixColor(start: string, end: string, amount: number) {
@@ -330,7 +322,7 @@ export function ScratchMap({
   const [resolvedBoundaryConfig, setResolvedBoundaryConfig] = useState<ResolvedBoundaryConfig>({
     level: "countries",
     selectedCountry: null,
-    config: countryBoundaryConfig
+    config: countryConfig
   });
   const boundaryConfig = resolvedBoundaryConfig.config;
   const boundaryConfigIsCurrent =
@@ -509,12 +501,9 @@ export function ScratchMap({
         : level === "counties" && boundaryConfig.isDetail
           ? (activeCountry?.counties ?? [])
           : countries;
-    const maxCount =
-      level === "regions" && boundaryConfig.isDetail
-        ? Math.max(0, ...buckets.map((bucket) => bucket.count))
-        : level === "counties" && boundaryConfig.isDetail
-          ? Math.max(0, ...buckets.map((bucket) => bucket.count))
-          : maxCountryCount;
+    const maxCount = isSupportedDetailLevel
+      ? Math.max(0, ...buckets.map((bucket) => bucket.count))
+      : maxCountryCount;
     const selectedFeatureName = isSupportedDetailLevel ? null : selectedCountry;
 
     function focusDetailBoundaries() {
@@ -536,22 +525,22 @@ export function ScratchMap({
     }
 
     function syncLayers(data: string | GeoJsonFeatureCollection) {
-      if (cancelled || !map) {
+      if (cancelled) {
         return;
       }
 
-      if (!map.isStyleLoaded()) {
+      if (!activeMap.isStyleLoaded()) {
         window.setTimeout(() => syncLayers(data), 50);
         return;
       }
 
-      if (!map.getSource(COUNTRY_SOURCE_ID)) {
-        map.addSource(COUNTRY_SOURCE_ID, {
+      if (!activeMap.getSource(COUNTRY_SOURCE_ID)) {
+        activeMap.addSource(COUNTRY_SOURCE_ID, {
           type: "geojson",
           data
         });
 
-        map.addLayer({
+        activeMap.addLayer({
           id: COUNTRY_FILL_LAYER_ID,
           type: "fill",
           source: COUNTRY_SOURCE_ID,
@@ -561,7 +550,7 @@ export function ScratchMap({
           }
         });
 
-        map.addLayer({
+        activeMap.addLayer({
           id: COUNTRY_HIT_LAYER_ID,
           type: "fill",
           source: COUNTRY_SOURCE_ID,
@@ -571,7 +560,7 @@ export function ScratchMap({
           }
         });
 
-        map.addLayer({
+        activeMap.addLayer({
           id: COUNTRY_LINE_LAYER_ID,
           type: "line",
           source: COUNTRY_SOURCE_ID,
@@ -581,7 +570,7 @@ export function ScratchMap({
           }
         });
 
-        map.addLayer({
+        activeMap.addLayer({
           id: COUNTRY_SELECTED_LINE_LAYER_ID,
           type: "line",
           source: COUNTRY_SOURCE_ID,
@@ -593,14 +582,14 @@ export function ScratchMap({
         });
         focusDetailBoundaries();
       } else {
-        const source = map.getSource(COUNTRY_SOURCE_ID) as maplibregl.GeoJSONSource | undefined;
+        const source = activeMap.getSource(COUNTRY_SOURCE_ID) as maplibregl.GeoJSONSource | undefined;
         source?.setData(data);
-        map.setPaintProperty(
+        activeMap.setPaintProperty(
           COUNTRY_FILL_LAYER_ID,
           "fill-color",
           fillExpression(buckets, maxCount, fillProperty, interactionLevel)
         );
-        map.setFilter(
+        activeMap.setFilter(
           COUNTRY_SELECTED_LINE_LAYER_ID,
           selectedFeatureFilter(selectedFeatureName)
         );

@@ -10,10 +10,6 @@ export function automaticSyncRetryDelay(failureCount: number) {
   ];
 }
 
-export function helperSupportsNoteBatches(root: { getAttribute(name: string): string | null }) {
-  return root.getAttribute("data-geostats-note-batch-support") === "1";
-}
-
 export function helperSupportsSyncReceipts(root: { getAttribute(name: string): string | null }) {
   return root.getAttribute("data-geostats-sync-receipt-support") === "1";
 }

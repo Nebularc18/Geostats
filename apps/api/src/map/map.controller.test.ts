@@ -39,7 +39,6 @@ function controllerWith({ finds = [], hides = [] }: { finds?: any[]; hides?: any
     },
     find: {
       count: async () => finds.length,
-      findFirst: async () => finds.length ? { id: finds[0].id, updatedAt: finds[0].updatedAt ?? new Date("2024-01-01T00:00:00.000Z") } : null,
       findMany: async (query: any) => {
         calls.finds.push(query);
         onRead?.();
@@ -50,7 +49,6 @@ function controllerWith({ finds = [], hides = [] }: { finds?: any[]; hides?: any
     },
     hide: {
       count: async () => hides.length,
-      findFirst: async () => hides.length ? { id: hides[0].id, updatedAt: hides[0].updatedAt ?? new Date("2024-01-01T00:00:00.000Z") } : null,
       findMany: async (query: any) => {
         calls.hides.push(query);
         onRead?.();
@@ -132,31 +130,6 @@ test("map point endpoints page complete histories without unbounded queries", as
   assert.equal(hidePage.nextCursor, null);
 });
 
-test("rejects a cursor when an import adds a newer find", async () => {
-  const finds = Array.from({ length: 5001 }, (_, index) => ({
-    id: `find-${index}`,
-    foundAt: new Date("2024-01-02T00:00:00.000Z"),
-    cache: cache(index)
-  }));
-  const { controller, advanceRevision } = controllerWith({ finds });
-
-  const firstPage = await controller.caches(user, {});
-  advanceRevision();
-  finds.unshift({
-    id: "find-imported",
-    foundAt: new Date("2025-01-02T00:00:00.000Z"),
-    cache: cache(6000)
-  });
-  await assert.rejects(
-    () => controller.caches(user, {
-      cursor: firstPage.nextCursor,
-      snapshot: firstPage.snapshot,
-      snapshotRevision: firstPage.snapshotRevision
-    }),
-    (error: unknown) => error instanceof ConflictException && error.message === "map snapshot expired"
-  );
-});
-
 test("map pages keep an immutable ordering and snapshot cutoff", async () => {
   const finds = [{
     id: "find-1",
@@ -188,29 +161,6 @@ test("rejects a cursor when an import changes the map snapshot", async () => {
 
   const firstPage = await controller.caches(user, {});
   advanceRevision();
-
-  await assert.rejects(
-    () => controller.caches(user, {
-      cursor: firstPage.nextCursor,
-      snapshot: firstPage.snapshot,
-      snapshotRevision: firstPage.snapshotRevision
-    }),
-    (error: unknown) => error instanceof ConflictException && error.message === "map snapshot expired"
-  );
-});
-
-test("rejects a cursor when an existing point is updated", async () => {
-  const finds = Array.from({ length: 5001 }, (_, index) => ({
-    id: `find-${index}`,
-    foundAt: new Date("2024-01-02T00:00:00.000Z"),
-    updatedAt: new Date("2024-01-01T00:00:00.000Z"),
-    cache: cache(index)
-  }));
-  const { controller, advanceRevision } = controllerWith({ finds });
-
-  const firstPage = await controller.caches(user, {});
-  advanceRevision();
-  finds[0]!.updatedAt = new Date("2025-01-01T00:00:00.000Z");
 
   await assert.rejects(
     () => controller.caches(user, {

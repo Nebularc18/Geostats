@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { BadRequestException } from "@nestjs/common";
-import { cacheTypeIdentity, cacheTypeLabel } from "./cache-type-catalog";
-import { geocacheAttributeLabel } from "./geocache-attribute-catalog";
+import { cacheTypeIdentity, cacheTypeLabel } from "@geostats/shared";
+import { GEOCACHE_ATTRIBUTE_LABELS } from "./geocache-attribute-catalog";
 import type { AlphabetRule, BirthdayRule, CalendarFillRule, CountriesRule, DistinctTypesRule, MonthlyAttributeRule, ProjectGcFindFilter, ProjectGcNumberRule } from "./challenge-checker.evaluator";
 
 const MAX_SCRIPT_LENGTH = 250_000;
@@ -1259,7 +1259,6 @@ function parseCalendarConfig(configTextValue: unknown): { minimum: number; perDa
     if (CALENDAR_UNSUPPORTED_KEYS[key]) throw new BadRequestException(CALENDAR_UNSUPPORTED_KEYS[key]!);
     throw new BadRequestException(`Project-GC config option '${key}' is not supported`);
   }
-  if (config.placed !== undefined) throw new BadRequestException("Hidden-date ('placed') calendars are not supported");
   const perDay = config.limit === undefined ? 1 : Number(config.limit);
   if (!Number.isInteger(perDay) || perDay < 1 || perDay > 1_000_000) throw new BadRequestException("Project-GC calendar limit must be a positive integer");
   const minimum = config.needed === undefined ? 366 : Number(config.needed);
@@ -1429,7 +1428,6 @@ function validateCalendarCondition(source: string, allowLeapDaySkip: boolean) {
       }
       const definition = functionDefinition(source, call.name);
       const parameter = definition?.parameters[index];
-      if (process.env.PGC_DEBUG) console.error("MX-PURE", JSON.stringify({ call: call.name, param: parameter ?? null }));
       if (!definition || !parameter || functionMutatesParameter(source, call.name, parameter)) {
         throw new BadRequestException("Project-GC c_calendar must not pass its fetched finds to mutating helpers");
       }
@@ -1670,7 +1668,6 @@ function validateMatrixCondition(source: string, original: string) {
     }
     for (const [index, argument] of argumentsList.entries()) {
       if (!rowRef.test(argument)) continue;
-      if (process.env.PGC_DEBUG) console.error("MX-ARG", JSON.stringify({ call: call.name, argument: argument.slice(0, 60) }));
       if (["ipairs", "pairs", "next"].includes(call.name)) continue;
       if (READ_ONLY_CALLS.has(call.name)) continue;
       const definition = functionDefinition(source, call.name);
@@ -1738,7 +1735,6 @@ const MONTHLY_UNSUPPORTED_KEYS: Record<string, string> = {
   polygons: "Polygon challenges are not supported",
   polyset: "Polygon challenges are not supported",
   excludepolys: "Polygon challenges are not supported",
-  exclude: "Per-cache exclusions are not supported for monthly checkers",
   Exclude: "Per-cache exclusions are not supported for monthly checkers",
   timeout: "Solver timeouts are not supported",
   nofilterfix: "Numeric range filters are not supported for monthly checkers",
@@ -1760,7 +1756,6 @@ const MONTHLY_UNSUPPORTED_KEYS: Record<string, string> = {
   placed: "Hidden-date ('placed') calendars are not supported",
   nooftypes: "Per-day type counts are not supported",
   ExcludedTypes: "Excluded cache types are not supported for monthly checkers",
-  excludeTypes: "Excluded cache types are not supported for monthly checkers",
   excludeTravelingGeocaches: "Traveling-cache exclusions are not supported",
   excludeDupFinds: "Duplicate-log handling is not supported"
 };
@@ -1891,7 +1886,7 @@ function parseMonthlyConfig(configTextValue: unknown): {
   }
   const filter = compactFilter(parseFilter(base));
   const filterLabel = projectGcFilterLabel([filter]);
-  return { months: months.map(({ month, minimum }) => ({ month, minimum })), overallMinimum, attributeId, attributeLabel: geocacheAttributeLabel(attributeId) ?? `Attribute ${attributeId}`, filters: [filter], filterLabel, excludedGcCodes };
+  return { months: months.map(({ month, minimum }) => ({ month, minimum })), overallMinimum, attributeId, attributeLabel: GEOCACHE_ATTRIBUTE_LABELS[attributeId] ?? `Attribute ${attributeId}`, filters: [filter], filterLabel, excludedGcCodes };
 }
 
 function validateMonthlyCondition(source: string) {
@@ -2339,12 +2334,15 @@ function validateBirthdayCondition(source: string, original: string) {
       throw new BadRequestException(`Project-GC birthday checkers must not call PGC.${match[1]}`);
     }
   }
+  const getFindsSites = [...source.matchAll(/\bPGC\s*\.\s*GetFinds\s*\(/g)];
   const bindings = assignmentSites(source).filter((assignment) =>
     (assignment.name === "finds" || assignment.name === "myFinds") && /^PGC\.GetFinds\s*\(/.test(assignment.value));
-  if (bindings.length !== 1) throw new BadRequestException("Project-GC birthday checkers must fetch finds with a single PGC.GetFinds call");
+  if (getFindsSites.length !== 1 || bindings.length !== 1) {
+    throw new BadRequestException("Project-GC birthday checkers must fetch finds with a single PGC.GetFinds call");
+  }
   const findsVar = bindings[0]!.name;
-  const callOpen = source.indexOf("PGC.GetFinds");
-  const optionsText = balancedCallArguments(source, source.indexOf("(", callOpen));
+  const callOpen = (getFindsSites[0]!.index ?? 0) + getFindsSites[0]![0].length - 1;
+  const optionsText = balancedCallArguments(source, callOpen);
   if (optionsText === null) throw new BadRequestException("Project-GC GetFinds call has unbalanced arguments");
   const callArgs = topLevelArguments(optionsText);
   if (callArgs.length < 2) throw new BadRequestException("Project-GC GetFinds must pass a profile and an options table");
@@ -2626,15 +2624,15 @@ function validateAlphabetCondition(source: string, original: string, config: { f
       throw new BadRequestException(`Project-GC alphabet checkers must not call PGC.${match[1]}`);
     }
   }
+  const getFindsSites = [...source.matchAll(/\bPGC\s*\.\s*GetFinds\s*\(/g)];
   const bindings = assignmentSites(source).filter((assignment) =>
     (assignment.name === "finds" || assignment.name === "myFinds") && /^PGC\.GetFinds\s*\(/.test(assignment.value));
-  if (bindings.length !== 1) throw new BadRequestException("Project-GC alphabet checkers must fetch finds with a single PGC.GetFinds call");
-  if (new Set(bindings.map((binding) => binding.name)).size !== 1) {
+  if (getFindsSites.length !== 1 || bindings.length !== 1) {
     throw new BadRequestException("Project-GC alphabet checkers must fetch finds with a single PGC.GetFinds call");
   }
   const findsVar = bindings[0]!.name;
-  const callOpen = source.indexOf("PGC.GetFinds");
-  const optionsText = balancedCallArguments(source, source.indexOf("(", callOpen));
+  const callOpen = (getFindsSites[0]!.index ?? 0) + getFindsSites[0]![0].length - 1;
+  const optionsText = balancedCallArguments(source, callOpen);
   if (optionsText === null) throw new BadRequestException("Project-GC GetFinds call has unbalanced arguments");
   const callArgs = topLevelArguments(optionsText);
   if (callArgs.length < 2) throw new BadRequestException("Project-GC GetFinds must pass a profile and an options table");

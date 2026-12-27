@@ -7,7 +7,7 @@ import { CollectorModule } from "./collector/collector.module";
 import { ImportsModule } from "./imports/imports.module";
 import { MapModule } from "./map/map.module";
 import { MysteriesModule } from "./mysteries/mysteries.module";
-import { PrismaService } from "./common/prisma.service";
+import { PrismaModule } from "./common/prisma.module";
 import { ProfileModule } from "./profile/profile.module";
 import { QueueModule } from "./queue/queue.module";
 import { StatsModule } from "./stats/stats.module";
@@ -22,6 +22,7 @@ import { APP_THROTTLERS } from "./common/rate-limits";
 
 @Module({
   imports: [
+    PrismaModule,
     ThrottlerModule.forRoot(APP_THROTTLERS),
     AuthModule,
     ProfileModule,
@@ -41,12 +42,10 @@ import { APP_THROTTLERS } from "./common/rate-limits";
   ],
   controllers: [HealthController],
   providers: [
-    PrismaService,
     {
       provide: APP_GUARD,
       useClass: ThrottlerGuard,
     },
   ],
-  exports: [PrismaService],
 })
 export class AppModule {}

@@ -1,7 +1,5 @@
 import type { File } from "expo-file-system";
 
-export { MAX_MYSTERY_SNAPSHOT_BYTES, mysterySnapshotByteLength } from "@geostats/shared";
-
 export function safeRecipientMysteryImage(value: unknown) {
   return typeof value === "string" && /^data:image\/(?:png|jpe?g|gif|webp);base64,[a-z0-9+/=\s]+$/i.test(value)
     ? value

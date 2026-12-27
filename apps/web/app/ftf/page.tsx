@@ -8,6 +8,7 @@ import { DifficultyTerrainGrid } from "../../components/difficulty-terrain-grid"
 import { StatCard } from "../../components/stat-card";
 import { apiFetch, getStatsSummary } from "../../lib/api";
 import { formatShortDt, ftfRowsToMapPoints } from "../../lib/ftf-map-points";
+import { monthLabels, ratingValues } from "../../lib/stats-constants";
 
 type CountBucket = { key: string; count: number };
 type PercentBucket = CountBucket & { percent: number };
@@ -112,9 +113,6 @@ type FtfFindsResponse = {
   finds: FindRow[];
   nextCursor: string | null;
 };
-
-const monthLabels = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
-const ratingValues = ["1.0", "1.5", "2.0", "2.5", "3.0", "3.5", "4.0", "4.5", "5.0"];
 
 function formatDate(value: string) {
   return value.slice(0, 10);

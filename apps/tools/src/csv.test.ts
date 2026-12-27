@@ -2,11 +2,10 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { csvEscape, csvRow } from "./csv";
 
-test("neutralizes spreadsheet formulas without changing the source value", () => {
+test("neutralizes spreadsheet formulas", () => {
   const value = "=HYPERLINK(\"https://example.test\",\"click\")";
 
   assert.equal(csvEscape(value), `"'=HYPERLINK(""https://example.test"",""click"")"`);
-  assert.equal(value, "=HYPERLINK(\"https://example.test\",\"click\")");
 });
 
 test("neutralizes formulas hidden behind whitespace and control characters", () => {

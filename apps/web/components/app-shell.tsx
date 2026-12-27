@@ -290,8 +290,8 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     setStatsSummaryAccount(null);
     syncTrackedImportsAccount(null);
     if (DEV_OFFLINE) return;
-    await apiFetch("/auth/logout", { method: "POST" });
     hasCompletedProfileCheck = false;
+    await apiFetch("/auth/logout", { method: "POST" });
   }
 
   async function logout() {

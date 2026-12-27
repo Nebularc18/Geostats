@@ -1,12 +1,12 @@
 import {
   DEFAULT_MYSTERY_AI_CHECKER_MODE,
+  formatMysteryCoordinate,
   latestMysterySolution,
   mysteryAiCheckerInstruction,
   normalizeMysteryAiCheckerMode,
   type MysteryAiCheckerMode
 } from "@geostats/shared";
 import { normalizeMysteryArea } from "./mystery-area.ts";
-import { formatMysteryCoordinate } from "./mystery-cache-merge.ts";
 
 export const MYSTERY_AI_CHECKER_MODE_STORAGE_KEY = "geostats:mysteries:ai-checker-mode";
 

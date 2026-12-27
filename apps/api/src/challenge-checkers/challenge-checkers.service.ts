@@ -7,7 +7,7 @@ import { randomBytes } from "node:crypto";
 import timezoneAt from "tz-lookup";
 import { PrismaService } from "../common/prisma.service";
 import { attributesFromRaw, ChallengeRule, evaluateChallenge, ProjectGcFindFilter, proofText, sameCountry, coordinateNumber, sameLocationText } from "./challenge-checker.evaluator";
-import { cacheTypeIdentity, cacheTypeOptions } from "./cache-type-catalog";
+import { cacheTypeIdentity, cacheTypeOptions } from "@geostats/shared";
 import { BoundaryGeometry, GeographicBoundariesService, pointInBoundary } from "./geographic-boundaries";
 import { runScript, scriptRule, scriptSource } from "./project-gc-runtime";
 import { maskLua, importProjectGcCountryScript, isProjectGcCountryScript, importProjectGcAlphabetScript, importProjectGcBirthdayScript, importProjectGcCalendarScript, importProjectGcMatrixScript, importProjectGcMonthlyScript, importProjectGcNumberScript, isProjectGcAlphabetScript, isProjectGcBirthdayScript, isProjectGcCalendarScript, isProjectGcMatrixScript, isProjectGcMonthlyScript, projectGcFilterLabel } from "./project-gc-importer";
@@ -389,23 +389,23 @@ export class ChallengeCheckersService {
     }
   }
 
-  private translateProjectGc(input: Record<string, unknown>) {
-    if (typeof input.script === "string" && isProjectGcCountryScript(input.script)) {
+  private translateProjectGc(input: { script: string; config: string }) {
+    if (isProjectGcCountryScript(input.script)) {
       return importProjectGcCountryScript(input.script, input.config);
     }
-    if (typeof input.script === "string" && isProjectGcCalendarScript(input.script)) {
+    if (isProjectGcCalendarScript(input.script)) {
       return importProjectGcCalendarScript(input.script, input.config);
     }
-    if (typeof input.script === "string" && isProjectGcMatrixScript(input.script)) {
+    if (isProjectGcMatrixScript(input.script)) {
       return importProjectGcMatrixScript(input.script, input.config);
     }
-    if (typeof input.script === "string" && isProjectGcMonthlyScript(input.script)) {
+    if (isProjectGcMonthlyScript(input.script)) {
       return importProjectGcMonthlyScript(input.script, input.config);
     }
-    if (typeof input.script === "string" && isProjectGcBirthdayScript(input.script)) {
+    if (isProjectGcBirthdayScript(input.script)) {
       return importProjectGcBirthdayScript(input.script, input.config);
     }
-    if (typeof input.script === "string" && isProjectGcAlphabetScript(input.script)) {
+    if (isProjectGcAlphabetScript(input.script)) {
       return importProjectGcAlphabetScript(input.script, input.config);
     }
     return importProjectGcNumberScript(input.script, input.config);

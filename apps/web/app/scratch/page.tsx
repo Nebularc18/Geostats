@@ -255,12 +255,11 @@ export default function ScratchPage() {
   }, []);
 
   const maxVisibleCountryCount = Math.max(0, ...visibleCountries.map((country) => country.count));
-  const maxRegionCount = Math.max(0, ...(activeCountry?.regions.map((region) => region.count) ?? []));
-  const maxCountyCount = Math.max(0, ...(activeCountry?.counties.map((county) => county.count) ?? []));
   const mapLevelLabel = MAP_LEVELS.find((level) => level.value === mapLevel)?.label ?? "Countries";
   const findCountLabel = scratch?.truncated ? `${scratch.limit}+ logged finds` : `${scratch?.totalFinds ?? 0} logged finds`;
   const activeDetailBuckets =
     mapLevel === "regions" ? (activeCountry?.regions ?? []) : mapLevel === "counties" ? (activeCountry?.counties ?? []) : [];
+  const maxActiveDetailCount = Math.max(0, ...activeDetailBuckets.map((bucket) => bucket.count));
   const activeDetailTotal =
     activeCountry && (mapLevel === "regions" || mapLevel === "counties")
       ? (detailTotals[activeCountry.name]?.[mapLevel] ?? null)
@@ -385,25 +384,19 @@ export default function ScratchPage() {
                 <small>{activeCountry ? `${activeCountry.count} logged finds` : visibleCountries.length ? "Choose a country on the map or in the list to see its coverage." : scratch?.totalFinds ? "Import country details to see coverage" : "Upload finds to start coverage"}</small>
               </span>
             </div>
-            {mapLevel === "regions" ? (
+            {mapLevel === "regions" || mapLevel === "counties" ? (
               <div className="scratch-grid-wrap single">
                 <div>
-                  <h4>Regions</h4>
+                  <h4>{mapLevelLabel}</h4>
                   <div className="scratch-tile-grid">
-                    {(activeCountry?.regions ?? []).map((region) => (
-                      <LocationTile href={"/logbook?"+new URLSearchParams({country:activeCountry?.name??"",region:region.name})} key={region.name} bucket={region} max={maxRegionCount} total={activeCountry?.count ?? 0} />
-                    ))}
-                  </div>
-                </div>
-              </div>
-            ) : null}
-            {mapLevel === "counties" ? (
-              <div className="scratch-grid-wrap single">
-                <div>
-                  <h4>Counties</h4>
-                  <div className="scratch-tile-grid">
-                    {(activeCountry?.counties ?? []).map((county) => (
-                      <LocationTile href={"/logbook?"+new URLSearchParams({country:activeCountry?.name??"",county:county.name})} key={county.name} bucket={county} max={maxCountyCount} total={activeCountry?.count ?? 0} />
+                    {activeDetailBuckets.map((bucket) => (
+                      <LocationTile
+                        href={"/logbook?" + new URLSearchParams({ country: activeCountry?.name ?? "", [mapLevel === "regions" ? "region" : "county"]: bucket.name })}
+                        key={bucket.name}
+                        bucket={bucket}
+                        max={maxActiveDetailCount}
+                        total={activeCountry?.count ?? 0}
+                      />
                     ))}
                   </div>
                 </div>

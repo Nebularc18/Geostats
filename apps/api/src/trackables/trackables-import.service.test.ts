@@ -24,7 +24,6 @@ function serviceHarness(existingCaches: unknown[] = []) {
   const createdLogs: any[] = [];
   const cacheCreates: any[] = [];
   const cacheUpdates: any[] = [];
-  let transactions = 0;
   const tx = {
     cache: {
       findMany: async (query: any) => {
@@ -54,22 +53,14 @@ function serviceHarness(existingCaches: unknown[] = []) {
     },
   };
   const prisma = {
-    $transaction: async (run: (client: typeof tx) => Promise<unknown>) => {
-      transactions += 1;
-      return run(tx);
-    },
+    $transaction: async (run: (client: typeof tx) => Promise<unknown>) => run(tx),
   };
   return {
     service: new TrackablesImportService(prisma as any),
     createdLogs,
     cacheCreates,
     cacheUpdates,
-    transactions,
   };
-}
-
-function parsedImport(trackables: any[], logs: any[]) {
-  return { trackables, logs };
 }
 
 test("journey imports never overwrite or create shared cache metadata", async () => {
@@ -83,11 +74,10 @@ test("journey imports never overwrite or create shared cache metadata", async ()
     },
   ]);
   const service = harness.service as any;
-  service.parse = async () =>
-    parsedImport(
-      [{ trackingCode: "TB123", name: "A traveller", raw: {} }],
-      [log()],
-    );
+  service.parse = async () => ({
+    trackables: [{ trackingCode: "TB123", name: "A traveller", raw: {} }],
+    logs: [log()],
+  });
 
   const result = await harness.service.import(
     "user-1",
@@ -110,11 +100,10 @@ test("journey imports never overwrite or create shared cache metadata", async ()
 test("journey imports retain missing cache details on the private movement log", async () => {
   const harness = serviceHarness();
   const service = harness.service as any;
-  service.parse = async () =>
-    parsedImport(
-      [{ trackingCode: "TB123", name: "A traveller", raw: {} }],
-      [log()],
-    );
+  service.parse = async () => ({
+    trackables: [{ trackingCode: "TB123", name: "A traveller", raw: {} }],
+    logs: [log()],
+  });
 
   const result = await harness.service.import(
     "user-1",
@@ -157,11 +146,10 @@ test("large journey logs are written in bounded batches", async () => {
       loggedAt: new Date(Date.UTC(2024, 0, 1, index)),
     }),
   );
-  service.parse = async () =>
-    parsedImport(
-      [{ trackingCode: "TB123", name: "A traveller", raw: {} }],
-      logs,
-    );
+  service.parse = async () => ({
+    trackables: [{ trackingCode: "TB123", name: "A traveller", raw: {} }],
+    logs,
+  });
 
   const result = await harness.service.import(
     "user-1",
@@ -186,7 +174,7 @@ for (const scenario of [
   test(`journey coordinate fallback uses ${scenario.label}`, async () => {
     const shared = { id: "cache-1", gcCode: "GC123", name: "GC123", latitude: 0, longitude: 0, metadataTrusted: scenario.metadataTrusted, userData: [{ raw: scenario.raw }] };
     const harness = serviceHarness([shared]);
-    (harness.service as any).parse = async () => parsedImport([{ trackingCode: "TB123", name: "A traveller", raw: {} }], [log({ latitude: null, longitude: null })]);
+    (harness.service as any).parse = async () => ({ trackables: [{ trackingCode: "TB123", name: "A traveller", raw: {} }], logs: [log({ latitude: null, longitude: null })] });
     await harness.service.import("user-1", "journey.csv", Buffer.from("ignored"));
     const created = harness.createdLogs[0].data[0];
     assert.equal(created.cacheId, shared.id);

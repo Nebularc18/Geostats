@@ -26,10 +26,10 @@ import { parseRules } from "../challenge-checkers/challenge-checkers.service";
 import { StorageService } from "../storage/storage.service";
 import { ABANDONED_UPLOAD_RETENTION_MS, lockImportAccount } from "../imports/import-storage";
 import { MAX_ELEVATION_METERS, MAX_ELEVATION_TEXT_LENGTH, MIN_ELEVATION_METERS } from "../common/elevation";
+import { batches } from "../trackables/trackables-import.service";
 
 const FORMAT = "geostats-portable-data";
 const VERSION = 2;
-// Portable archives may contain at most one million records in total.
 export const MAX_PORTABLE_ARCHIVE_RECORDS = 1_000_000;
 const IMPORT_SOURCES = new Set([
   "MY_FINDS_GPX",
@@ -170,13 +170,6 @@ function boolean(value: unknown, label: string): boolean {
   if (typeof value !== "boolean")
     throw new BadRequestException(`${label} is invalid`);
   return value;
-}
-
-function batches<T>(values: T[]): T[][] {
-  const result: T[][] = [];
-  for (let index = 0; index < values.length; index += WRITE_BATCH_SIZE)
-    result.push(values.slice(index, index + WRITE_BATCH_SIZE));
-  return result;
 }
 
 function normalizedCacheRaw(raw: unknown, label: string): unknown {
@@ -645,12 +638,12 @@ export class PortabilityService implements OnModuleInit, OnModuleDestroy {
               metadataTrusted: false,
             };
           });
-          for (const batch of batches(cacheRows)) {
+          for (const batch of batches(cacheRows, WRITE_BATCH_SIZE)) {
             await tx.cache.createMany({ data: batch, skipDuplicates: true });
           }
           const storedCaches = (
             await Promise.all(
-              batches([...gcCodes]).map((batch) =>
+              batches([...gcCodes], WRITE_BATCH_SIZE).map((batch) =>
                 tx.cache.findMany({
                   where: { gcCode: { in: batch } },
                   select: { id: true, gcCode: true },
@@ -714,7 +707,7 @@ export class PortabilityService implements OnModuleInit, OnModuleDestroy {
               importedFrom: source as any,
             };
           });
-          for (const batch of batches(finds)) {
+          for (const batch of batches(finds, WRITE_BATCH_SIZE)) {
             await tx.find.deleteMany({
               where: {
                 userId: user.id,
@@ -750,7 +743,7 @@ export class PortabilityService implements OnModuleInit, OnModuleDestroy {
             };
             return { ...key, ...values };
           });
-          for (const batch of batches(hides)) {
+          for (const batch of batches(hides, WRITE_BATCH_SIZE)) {
             await tx.hide.deleteMany({
               where: {
                 userId: user.id,
@@ -787,7 +780,7 @@ export class PortabilityService implements OnModuleInit, OnModuleDestroy {
             };
             return { ...key, ...values };
           });
-          for (const batch of batches(corrections)) {
+          for (const batch of batches(corrections, WRITE_BATCH_SIZE)) {
             await tx.correctedCoordinate.deleteMany({
               where: {
                 userId: user.id,
@@ -820,11 +813,11 @@ export class PortabilityService implements OnModuleInit, OnModuleDestroy {
               notes: optionalText(row.notes, `${label}.notes`, 2_000),
             };
           });
-          if (trackables.length > 0 && tx.trackable) {
+          if (trackables.length > 0) {
             await tx.trackable.deleteMany({
               where: { userId: user.id, trackingCode: { in: trackables.map((row) => row.trackingCode) } },
             });
-            for (const batch of batches(trackables)) {
+            for (const batch of batches(trackables, WRITE_BATCH_SIZE)) {
               await tx.trackable.createMany({ data: batch });
             }
           }
@@ -877,7 +870,7 @@ export class PortabilityService implements OnModuleInit, OnModuleDestroy {
               raw: row.raw == null ? Prisma.JsonNull : (row.raw as Prisma.InputJsonValue),
             };
           });
-          for (const batch of batches(trackableLogs)) {
+          for (const batch of batches(trackableLogs, WRITE_BATCH_SIZE)) {
             await tx.trackableLog.createMany({ data: batch, skipDuplicates: true });
           }
 
@@ -898,7 +891,7 @@ export class PortabilityService implements OnModuleInit, OnModuleDestroy {
               ),
             }),
           );
-          for (const batch of batches(countryStats)) {
+          for (const batch of batches(countryStats, WRITE_BATCH_SIZE)) {
             await tx.ownerFinderCountryStat.createMany({ data: batch });
           }
           // Archives can contain derived statistics for compatibility. Rebuild
@@ -947,14 +940,14 @@ export class PortabilityService implements OnModuleInit, OnModuleDestroy {
               update: values,
             });
           }
-          for (const batch of batches(mysteryClientIds)) {
+          for (const batch of batches(mysteryClientIds, WRITE_BATCH_SIZE)) {
             await tx.mysteryWorkspaceDeletion.deleteMany({
               where: { ownerId: user.id, clientId: { in: batch } },
             });
           }
           let restoredCheckers = 0;
           if (data.challengeCheckers.length) await lockCheckerOwner(tx, user.id);
-          for (const batch of batches(data.challengeCheckers)) {
+          for (const batch of batches(data.challengeCheckers, WRITE_BATCH_SIZE)) {
             // Existing account records keep their publication state and content.
             const originalIds = new Set((await tx.challengeChecker.findMany({
               where: { userId: user.id, id: { in: batch.map(({ sourceId }) => sourceId) } },
@@ -968,7 +961,7 @@ export class PortabilityService implements OnModuleInit, OnModuleDestroy {
             }
           }
           if (restoredCheckers) await enforceCheckerQuota(tx, user.id);
-          for(const batch of batches(data.fieldEntries)){
+          for (const batch of batches(data.fieldEntries, WRITE_BATCH_SIZE)) {
             const existing=await tx.fieldEntry.findMany({where:{userId:user.id,id:{in:batch.map(r=>r.portableId)}},select:{id:true}})
             const ids=new Set(existing.map(r=>r.id))
             const rows=batch.filter(r=>!ids.has(r.portableId)).map(r=>({...r,userId:user.id}))
@@ -976,7 +969,7 @@ export class PortabilityService implements OnModuleInit, OnModuleDestroy {
           }
           if (data.fieldEntries.length) await checkJournalCapacity(tx, user.id);
           let restoredPlans = 0;
-          for (const batch of batches(data.travelPlans)) {
+          for (const batch of batches(data.travelPlans, WRITE_BATCH_SIZE)) {
             restoredPlans += (await tx.travelPlan.createMany({
               data: batch.map((plan) => ({ id: plan.id, userId: user.id, data: plan as Prisma.InputJsonObject })),
               skipDuplicates: true
