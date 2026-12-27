@@ -9,6 +9,7 @@ import { ArrayMaxSize, IsArray, IsBoolean, IsDateString, IsIn, IsNumber, IsNumbe
 import { AuthGuard } from "../auth/auth.guard";
 import { CurrentUser } from "../auth/current-user.decorator";
 import { PrismaService } from "../common/prisma.service";
+import { isPrismaError } from "../stats/stats.service";
 import { TravelSearchService } from "./travel-search.service";
 
 class TravelMysteryCacheDto {
@@ -264,10 +265,6 @@ const COUNTRY_CONTINENTS = new Map(
     ["Russia", "Europe"]
   ].map(([country, continent]) => [countryNameKey(country), continent])
 );
-
-function isPrismaError(error: unknown, code: string): boolean {
-  return error instanceof Prisma.PrismaClientKnownRequestError && error.code === code;
-}
 
 function mapSnapshot(value?: string) {
   const snapshot = value ? new Date(value) : new Date();
@@ -543,7 +540,7 @@ export class MapController {
   async mysteries(@CurrentUser() user: AuthUser) {
     const workspaces = await this.prisma.mysteryWorkspace.findMany({
       where: { ownerId: user.id },
-      select: { id: true, clientId: true, gcCode: true, data: true }
+      select: { id: true, gcCode: true, data: true }
     });
     const points = workspaces.flatMap((workspace) => {
       const data = workspace.data as any;
@@ -820,7 +817,7 @@ export class MapController {
     const continents = new Map<string, number>();
     const countries = new Map<
       string,
-      CountryBucket & {
+      Omit<CountryBucket, "regions" | "counties"> & {
         regionMap: Map<string, number>;
         countyMap: Map<string, number>;
       }
@@ -846,8 +843,6 @@ export class MapController {
         name: country,
         continent,
         count: 0,
-        regions: [],
-        counties: [],
         regionMap: new Map<string, number>(),
         countyMap: new Map<string, number>()
       };

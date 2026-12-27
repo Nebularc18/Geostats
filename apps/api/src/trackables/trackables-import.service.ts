@@ -33,7 +33,7 @@ function cleanText(value: string | null | undefined): string | null {
   return trimmed ? trimmed : null;
 }
 
-function batches<T>(values: T[], size: number): T[][] {
+export function batches<T>(values: T[], size: number): T[][] {
   const result: T[][] = [];
   for (let index = 0; index < values.length; index += size) {
     result.push(values.slice(index, index + size));
@@ -248,7 +248,7 @@ export class TrackablesImportService {
         const latestDatedLog = [...codeLogs].reverse().find((log) => !dateEstimated(log.raw));
         const latestDate = latestDatedLog?.loggedAt ?? metadata.lastSeenAt ?? null;
         const latestLocation = latestLog?.locationName ?? latestLog?.cacheName ?? latestLog?.gcCode ?? metadata.lastSeenLocation ?? metadata.cacheName ?? metadata.gcCode ?? null;
-        const explicitDistance = metadata.distanceKm ?? codeLogs.reduce<number | null>((value, log) => value ?? null, null);
+        const explicitDistance = metadata.distanceKm ?? null;
         const coordinateLogs = codeLogs.filter((log): log is PreparedLog & { latitude: number; longitude: number } => validCoordinate(log.latitude, log.longitude));
         const calculatedDistance = coordinateLogs.slice(1).reduce((total, log, index) => total + haversineKm(coordinateLogs[index]!, log), 0);
         const distanceKm = explicitDistance ?? (calculatedDistance > 0 ? calculatedDistance : null);

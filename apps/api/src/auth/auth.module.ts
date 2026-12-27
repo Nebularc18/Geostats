@@ -1,6 +1,5 @@
 import { Module } from "@nestjs/common";
 import { JwtModule } from "@nestjs/jwt";
-import { PrismaService } from "../common/prisma.service";
 import { requiredEnv } from "../common/env";
 import { AuthController } from "./auth.controller";
 import { AUTH_SESSION_SECONDS, AuthService } from "./auth.service";
@@ -14,7 +13,7 @@ import { AuthGuard } from "./auth.guard";
     })
   ],
   controllers: [AuthController],
-  providers: [AuthService, AuthGuard, PrismaService],
+  providers: [AuthService, AuthGuard],
   exports: [AuthService, AuthGuard]
 })
 export class AuthModule {}

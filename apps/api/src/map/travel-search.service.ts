@@ -48,10 +48,6 @@ const SEARCH_PAGE_SIZE = 1000;
 const MAX_ROUTE_POINTS = 2000;
 const geocodeCache = new Map<string, Place>();
 const suggestionCache = new Map<string, PlaceSuggestion[]>();
-let geocodeQueue: Promise<void> = Promise.resolve();
-let lastGeocodeStartedAt = 0;
-let suggestionQueue: Promise<void> = Promise.resolve();
-let lastSuggestionStartedAt = 0;
 
 function publicHeaders() {
   const webOrigin = envOrDefault("WEB_ORIGIN", "http://localhost:3000");
@@ -114,45 +110,32 @@ export function sampleRouteCoordinates(
   );
 }
 
-async function queuedGeocodeFetch(url: URL) {
-  let releaseQueue!: () => void;
-  const previous = geocodeQueue;
-  geocodeQueue = new Promise<void>((resolve) => {
-    releaseQueue = resolve;
-  });
-  await previous;
-  const waitMs = Math.max(0, 1100 - (Date.now() - lastGeocodeStartedAt));
-  if (waitMs > 0) await new Promise((resolve) => setTimeout(resolve, waitMs));
-  lastGeocodeStartedAt = Date.now();
-  try {
-    return await fetch(url, {
-      headers: publicHeaders(),
-      signal: AbortSignal.timeout(15_000),
+function createQueuedFetch(minIntervalMs: number, timeoutMs: number) {
+  let queue: Promise<void> = Promise.resolve();
+  let lastStartedAt = 0;
+  return async (url: URL) => {
+    let releaseQueue!: () => void;
+    const previous = queue;
+    queue = new Promise<void>((resolve) => {
+      releaseQueue = resolve;
     });
-  } finally {
-    releaseQueue();
-  }
+    await previous;
+    const waitMs = Math.max(0, minIntervalMs - (Date.now() - lastStartedAt));
+    if (waitMs > 0) await new Promise((resolve) => setTimeout(resolve, waitMs));
+    lastStartedAt = Date.now();
+    try {
+      return await fetch(url, {
+        headers: publicHeaders(),
+        signal: AbortSignal.timeout(timeoutMs),
+      });
+    } finally {
+      releaseQueue();
+    }
+  };
 }
 
-async function queuedSuggestionFetch(url: URL) {
-  let releaseQueue!: () => void;
-  const previous = suggestionQueue;
-  suggestionQueue = new Promise<void>((resolve) => {
-    releaseQueue = resolve;
-  });
-  await previous;
-  const waitMs = Math.max(0, 250 - (Date.now() - lastSuggestionStartedAt));
-  if (waitMs > 0) await new Promise((resolve) => setTimeout(resolve, waitMs));
-  lastSuggestionStartedAt = Date.now();
-  try {
-    return await fetch(url, {
-      headers: publicHeaders(),
-      signal: AbortSignal.timeout(10_000),
-    });
-  } finally {
-    releaseQueue();
-  }
-}
+const queuedGeocodeFetch = createQueuedFetch(1100, 15_000);
+const queuedSuggestionFetch = createQueuedFetch(250, 10_000);
 
 async function geocode(query: string): Promise<Place> {
   const cacheKey = query.trim().toLocaleLowerCase();
@@ -330,9 +313,8 @@ export class TravelSearchService {
     };
   }
 
-  async suggestPlaces(userId: string, query: string) {
-    const normalized = query.trim().toLocaleLowerCase();
-    const cacheKey = `${userId}:${normalized}`;
+  async suggestPlaces(_userId: string, query: string) {
+    const cacheKey = query.trim().toLocaleLowerCase();
     const cached = suggestionCache.get(cacheKey);
     if (cached) return { suggestions: cached };
 

@@ -9,9 +9,8 @@ function maxObjectBytes(): number {
   return Number.isFinite(parsed) && parsed > 0 ? parsed : DEFAULT_MAX_OBJECT_BYTES;
 }
 
-export class ObjectStorage {
-  private readonly bucket = envOrDefault("S3_BUCKET", "geostats-imports");
-  private readonly client = new S3Client({
+export function createS3Client(): S3Client {
+  return new S3Client({
     endpoint: envOrDefault("S3_ENDPOINT", "http://localhost:9000"),
     region: envOrDefault("S3_REGION", "us-east-1"),
     forcePathStyle: (process.env.S3_FORCE_PATH_STYLE ?? "true") === "true",
@@ -20,6 +19,11 @@ export class ObjectStorage {
       secretAccessKey: requiredEnv("S3_SECRET_ACCESS_KEY")
     }
   });
+}
+
+export class ObjectStorage {
+  private readonly bucket = envOrDefault("S3_BUCKET", "geostats-imports");
+  private readonly client = createS3Client();
 
   async getObject(key: string): Promise<Buffer> {
     const response = await this.client.send(new GetObjectCommand({ Bucket: this.bucket, Key: key }));

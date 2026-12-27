@@ -26,7 +26,7 @@ const countryCodeCache = new Map<string, Promise<string | null>>();
 const countryFlagCodeCache = new Map<string, Promise<string | null>>();
 const boundarySupportCache = new Map<string, Promise<boolean>>();
 
-const countryConfig: ScratchBoundaryConfig = {
+export const countryConfig: ScratchBoundaryConfig = {
   source: COUNTRY_GEOJSON_URL,
   propertyName: "name",
   center: [11, 24],

@@ -16,7 +16,6 @@ function createMockResponse() {
   const headers = new Map<string, string>();
   let statusCode = 200;
   let body: unknown = undefined;
-  let ended = false;
 
   const response = {
     setHeader(name: string, value: string) {
@@ -28,11 +27,9 @@ function createMockResponse() {
     },
     json(payload: unknown) {
       body = payload;
-      ended = true;
       return response;
     },
     end() {
-      ended = true;
       return response;
     },
   };
@@ -42,22 +39,22 @@ function createMockResponse() {
     headers,
     getStatus: () => statusCode,
     getBody: () => body,
-    isEnded: () => ended,
   };
 }
 
 test("WorldTravelerService resolves, deduplicates, and sorts visited countries with a stable revision", async () => {
+  const rows: Array<{ country: string | null }> = [
+    { country: "Sweden" },
+    { country: "Türkiye" },
+    { country: "Turkey" },
+    { country: "Vatican City State" },
+    { country: "Unknown" },
+    { country: "   " },
+    { country: null },
+    { country: "Norway" },
+  ];
   const prisma = {
-    $queryRaw: async () => [
-      { country: "Sweden" },
-      { country: "Türkiye" },
-      { country: "Turkey" },
-      { country: "Vatican City State" },
-      { country: "Unknown" },
-      { country: "   " },
-      { country: null },
-      { country: "Norway" },
-    ],
+    $queryRaw: async () => rows,
   } as any;
 
   const service = new WorldTravelerService(prisma);
@@ -67,9 +64,10 @@ test("WorldTravelerService resolves, deduplicates, and sorts visited countries w
   assert.equal(result.revision, computeVisitedCountriesRevision(["NO", "SE", "TR", "VA"]));
 
   // Additional finds in the same countries keep the exact same revision.
-  const sameRevision = computeVisitedCountriesRevision(["NO", "SE", "TR", "VA"]);
+  rows.push({ country: "Sweden" });
+  const afterSameCountryFind = await service.getVisitedCountries("user-1");
   const nextRevision = computeVisitedCountriesRevision(["DE", "NO", "SE", "TR", "VA"]);
-  assert.equal(result.revision, sameRevision);
+  assert.equal(afterSameCountryFind.revision, result.revision);
   assert.notEqual(result.revision, nextRevision);
 });
 

@@ -7,7 +7,7 @@ import { updatePending, type PendingQuery } from "../../lib/pending-queries";
 import { libraryUpdateKey } from "../../lib/library-updates";
 import Link from "next/link";
 import {
-  MAX_TRAVEL_DIRECTIONS_STOPS, moveTravelStop, normalizeAccountTravelPlan, normalizeTravelPlan, travelPlanDirectionsUrl,
+  MAX_TRAVEL_DIRECTIONS_STOPS, moveTravelStop, mysteryFinalCoordinate, normalizeAccountTravelPlan, normalizeTravelPlan, travelPlanDirectionsUrl,
   travelPlanGpx, type AccountTravelPlan, type TravelPlace, type TravelPlan
 } from "@geostats/shared";
 import { FormEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -18,7 +18,6 @@ import { API_URL, ApiError, apiFetch, getApiSessionEpoch, subscribeStatsSummaryC
 import { normalizeMysteryArea } from "../../lib/mystery-area";
 import { createTravelSessionBoundary, hasLegacyTravelPlans, keepTravelSessionAfterNetworkFailure, readTravelStorage, type TravelSession } from "../../lib/travel-storage";
 import {
-  finalTravelCoordinate,
   newerTravelAssignment,
   normalizedTripName,
   reconcileStaleTravelAssignment,
@@ -642,7 +641,7 @@ function TravelWorkspace({ session }: { session: TravelSession }) {
       if (!await confirmSession()) return;
       const mysteryCaches = caches.flatMap((cache) => {
         if (cache.status === "archived") return [];
-        const coordinate = finalTravelCoordinate(cache);
+        const coordinate = mysteryFinalCoordinate(cache.attempts);
         return coordinate ? [{
           id: cache.id,
           gcCode: cache.gcCode,
@@ -839,7 +838,7 @@ function TravelWorkspace({ session }: { session: TravelSession }) {
     const normalized = query.trim().toLocaleLowerCase();
     return caches.filter((cache) => {
       if (cache.status === "archived") return false;
-      const isReady = Boolean(finalTravelCoordinate(cache));
+      const isReady = Boolean(mysteryFinalCoordinate(cache.attempts));
       const matchesFilter = filter === "all" || (filter === "ready" ? isReady : !isReady);
       const matchesQuery = !normalized || [cache.gcCode, cache.name, locationLabel(cache), cache.trip]
         .filter(Boolean)
@@ -852,9 +851,8 @@ function TravelWorkspace({ session }: { session: TravelSession }) {
 
   const groups = useMemo(() => travelGroups(visibleCaches), [visibleCaches]);
   const activeCaches = useMemo(() => caches.filter((cache) => cache.status !== "archived"), [caches]);
-  const assignedCaches = activeCaches.filter((cache) => normalizedTripName(cache.trip));
   const unassignedCaches = visibleCaches.filter((cache) => !normalizedTripName(cache.trip));
-  const readyCount = activeCaches.filter((cache) => finalTravelCoordinate(cache)).length;
+  const readyCount = activeCaches.filter((cache) => mysteryFinalCoordinate(cache.attempts)).length;
   const tripCount = travelGroups(activeCaches).length;
   const savedCacheCount = savedPlans.reduce((total, plan) => total + plan.caches.length, 0);
   const archivedInEditedTrip = useMemo(() => {
@@ -1149,7 +1147,7 @@ function TravelWorkspace({ session }: { session: TravelSession }) {
         {!ready ? <div className="travel-empty"><Navigation size={30} /><p>Loading trips…</p></div> : (
           <div className="travel-route-grid">
             {groups.map(([group, groupCaches]) => {
-              const readyInGroup = groupCaches.filter((cache) => finalTravelCoordinate(cache)).length;
+              const readyInGroup = groupCaches.filter((cache) => mysteryFinalCoordinate(cache.attempts)).length;
               const directionsUrl = travelDirectionsUrl(groupCaches);
               return (
                 <article className="travel-route-card" key={group}>
@@ -1163,7 +1161,7 @@ function TravelWorkspace({ session }: { session: TravelSession }) {
                   </header>
                   <div className="travel-cache-list">
                     {groupCaches.map((cache) => {
-                      const coordinate = finalTravelCoordinate(cache);
+                      const coordinate = mysteryFinalCoordinate(cache.attempts);
                       return (
                         <Link href={`/mysteries?cache=${encodeURIComponent(cache.id)}`} className="travel-cache-row" key={cache.id}>
                           <span className={`attempt-state ${coordinate ? "correct" : "unchecked"}`}>{coordinate ? <Check size={15} /> : <CircleDot size={15} />}</span>
@@ -1182,7 +1180,7 @@ function TravelWorkspace({ session }: { session: TravelSession }) {
                 <header><span><MapPin size={17} /><strong>Unassigned</strong><small>{unassignedCaches.length} caches</small></span><button className="travel-add-link" type="button" onClick={openNewTrip}><Plus size={14} /> Make a trip</button></header>
                 <div className="travel-cache-list">
                   {unassignedCaches.map((cache) => {
-                    const coordinate = finalTravelCoordinate(cache);
+                    const coordinate = mysteryFinalCoordinate(cache.attempts);
                     return <Link href={`/mysteries?cache=${encodeURIComponent(cache.id)}`} className="travel-cache-row" key={cache.id}><span className={`attempt-state ${coordinate ? "correct" : "unchecked"}`}>{coordinate ? <Check size={15} /> : <CircleDot size={15} />}</span><span><small>{cache.gcCode} · {locationLabel(cache) || "No location"}</small><strong>{cache.name}</strong></span><em>{coordinate ? "Ready to assign" : "Needs solution"}</em></Link>;
                   })}
                 </div>
@@ -1203,7 +1201,7 @@ function TravelWorkspace({ session }: { session: TravelSession }) {
             <fieldset className="travel-cache-picker">
               <legend>Choose caches</legend>
               {activeCaches.map((cache) => {
-                const coordinate = finalTravelCoordinate(cache);
+                const coordinate = mysteryFinalCoordinate(cache.attempts);
                 const currentTrip = normalizedTripName(cache.trip);
                 return <label key={cache.id}><input type="checkbox" checked={selectedCacheIds.has(cache.id)} onChange={() => toggleSelected(cache.id)} /><span className={`attempt-state ${coordinate ? "correct" : "unchecked"}`}>{coordinate ? <Check size={14} /> : <CircleDot size={14} />}</span><span><strong>{cache.gcCode} · {cache.name}</strong><small>{locationLabel(cache) || "No location"}{currentTrip && currentTrip !== editingTrip ? ` · Currently in ${currentTrip}` : ""}</small></span></label>;
               })}

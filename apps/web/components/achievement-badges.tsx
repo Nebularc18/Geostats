@@ -48,7 +48,7 @@ import {
   type LucideIcon
 } from "lucide-react";
 import { BadgeEmblem } from "./badge-emblem";
-import { apiFetch, getStatsSummary } from "../lib/api";
+import { apiFetch } from "../lib/api";
 
 type CountBucket = { key: string; count: number };
 type PercentBucket = CountBucket & { percent: number };
@@ -94,7 +94,6 @@ type BadgeDefinition = {
   current: number | null;
   thresholds: number[];
   icon: LucideIcon;
-  lowerIsBetter?: boolean;
 };
 
 type CountryBadge = {
@@ -107,7 +106,6 @@ type CountryBadge = {
 };
 
 type BadgeSortMode = "level" | "alpha";
-const isDevelopment = process.env.NODE_ENV === "development";
 const tiers = ["Bronze", "Silver", "Gold", "Platinum", "Ruby", "Sapphire", "Emerald", "Diamond"];
 const tierClasses = ["bronze", "silver", "gold", "platinum", "ruby", "sapphire", "emerald", "diamond"];
 const countryRegionPercentThresholds = [1, 15, 20, 30, 40, 50, 75, 100];
@@ -483,13 +481,12 @@ function buildBadges(stats: StatsSummary | null): BadgeDefinition[] {
   ];
 }
 
-function achievedIndex(badge: { current: number | null; thresholds: number[]; lowerIsBetter?: boolean }) {
+function achievedIndex(badge: { current: number | null; thresholds: number[] }) {
   if (badge.current == null) {
     return -1;
   }
   return badge.thresholds.reduce((latest, threshold, index) => {
-    const achieved = badge.lowerIsBetter ? badge.current! <= threshold : badge.current! >= threshold;
-    return achieved ? index : latest;
+    return badge.current! >= threshold ? index : latest;
   }, -1);
 }
 
@@ -505,7 +502,7 @@ function remainingLabel(badge: BadgeDefinition, index: number) {
   if (next == null) {
     return "Done";
   }
-  const remaining = badge.lowerIsBetter ? Math.max(0, badge.current - next) : Math.max(0, next - badge.current);
+  const remaining = Math.max(0, next - badge.current);
   return String(Math.ceil(remaining));
 }
 
@@ -527,7 +524,7 @@ function buildCountryBadges(entries: ServerCountryBadge[] | undefined): CountryB
     .sort((a, b) => b.current - a.current || a.name.localeCompare(b.name));
 }
 
-function sortByMode<T extends { current: number | null; thresholds: number[]; lowerIsBetter?: boolean }>(
+function sortByMode<T extends { current: number | null; thresholds: number[] }>(
   items: T[],
   mode: BadgeSortMode,
   nameFor: (item: T) => string,
@@ -547,7 +544,7 @@ function sortByMode<T extends { current: number | null; thresholds: number[]; lo
 
     const aVal = a.current ?? -Infinity;
     const bVal = b.current ?? -Infinity;
-    const currentDiff = a.lowerIsBetter ? aVal - bVal : bVal - aVal;
+    const currentDiff = bVal - aVal;
     if (currentDiff !== 0) {
       return direction * currentDiff;
     }
@@ -556,7 +553,7 @@ function sortByMode<T extends { current: number | null; thresholds: number[]; lo
   });
 }
 
-function tierSummary(items: { current: number | null; thresholds: number[]; lowerIsBetter?: boolean }[]) {
+function tierSummary(items: { current: number | null; thresholds: number[] }[]) {
   const counts = new Map<string, number>();
   items.forEach((item) => {
     const index = achievedIndex(item);
@@ -570,54 +567,16 @@ function tierSummary(items: { current: number | null; thresholds: number[]; lowe
     .map((tier) => ({ tier, count: counts.get(tier) ?? 0 }));
 }
 
-export function AchievementBadges({
-  id,
-  stats: providedStats = null,
-  variant = "sidebar"
-}: {
-  id?: string;
-  stats?: StatsSummary | null;
-  variant?: "sidebar" | "dashboard";
-}) {
-  const [stats, setStats] = useState<StatsSummary | null>(providedStats);
+export function AchievementBadges({ stats }: { stats: StatsSummary }) {
   const [fetchedCountryBadges, setFetchedCountryBadges] = useState<ServerCountryBadge[] | null>(null);
   const [countryBadgesFetching, setCountryBadgesFetching] = useState(false);
   const [failedCountryFlags, setFailedCountryFlags] = useState<Set<string>>(() => new Set());
   const [discoveredTrackables, setDiscoveredTrackables] = useState<number | null>(null);
-  const [error, setError] = useState(false);
   const [sortMode, setSortMode] = useState<BadgeSortMode>("level");
   const [sortReversed, setSortReversed] = useState(false);
 
   useEffect(() => {
-    if (providedStats) {
-      setStats(providedStats);
-      return;
-    }
-
-    let active = true;
-    void getStatsSummary<StatsSummary>()
-      .then((data) => {
-        if (active) {
-          setStats(data.stats);
-        }
-      })
-      .catch(() => {
-        if (active) {
-          if (isDevelopment) {
-            setStats({});
-            setError(false);
-          } else {
-            setError(true);
-          }
-        }
-      });
-    return () => {
-      active = false;
-    };
-  }, [providedStats]);
-
-  useEffect(() => {
-    if (!stats || Array.isArray(stats.countryBadges) || stats.totalFinds == null) {
+    if (Array.isArray(stats.countryBadges) || stats.totalFinds == null) {
       setFetchedCountryBadges(null);
       setCountryBadgesFetching(false);
       return;
@@ -657,10 +616,10 @@ export function AchievementBadges({
     };
   }, []);
 
-  const resolvedCountryBadges = Array.isArray(stats?.countryBadges) ? stats.countryBadges : fetchedCountryBadges;
-  const countryBadgesLoading = stats === null || (countryBadgesFetching && resolvedCountryBadges === null);
+  const resolvedCountryBadges = Array.isArray(stats.countryBadges) ? stats.countryBadges : fetchedCountryBadges;
+  const countryBadgesLoading = countryBadgesFetching && resolvedCountryBadges === null;
   const badgeStats = useMemo(
-    () => (stats ? { ...stats, trackableCount: discoveredTrackables ?? stats.trackableCount ?? null } : stats),
+    () => ({ ...stats, trackableCount: discoveredTrackables ?? stats.trackableCount ?? null }),
     [discoveredTrackables, stats]
   );
   const badges = useMemo(() => buildBadges(badgeStats), [badgeStats]);
@@ -681,14 +640,9 @@ export function AchievementBadges({
   const countryTierSummary = tierSummary(countryBadges);
   const achievementTierSummary = tierSummary(badges);
 
-  if (error) {
-    return null;
-  }
-
   return (
     <section
-      id={id}
-      className={variant === "dashboard" ? "sidebar-badges dashboard-badges panel" : "sidebar-badges"}
+      className="sidebar-badges dashboard-badges panel"
       aria-label="Achievement badges"
     >
       <div className="sidebar-badges-heading">

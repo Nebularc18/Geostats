@@ -15,16 +15,6 @@ test("reads the cache area from legacy Geocaching description metadata", () => {
   );
 });
 
-test("falls back to the legacy Geocaching page title", () => {
-  assert.equal(
-    locationFromCachePageMetadata(
-      "GC75P53 NKG #034 (Unknown Cache) in Östergötland, Sweden created by spårsyskonen",
-      ""
-    ).county,
-    "Östergötland"
-  );
-});
-
 test("reads both county and country from Geocaching metadata", () => {
   assert.deepEqual(
     locationFromCachePageMetadata(

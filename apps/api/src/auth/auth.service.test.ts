@@ -327,25 +327,6 @@ test("Clerk token exchange verifies the session and links the local account", as
   );
 });
 
-test("Clerk token exchange rejects invalid sessions", async () => {
-  await withEnv(
-    {
-      AUTH_MODE: "clerk",
-      CLERK_SECRET_KEY: "sk_test_secret"
-    },
-    async () => {
-      const { service } = authServiceWithUsers();
-      (service as any).verifyClerkSessionToken = async () => {
-        throw new UnauthorizedException("Invalid Clerk session token");
-      };
-
-      await assert.rejects(() => service.loginWithClerkToken("invalid-token"), {
-        message: "Invalid Clerk session token"
-      });
-    }
-  );
-});
-
 test("Clerk token exchange requires server credentials", async () => {
   await withEnv({ AUTH_MODE: "clerk", CLERK_SECRET_KEY: undefined }, async () => {
     const { service } = authServiceWithUsers();

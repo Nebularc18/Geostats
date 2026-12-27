@@ -115,8 +115,8 @@ test("installed helper collects a requested list across pages and clears it afte
   visit("BMABC", "GCA");
   visit("BMABC", "GCA");
   visit("BMABC", "GCB");
-  action("read");
-  assert.deepEqual(JSON.parse(root.get("data-checker-answer")!), {
+  action("progress");
+  assert.deepEqual(JSON.parse(root.get("data-checker-answer")!).rows, {
     GCA: { gccode: "GCA" },
     GCB: { gccode: "GCB" },
   });

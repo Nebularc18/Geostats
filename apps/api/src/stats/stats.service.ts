@@ -38,7 +38,7 @@ type FtfFindRow = {
   };
 };
 
-function isPrismaError(error: unknown, code: string): boolean {
+export function isPrismaError(error: unknown, code: string): boolean {
   return error instanceof Prisma.PrismaClientKnownRequestError && error.code === code;
 }
 
@@ -307,9 +307,6 @@ export class StatsService {
       if (stats.statsVersion === STATS_VERSION && !needsHomeDistance && !maintenanceNeedsRefresh) {
         return { id: latest.id ?? null, stats };
       }
-
-      const rebuilt = await this.recalculateSnapshotForUser(userId, profile);
-      return rebuilt && typeof rebuilt === "object" && "stats" in rebuilt ? rebuilt : { id: null, stats: rebuilt };
     }
 
     const rebuilt = await this.recalculateSnapshotForUser(userId, profile);
@@ -1126,7 +1123,7 @@ export class StatsService {
           : null;
 
     return {
-      countries: countries.map((row) => row.country).filter((name): name is string => name != null),
+      countries: countries.map((row) => row.country),
       selectedCountry: cleanCountry,
       selectedRegion: cleanRegion,
       referenceRegions,

@@ -1,3 +1,5 @@
+import { record } from "./mystery-snapshot";
+
 export const MAX_TRAVEL_STOPS = 100;
 export const MAX_TRAVEL_DIRECTIONS_STOPS = 8;
 
@@ -23,10 +25,6 @@ export type TravelPlan = {
 };
 
 export type AccountTravelPlan = TravelPlan & { version: number };
-
-function record(value: unknown) {
-  return value && typeof value === "object" && !Array.isArray(value) ? value as Record<string, unknown> : null;
-}
 
 function boundedText(value: unknown, max: number) {
   return typeof value === "string" && value.trim().length > 0 && value.trim().length <= max ? value.trim() : null;

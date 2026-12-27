@@ -1,7 +1,6 @@
 import { Module } from "@nestjs/common";
 import { AuthModule } from "../auth/auth.module";
 import { AdminGuard } from "../admin/admin.guard";
-import { PrismaService } from "../common/prisma.service";
 import { StatsModule } from "../stats/stats.module";
 import {
   CollectorController,
@@ -14,7 +13,6 @@ import { GsakImportService } from "./gsak-import.service";
   imports: [AuthModule, StatsModule],
   controllers: [CollectorController, CollectorTokenController],
   providers: [
-    PrismaService,
     CollectorTokenAuthService,
     GsakImportService,
     AdminGuard,

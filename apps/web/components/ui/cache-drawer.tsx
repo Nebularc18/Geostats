@@ -50,7 +50,6 @@ function CacheDrawerContent({ gcCode, onClose }: { gcCode: string; onClose: () =
   const [copied, setCopied] = useState(false);
 
   useEffect(() => {
-    if (!gcCode) return;
     let active = true;
     setLoading(true);
     setError(null);
@@ -66,7 +65,7 @@ function CacheDrawerContent({ gcCode, onClose }: { gcCode: string; onClose: () =
 
   async function copyCoords() {
     if (lat == null || lon == null) return;
-    const ok = await copyText(formatCoordinateDdm(lat, lon)).catch(() => false);
+    const ok = await copyText(formatCoordinateDdm(lat, lon));
     if (!ok) return;
     setCopied(true);
     window.setTimeout(() => setCopied(false), 1400);

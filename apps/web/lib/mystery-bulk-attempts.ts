@@ -1,5 +1,4 @@
-import { parseCsvRows, parseCoordinate } from "@geostats/shared";
-import { coordinateIdentityKey } from "./mystery-cache-merge.ts";
+import { coordinateIdentityKey, parseCsvRows, parseCoordinate } from "@geostats/shared";
 
 export type BulkFailedAttempt =
   | { kind: "coordinate"; latitude: number; longitude: number }

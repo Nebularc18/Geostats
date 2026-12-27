@@ -808,10 +808,7 @@ export class AdminService {
 
     const snapshot = await this.stats.buildSnapshotForUser(user.id);
     await this.stats.replaceSnapshotForUser(user.id, snapshot);
-    const totalFinds =
-      typeof snapshot === "object" && snapshot && "totalFinds" in snapshot
-        ? Number(snapshot.totalFinds)
-        : null;
+    const totalFinds = snapshot.totalFinds;
     await this.recordActivity(admin, "STATS_REBUILT", "user", user.id, {
       username: user.username,
       totalFinds,

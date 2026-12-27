@@ -9,7 +9,7 @@ import {
   stableJsonStringify,
   type MergeableMysteryAttempt,
   type MergeableMysteryCache
-} from "./mystery-cache-merge.ts";
+} from "@geostats/shared";
 
 test("compares snapshots by JSON content instead of property insertion order", () => {
   const first = {

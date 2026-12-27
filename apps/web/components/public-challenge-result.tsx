@@ -4,9 +4,9 @@ import { useEffect, useState } from "react";
 import { Check, X } from "lucide-react";
 import { API_URL } from "../lib/api";
 import { CalendarGrid, type CalendarGridData } from "./calendar-grid";
+import { EvidenceList, type ChallengeEvidence as Evidence } from "./evidence-list";
 import { formatCacherDateTime } from "../lib/format-time";
 
-type Evidence = { date: string; gcCode: string; name: string };
 type PublicResult = {
   checker: { name: string; gcCode: string | null; description: string | null };
   username: string;
@@ -122,39 +122,5 @@ export function PublicChallengeResult({ path }: { path: string }) {
         </section>
       )}
     </main>
-  );
-}
-
-function EvidenceList({
-  evidence,
-  limited,
-}: {
-  evidence: Evidence[];
-  limited: boolean;
-}) {
-  if (!evidence.length) return null;
-  return (
-    <details className="challenge-evidence">
-      <summary>
-        View supporting finds ({evidence.length}
-        {limited ? "+" : ""})
-      </summary>
-      <div>
-        {evidence.map((row, index) => (
-          <p key={`${row.gcCode}-${row.date}-${index}`}>
-            <time>{row.date}</time>
-            <a
-              href={`https://coord.info/${row.gcCode}`}
-              target="_blank"
-              rel="noreferrer"
-            >
-              {row.gcCode}
-            </a>
-            <span>{row.name}</span>
-          </p>
-        ))}
-      </div>
-      {limited && <small>Showing the first 500 supporting finds.</small>}
-    </details>
   );
 }

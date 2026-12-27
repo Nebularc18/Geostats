@@ -9,14 +9,14 @@ export const PROFILE_SVG_CONTENT_SECURITY_POLICY = "default-src 'none'; sandbox;
 
 const monthLabels = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 const ratingValues = ["1", "1.5", "2", "2.5", "3", "3.5", "4", "4.5", "5"];
-const continentViews: Record<string, { center: [number, number]; zoom: number; order: number }> = {
-  Africa: { center: [19, 2], zoom: 2.25, order: 1 },
-  Antarctica: { center: [0, -82], zoom: 1.45, order: 7 },
-  Asia: { center: [89, 34], zoom: 1.9, order: 3 },
-  Europe: { center: [16, 54], zoom: 2.75, order: 2 },
-  "North America": { center: [-101, 46], zoom: 2.1, order: 4 },
-  Oceania: { center: [139, -24], zoom: 2.4, order: 6 },
-  "South America": { center: [-60, -18], zoom: 2.3, order: 5 }
+const continentOrder: Record<string, number> = {
+  Africa: 1,
+  Antarctica: 7,
+  Asia: 3,
+  Europe: 2,
+  "North America": 4,
+  Oceania: 6,
+  "South America": 5
 };
 const countryContinentGroups: Record<string, string[]> = {
   Africa: [
@@ -166,21 +166,21 @@ function gsakMapColor(count: number) {
   return "#f7f1d0";
 }
 
-function staticMapLegend() {
-  const steps = [
-    ["#fff1a8", "1"],
-    ["#a7e163", "2-9"],
-    ["#41c86a", "10-24"],
-    ["#22b8a6", "25-49"],
-    ["#1693c7", "50-74"],
-    ["#2563eb", "75-99"],
-    ["#7c3aed", "100-249"],
-    ["#db2777", "250-499"],
-    ["#ea580c", "500-999"],
-    ["#b91c1c", "1000+"]
-  ];
+const GSAK_MAP_LEGEND_STEPS: ReadonlyArray<readonly [string, string]> = [
+  ["#fff1a8", "1"],
+  ["#a7e163", "2-9"],
+  ["#41c86a", "10-24"],
+  ["#22b8a6", "25-49"],
+  ["#1693c7", "50-74"],
+  ["#2563eb", "75-99"],
+  ["#7c3aed", "100-249"],
+  ["#db2777", "250-499"],
+  ["#ea580c", "500-999"],
+  ["#b91c1c", "1000+"]
+];
 
-  return steps
+function staticMapLegend() {
+  return GSAK_MAP_LEGEND_STEPS
     .map(([color, label], index) => {
       const x = 18 + index * 72;
       return `<rect x="${x}" y="428" width="12" height="12" fill="${color}" stroke="#333" stroke-width="0.5"/><text x="${x + 16}" y="438" font-size="10" fill="#111">${label}</text>`;
@@ -226,20 +226,8 @@ export function renderPublicScratchMapSvg(
 }
 
 function mapLegend() {
-  const steps = [
-    ["#fff1a8", "1"],
-    ["#a7e163", "2-9"],
-    ["#41c86a", "10-24"],
-    ["#22b8a6", "25-49"],
-    ["#1693c7", "50-74"],
-    ["#2563eb", "75-99"],
-    ["#7c3aed", "100-249"],
-    ["#db2777", "250-499"],
-    ["#ea580c", "500-999"],
-    ["#b91c1c", "1000+"]
-  ];
   return `<div class="gsak-map-legend">
-    ${steps.map(([color, label]) => `<span><i style="background:${color};"></i>${label}</span>`).join("")}
+    ${GSAK_MAP_LEGEND_STEPS.map(([color, label]) => `<span><i style="background:${color};"></i>${label}</span>`).join("")}
   </div>`;
 }
 
@@ -268,7 +256,7 @@ function gsakMapsTab(username: string, stats: any, mapImageUrl = "/public/profil
     countriesByContinent.set(continent, [...(countriesByContinent.get(continent) ?? []), country]);
   }
   const continentPanels = [...countriesByContinent.entries()]
-    .sort(([left], [right]) => (continentViews[left]?.order ?? 99) - (continentViews[right]?.order ?? 99))
+    .sort(([left], [right]) => (continentOrder[left] ?? 99) - (continentOrder[right] ?? 99))
     .map(([continent, continentCountries]) => {
       const totalFinds = continentCountries.reduce((sum, country) => sum + country.count, 0);
       const max = Math.max(0, ...continentCountries.map((country) => country.count));

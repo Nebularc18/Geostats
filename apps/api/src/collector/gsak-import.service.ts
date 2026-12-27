@@ -146,11 +146,8 @@ function logDate(row: CsvRecord): Date {
 }
 
 function gcCode(value: unknown): string {
-  const normalized = String(value ?? "")
-    .trim()
-    .toUpperCase();
-  if (!/^GC[A-Z0-9]+$/.test(normalized))
-    throw new BadRequestException("Invalid GSAK GC code");
+  const normalized = normalizedGcCode(value);
+  if (!normalized) throw new BadRequestException("Invalid GSAK GC code");
   return normalized;
 }
 
@@ -159,6 +156,18 @@ function normalizedGcCode(value: unknown): string | null {
     .trim()
     .toUpperCase();
   return /^GC[A-Z0-9]+$/.test(normalized) ? normalized : null;
+}
+
+function parsePageWindow(skipInput: unknown, takeInput: unknown) {
+  const parsedSkip = Number(skipInput);
+  const parsedTake = Number(takeInput);
+  const skip =
+    Number.isSafeInteger(parsedSkip) && parsedSkip >= 0 ? parsedSkip : 0;
+  const take =
+    Number.isSafeInteger(parsedTake) && parsedTake > 0
+      ? Math.min(parsedTake, 500)
+      : 500;
+  return { skip, take };
 }
 
 function cacheRow(row: CsvRecord): CacheRow {
@@ -444,14 +453,7 @@ export class GsakImportService {
    * GSAK connector requests these codes in pages before loading them.
    */
   async adminMissingCacheCodes(skipInput: unknown, takeInput: unknown) {
-    const parsedSkip = Number(skipInput);
-    const parsedTake = Number(takeInput);
-    const skip =
-      Number.isSafeInteger(parsedSkip) && parsedSkip >= 0 ? parsedSkip : 0;
-    const take =
-      Number.isSafeInteger(parsedTake) && parsedTake > 0
-        ? Math.min(parsedTake, 500)
-        : 500;
+    const { skip, take } = parsePageWindow(skipInput, takeInput);
     const missing = await this.missingCacheCodeList();
     const start = Math.min(skip, missing.length);
     return {
@@ -549,14 +551,7 @@ export class GsakImportService {
     skipInput: unknown,
     takeInput: unknown,
   ) {
-    const parsedSkip = Number(skipInput);
-    const parsedTake = Number(takeInput);
-    const skip =
-      Number.isSafeInteger(parsedSkip) && parsedSkip >= 0 ? parsedSkip : 0;
-    const take =
-      Number.isSafeInteger(parsedTake) && parsedTake > 0
-        ? Math.min(parsedTake, 500)
-        : 500;
+    const { skip, take } = parsePageWindow(skipInput, takeInput);
     const [countRows, codeRows] = await Promise.all([
       this.prisma.$queryRaw<Array<{ count: bigint | number }>>(Prisma.sql`
         SELECT COUNT(DISTINCT COALESCE(l.gc_code, c.gc_code)) AS count

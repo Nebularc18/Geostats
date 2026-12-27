@@ -3,16 +3,22 @@
 import { ChangeEvent, FormEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   DEFAULT_MYSTERY_AI_CHECKER_MODE,
+  fieldMergeDecision,
+  formatMysteryCoordinate as formatCoordinate,
   isSafeMysteryAttempt,
   isSafeMysterySnapshot,
   latestMysterySolution,
   MAX_MYSTERY_SNAPSHOT_BYTES,
+  mergeMysteryAttempts,
+  mergeMysteryCaches,
   MYSTERY_AI_CHECKER_MODE_OPTIONS,
   mysterySnapshotByteLength,
   normalizeMysteryAiCheckerMode,
   normalizeMysteryListing,
   parseCoordinate,
+  stableJsonStringify,
   type MysteryAiCheckerMode,
+  type MysteryCacheMergeOptions,
   type MysteryListing as MysteryListingData
 } from "@geostats/shared";
 import { MysteryListing } from "./mystery-listing";
@@ -42,14 +48,6 @@ import { AppShell } from "../../components/app-shell";
 import { MysteryHelperUpdateBanner } from "../../components/mystery-helper-update-banner";
 import { MysteryToolkit } from "../../components/mystery-toolkit";
 import { API_URL, ApiError, apiFetch, getApiSessionEpoch, subscribeStatsSummaryCache } from "../../lib/api";
-import {
-  fieldMergeDecision,
-  formatMysteryCoordinate as formatCoordinate,
-  mergeMysteryAttempts,
-  mergeMysteryCaches,
-  stableJsonStringify,
-  type MysteryCacheMergeOptions
-} from "../../lib/mystery-cache-merge";
 import {
   buildMysteryAiPrompt,
   MYSTERY_AI_CHECKER_MODE_STORAGE_KEY
@@ -120,12 +118,6 @@ const MYSTERY_LIST_SORTS: Array<{ value: MysteryListSort; label: string }> = [
 const MYSTERY_LIST_SORT_STORAGE_KEY = "geostats:mysteries:list-sort";
 
 function normalizeAddedAt(value: unknown) {
-  if (typeof value !== "string" || !value) return undefined;
-  const time = Date.parse(value);
-  return Number.isFinite(time) ? new Date(time).toISOString() : undefined;
-}
-
-function normalizeStatusUpdatedAt(value: unknown) {
   if (typeof value !== "string" || !value) return undefined;
   const time = Date.parse(value);
   return Number.isFinite(time) ? new Date(time).toISOString() : undefined;
@@ -346,10 +338,6 @@ function solvedCoordinateForAttempt(attempt: CoordinateAttempt): SolvedCoordinat
   return coordinate ? { attempt, ...coordinate } : null;
 }
 
-function finalCoordinate(cache: MysteryCache) {
-  return latestMysterySolution(cache.attempts);
-}
-
 function attemptKind(attempt: CoordinateAttempt): AttemptKind {
   return attempt.kind === "keyword" || attempt.kind === "approach" ? attempt.kind : "coordinate";
 }
@@ -438,7 +426,7 @@ function verifiedStoredShares(caches: MysteryCache[], mergeOptions?: MysteryCach
         ? cache.name.replace(/(?:\s*\(device edits\))+$/gi, "").trim()
         : "",
       status: cache.status === "solving" || cache.status === "solved" || cache.status === "planned" || cache.status === "archived" ? cache.status : "solving",
-      statusUpdatedAt: normalizeStatusUpdatedAt(cache.statusUpdatedAt),
+      statusUpdatedAt: normalizeAddedAt(cache.statusUpdatedAt),
       notes: typeof cache.notes === "string" ? cache.notes : "",
       fieldNotes: typeof cache.fieldNotes === "string" ? cache.fieldNotes : "",
       area: normalizeMysteryArea(cache.area),
@@ -712,7 +700,6 @@ function MysteryWorkspace({ session, onAuthRejected }: {
   const snapshotRevisions = useRef(new Map<string, number>());
   const pendingSyncReceipts = useRef(new Map<string, PendingMysterySync>());
   const syncMetadata = useRef(new Map<string, MysterySyncMetadata>());
-  const shareMutationRevisions = useRef(new Map<string, number>());
   const deletedCacheIds = useRef(new Set<string>());
   const deletionChannel = useRef<BroadcastChannel | null>(null);
   const syncRetryCount = useRef(0);
@@ -831,7 +818,6 @@ function MysteryWorkspace({ session, onAuthRejected }: {
     serverSnapshots.current.clear();
     snapshotRevisions.current.clear();
     syncMetadata.current.clear();
-    shareMutationRevisions.current.clear();
     deletedCacheIds.current.clear();
     persistedCaches.current = [];
     setPersistedForSync(null);
@@ -1080,7 +1066,6 @@ function MysteryWorkspace({ session, onAuthRejected }: {
             serverSnapshots.current.delete(currentCache.id);
             snapshotRevisions.current.delete(currentCache.id);
             syncMetadata.current.delete(currentCache.id);
-            shareMutationRevisions.current.delete(currentCache.id);
             const merged = verifiedStoredShares([
               serverCache,
               { ...currentCache, id: serverCache.id, sharedWith: serverCache.sharedWith }
@@ -1383,7 +1368,7 @@ function MysteryWorkspace({ session, onAuthRejected }: {
   const matchingPlannedAttempts = matchingAttempts.filter((attempt) => attempt.state === "planned");
   const syncableCaches = useMemo(() => caches.flatMap((cache) => {
     if (cache.status !== "solved") return [];
-    const solved = finalCoordinate(cache);
+    const solved = latestMysterySolution(cache.attempts);
     return solved && !solved.attempt.geocachingSyncedAt ? [{ cache, ...solved }] : [];
   }), [caches]);
   const fieldNotesToSync = caches.filter((cache) =>
@@ -1497,10 +1482,6 @@ function MysteryWorkspace({ session, onAuthRejected }: {
     return revision;
   }
 
-  function rememberShareMutation(cacheId: string) {
-    shareMutationRevisions.current.set(cacheId, (shareMutationRevisions.current.get(cacheId) ?? 0) + 1);
-  }
-
   function addAttempt(event: FormEvent) {
     event.preventDefault();
     if (!selected) return;
@@ -1577,7 +1558,7 @@ function MysteryWorkspace({ session, onAuthRejected }: {
       cache.status === "solved" &&
       attempt.state === "correct" &&
       !attempt.geocachingSyncedAt &&
-      finalCoordinate(cache)?.attempt.id === attempt.id
+      latestMysterySolution(cache.attempts)?.attempt.id === attempt.id
     );
     if (!eligible.length) {
       setNotice("Only solved, unsynced caches can be synced");
@@ -2012,7 +1993,6 @@ function MysteryWorkspace({ session, onAuthRejected }: {
       });
       if (!session.isCurrent()) return;
       rememberSnapshotRevision(selected.id, revision);
-      rememberShareMutation(selected.id);
       setCaches((current) => current.map((cache) =>
         cache.id === selected.id && !cache.sharedWith.some((person) => person.id === recipient.id)
           ? { ...cache, sharedWith: [...cache.sharedWith, recipient] }
@@ -2033,7 +2013,6 @@ function MysteryWorkspace({ session, onAuthRejected }: {
     try {
       await request(`/mysteries/${encodeURIComponent(selected.id)}/shares/${encodeURIComponent(user.id)}`, { method: "DELETE" });
       if (!session.isCurrent()) return;
-      rememberShareMutation(selected.id);
       setCaches((current) => current.map((cache) =>
         cache.id === selected.id
           ? { ...cache, sharedWith: cache.sharedWith.filter((item) => item.id !== user.id) }
@@ -2112,7 +2091,7 @@ function MysteryWorkspace({ session, onAuthRejected }: {
   function exportGpx() {
     const solved = caches.flatMap((cache) => {
       if (cache.status === "archived") return [];
-      const final = finalCoordinate(cache);
+      const final = latestMysterySolution(cache.attempts);
       return final ? [{ cache, final }] : [];
     });
     const points = solved
@@ -2193,7 +2172,7 @@ function MysteryWorkspace({ session, onAuthRejected }: {
 
       <details className="panel outing" onToggle={e=>{if(e.currentTarget.open)void request<string[]>("/field/found-mysteries").then(rows=>setBoardFound(Array.isArray(rows)?rows:[])).catch(()=>setNotice("Unable to check imported finds."))}}><summary>Solving board</summary>
         <div className="outing-grid">{["Unstarted","Investigating","Partially solved","Solved","Planned","Found","Archived"].map(stage=><article key={stage}><h3>{stage}</h3>
-        {filteredCaches.filter(c=>(boardFound.includes(c.gcCode)?"Found":c.status==="archived"?"Archived":c.status==="planned"?"Planned":finalCoordinate(c)||c.status==="solved"?"Solved":c.clues.length?"Partially solved":c.attempts.length||c.notes?"Investigating":"Unstarted")===stage).map(c=><p key={c.id}><button className="text-button" onClick={()=>setSelectedId(c.id)}>{c.name}</button></p>)}</article>)}</div>
+        {filteredCaches.filter(c=>(boardFound.includes(c.gcCode)?"Found":c.status==="archived"?"Archived":c.status==="planned"?"Planned":latestMysterySolution(c.attempts)||c.status==="solved"?"Solved":c.clues.length?"Partially solved":c.attempts.length||c.notes?"Investigating":"Unstarted")===stage).map(c=><p key={c.id}><button className="text-button" onClick={()=>setSelectedId(c.id)}>{c.name}</button></p>)}</article>)}</div>
       </details>
       <details className="panel mystery-code-import">
         <summary>Add with a GC code</summary>
@@ -2237,7 +2216,7 @@ function MysteryWorkspace({ session, onAuthRejected }: {
               <div className="mystery-cache-group">
                 <p>Mystery caches<span>{filteredCaches.length}</span></p>
                 {filteredCaches.map((cache) => {
-                  const final = finalCoordinate(cache);
+                  const final = latestMysterySolution(cache.attempts);
                   const testedAnswers = cache.attempts.map(attemptInputLabel);
                   return (
                     <button className={`mystery-cache-card ${selected?.id === cache.id ? "active" : ""}`} type="button" key={cache.id} onClick={() => setSelectedId(cache.id)}>
@@ -2371,7 +2350,7 @@ function MysteryWorkspace({ session, onAuthRejected }: {
                         <span className={`attempt-state ${attempt.state}`}>{attempt.state === "correct" ? <Check size={16} /> : attempt.state === "wrong" ? <X size={16} /> : <CircleDot size={16} />}</span>
                         <span><strong>{attemptInputLabel(attempt)}</strong>{attempt.note && <em>{attempt.note}</em>}{revealedCoordinate(attempt) && <em>Final: {formatCoordinate(attempt.finalLatitude!, attempt.finalLongitude!)}</em>}<small>{attemptKindLabel(attempt)}{attempt.source ? ` · ${attempt.source}` : ""} · {formatAttemptTimestamp(attempt.createdAt)}</small></span>
                         {distance !== null && <span className={`distance-badge ${distance > MAX_REASONABLE_DISTANCE_KM ? "warning" : ""}`}>{distance > MAX_REASONABLE_DISTANCE_KM && <AlertTriangle size={13} />}{distance < 1 ? `${Math.round(distance * 1000)} m` : `${distance.toFixed(1)} km`} away</span>}
-                        {selected.status === "solved" && final && finalCoordinate(selected)?.attempt.id === attempt.id ? (
+                        {selected.status === "solved" && final && latestMysterySolution(selected.attempts)?.attempt.id === attempt.id ? (
                           attempt.geocachingSyncedAt ? (
                             <span className="coordinate-sync-status" title={`Synced ${formatAttemptTimestamp(attempt.geocachingSyncedAt)}`}><Check size={13} /> Synced</span>
                           ) : (

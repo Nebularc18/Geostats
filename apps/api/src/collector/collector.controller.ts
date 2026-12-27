@@ -35,7 +35,7 @@ import { AdminGuard } from "../admin/admin.guard";
 import { normalizeCountry } from "../common/geocaching.utils";
 import { PrismaService } from "../common/prisma.service";
 import { StatsService } from "../stats/stats.service";
-import { CollectorTokenAuthService } from "./collector-token-auth.service";
+import { CollectorTokenAuthService, tokenHash } from "./collector-token-auth.service";
 import { GsakImportService } from "./gsak-import.service";
 
 type ReceivedLogInput = {
@@ -75,7 +75,7 @@ const COLLECTOR_CSV_MIME_TYPES = new Set([
   "text/plain",
 ]);
 // Bump this whenever the user-facing GSAK macro changes.
-export const GSAK_IMPORT_SCRIPT_VERSION = "1.16";
+export const GSAK_IMPORT_SCRIPT_VERSION = "1.17";
 const GSAK_IMPORT_SCOPE = "GSAK_IMPORT";
 const GSAK_ADMIN_IMPORT_SCOPE = "GSAK_ADMIN_IMPORT";
 
@@ -92,8 +92,65 @@ function gsakIdentity() {
   };
 }
 
-function tokenHash(token: string) {
-  return createHash("sha256").update(token, "utf8").digest("hex");
+function gsakCodeSettingsData(includePremium: boolean) {
+  return `<data> VarName=$geostatsCodeSettings
+[GcGeocaches]
+cbxDifMax.Text=5.0
+cbxDifMin.Text=1.0
+cbxLoadSettings.Text=* Use GSAK defaults *
+cbxTerMax.Text=5.0
+cbxTerMin.Text=1.0
+chkArchived.Checked=True
+chkFoundByMe.Checked=True
+chkLarge.Checked=True
+chkMicro.Checked=True
+chkNotChosen.Checked=True
+chkOther.Checked=True
+chkPremium.Checked=${includePremium ? "True" : "False"}
+chkRegular.Checked=True
+chkSmall.Checked=True
+chkVirtual.Checked=True
+edtHiddenBy.Text=
+edtLogsPerCache.Text=30
+edtMax.Text=10000
+edtNotFoundBy.Text=
+rbtFull.Checked=True
+rbtLite.Checked=False
+cbxref.Text=
+edtDistance.Text=
+d1.Checked=True
+d2.Checked=False
+edtNotHiddenBy.Text=
+edtbbBottom.Text=
+rbtRectangle.Checked=False
+rbtCircle.Checked=False
+edtbbtop.Text=
+edtFavmin.Text=0
+edtFavMax.Text=99999
+rbtCode.Checked=True
+cbxPublishDate.Text=Not applicable
+edtDuringDays.Text=
+rbtCtyState.Checked=False
+rbtCountry.Checked=False
+rbtNone.Checked=True
+rbtState.Checked=False
+edtSaveCountry.Text=
+edtSaveState.Text=
+edtCountry.Text=
+edtState.Text=
+edtProvince.Text=
+rbtOther.Checked=False
+edtName.Text=
+cbxSort.Text=Cache id ascending
+edtSkip.Text=0
+cbxCountry.Text=
+cbxState.Text=0
+NotCacheTypes=
+cbxsort=0
+edtPublishFrom=1899-12-30
+edtPublishTo=1899-12-30
+edtCodes.Text=
+<enddata>`;
 }
 
 function gsakLaunchParameter(connectorTokenHash: string) {
@@ -266,64 +323,7 @@ If not(IsEmpty($afterDate)) AND $_RunMode <> "URI;"
 EndIf
 
 # Settings used when a missing found cache is loaded by GC code.
-<data> VarName=$geostatsCodeSettings
-[GcGeocaches]
-cbxDifMax.Text=5.0
-cbxDifMin.Text=1.0
-cbxLoadSettings.Text=* Use GSAK defaults *
-cbxTerMax.Text=5.0
-cbxTerMin.Text=1.0
-chkArchived.Checked=True
-chkFoundByMe.Checked=True
-chkLarge.Checked=True
-chkMicro.Checked=True
-chkNotChosen.Checked=True
-chkOther.Checked=True
-chkPremium.Checked=True
-chkRegular.Checked=True
-chkSmall.Checked=True
-chkVirtual.Checked=True
-edtHiddenBy.Text=
-edtLogsPerCache.Text=30
-edtMax.Text=10000
-edtNotFoundBy.Text=
-rbtFull.Checked=True
-rbtLite.Checked=False
-cbxref.Text=
-edtDistance.Text=
-d1.Checked=True
-d2.Checked=False
-edtNotHiddenBy.Text=
-edtbbBottom.Text=
-rbtRectangle.Checked=False
-rbtCircle.Checked=False
-edtbbtop.Text=
-edtFavmin.Text=0
-edtFavMax.Text=99999
-rbtCode.Checked=True
-cbxPublishDate.Text=Not applicable
-edtDuringDays.Text=
-rbtCtyState.Checked=False
-rbtCountry.Checked=False
-rbtNone.Checked=True
-rbtState.Checked=False
-edtSaveCountry.Text=
-edtSaveState.Text=
-edtCountry.Text=
-edtState.Text=
-edtProvince.Text=
-rbtOther.Checked=False
-edtName.Text=
-cbxSort.Text=Cache id ascending
-edtSkip.Text=0
-cbxCountry.Text=
-cbxState.Text=0
-NotCacheTypes=
-cbxsort=0
-edtPublishFrom=1899-12-30
-edtPublishTo=1899-12-30
-edtCodes.Text=
-<enddata>
+${gsakCodeSettingsData(true)}
 MacroSet Dialog=GcGeocaches VarName=$geostatsCodeSettings Name=<macro>
 
 # Trackable imports can contain cache coordinates before the matching cache
@@ -345,7 +345,7 @@ While $journeySkip < $journeyTotal
   $journeyTotal = Val(RegExSub($_Quote + "total" + $_Quote + ":[ ]*(\\d+)",$response,1,1))
   $journeyCodes = RegExSub($_Quote + "codes" + $_Quote + ":[ ]*" + $_Quote + "([^" + $_Quote + "]*)" + $_Quote,$response,1,1)
   If not(IsEmpty($journeyCodes))
-    $journeyValues = "('" + Replace($journeyCodes,",","'),('") + "')"
+    $journeyValues = "('" + Replace(",","'),('",$journeyCodes) + "')"
     $response = Sqlite("sql","insert or ignore into GeostatsTrackableCodes values " + $journeyValues)
     GcGetCaches Settings=<macro> GcCodes=$journeyCodes Load=Y ShowSummary=No
   EndIf
@@ -485,7 +485,7 @@ While $lookupStart < $lookupTotal
   EndIf
   $knownLogs = RegExSub($_Quote + "knownLogIds" + $_Quote + ":[ ]*" + $_Quote + "([A-Z0-9:,]*)" + $_Quote,$response,1,1)
   If not(IsEmpty($knownLogs))
-    $knownValues = "('" + Replace(Replace($knownLogs,",","'),('"),":","','") + "')"
+    $knownValues = "('" + Replace(":","','",Replace(",","'),('",$knownLogs)) + "')"
     $response = Sqlite("sql","insert or ignore into GeostatsImportedLogs values " + $knownValues)
   EndIf
   $lookupStart = $lookupEnd
@@ -585,64 +585,7 @@ $missingTake = 500
 $missingTotal = 1
 
 # Settings used when a missing cache is loaded by GC code.
-<data> VarName=$geostatsCodeSettings
-[GcGeocaches]
-cbxDifMax.Text=5.0
-cbxDifMin.Text=1.0
-cbxLoadSettings.Text=* Use GSAK defaults *
-cbxTerMax.Text=5.0
-cbxTerMin.Text=1.0
-chkArchived.Checked=True
-chkFoundByMe.Checked=True
-chkLarge.Checked=True
-chkMicro.Checked=True
-chkNotChosen.Checked=True
-chkOther.Checked=True
-chkPremium.Checked=False
-chkRegular.Checked=True
-chkSmall.Checked=True
-chkVirtual.Checked=True
-edtHiddenBy.Text=
-edtLogsPerCache.Text=30
-edtMax.Text=10000
-edtNotFoundBy.Text=
-rbtFull.Checked=True
-rbtLite.Checked=False
-cbxref.Text=
-edtDistance.Text=
-d1.Checked=True
-d2.Checked=False
-edtNotHiddenBy.Text=
-edtbbBottom.Text=
-rbtRectangle.Checked=False
-rbtCircle.Checked=False
-edtbbtop.Text=
-edtFavmin.Text=0
-edtFavMax.Text=99999
-rbtCode.Checked=True
-cbxPublishDate.Text=Not applicable
-edtDuringDays.Text=
-rbtCtyState.Checked=False
-rbtCountry.Checked=False
-rbtNone.Checked=True
-rbtState.Checked=False
-edtSaveCountry.Text=
-edtSaveState.Text=
-edtCountry.Text=
-edtState.Text=
-edtProvince.Text=
-rbtOther.Checked=False
-edtName.Text=
-cbxSort.Text=Cache id ascending
-edtSkip.Text=0
-cbxCountry.Text=
-cbxState.Text=0
-NotCacheTypes=
-cbxsort=0
-edtPublishFrom=1899-12-30
-edtPublishTo=1899-12-30
-edtCodes.Text=
-<enddata>
+${gsakCodeSettingsData(false)}
 MacroSet Dialog=GcGeocaches VarName=$geostatsCodeSettings Name=<macro>
 
 # Load into a new database so an old local row cannot stand in for a cache
@@ -1181,9 +1124,6 @@ export function parseReceivedLogsCsv(content: string): ReceivedLogInput[] {
     throw new BadRequestException(
       "CSV must contain a header row and at least one log row",
     );
-  }
-  if (rows.length - 1 > RECEIVED_LOG_MAX_ROWS) {
-    throw new BadRequestException("Too many owner-log rows; split imports into batches of 10,000");
   }
   const headers = rows[0];
   const indexes = {

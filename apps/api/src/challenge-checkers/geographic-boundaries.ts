@@ -14,7 +14,7 @@ type SwedenRegionFeature = { properties?: { name?: unknown; l_id?: unknown } | n
 type SwedenCountyFeature = { properties?: { kom_namn?: unknown; lan_code?: unknown } | null; geometry: BoundaryGeometry };
 const SWEDEN_REGION_URL = "https://raw.githubusercontent.com/okfse/sweden-geojson/master/swedish_regions.geojson";
 const SWEDEN_COUNTY_URL = "https://raw.githubusercontent.com/okfse/sweden-geojson/master/swedish_municipalities.geojson";
-function normalizeLocationName(value: string) {
+export function normalizeLocationName(value: string) {
   let name = value.trim().toLocaleLowerCase();
   if (name.endsWith("s län")) name = name.slice(0, -"s län".length);
   else if (name.endsWith(" län")) name = name.slice(0, -" län".length);

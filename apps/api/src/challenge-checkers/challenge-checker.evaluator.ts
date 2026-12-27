@@ -1,6 +1,6 @@
-import { countryNameKey } from "@geostats/shared";
-import { cacheTypeIdentity, cacheTypeLabel } from "./cache-type-catalog";
-import { geocacheAttributeLabel } from "./geocache-attribute-catalog";
+import { cacheTypeIdentity, cacheTypeLabel, countryNameKey } from "@geostats/shared";
+import { GEOCACHE_ATTRIBUTE_LABELS } from "./geocache-attribute-catalog";
+import { normalizeLocationName } from "./geographic-boundaries";
 
 export type ProjectGcFindFilter = {
   countries?: string[];
@@ -150,22 +150,6 @@ function sameText(left: string | null, right: string) {
   return left != null && TEXT_COLLATOR.compare(left.trim(), right.trim()) === 0;
 }
 
-function normalizeLocationName(value: string) {
-  // Groundspeak/GPX data uses "Blekinge" while boundary datasets use
-  // "Blekinge län" (and "Karlskrona" vs "Karlskrona kommun"). Normalize
-  // administrative suffixes so the same place matches either naming.
-  let name = value.trim().toLocaleLowerCase();
-  if (name.endsWith("s län")) name = name.slice(0, -"s län".length);
-  else if (name.endsWith(" län")) name = name.slice(0, -" län".length);
-  for (const suffix of [" kommun", " municipality", " county", " kommune", " kunta"]) {
-    if (name.endsWith(suffix)) {
-      name = name.slice(0, -suffix.length);
-      break;
-    }
-  }
-  return name.trim();
-}
-
 export function sameLocationText(left: string | null | undefined, right: string) {
   if (left == null) return false;
   const leftTrimmed = left.trim();
@@ -269,7 +253,7 @@ export function attributesFromRaw(raw: unknown, positive = true): Array<{ id: st
     if (positive === negative) return [];
     const id = rawText(attribute.id, attribute["@_id"]);
     if (!id) return [];
-    return [{ id, label: rawText(attribute.text, attribute["#text"]) ?? geocacheAttributeLabel(id) ?? `Attribute ${id}` }];
+    return [{ id, label: rawText(attribute.text, attribute["#text"]) ?? GEOCACHE_ATTRIBUTE_LABELS[id] ?? `Attribute ${id}` }];
   });
 }
 

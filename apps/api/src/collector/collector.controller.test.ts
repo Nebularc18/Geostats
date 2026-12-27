@@ -17,26 +17,27 @@ import {
   trustedBaseUrl,
 } from "./collector.controller";
 
-function withEnv(values: Record<string, string | undefined>, fn: () => void) {
+function applyEnv(values: Record<string, string | undefined>) {
   const previous = new Map<string, string | undefined>();
   for (const [key, value] of Object.entries(values)) {
     previous.set(key, process.env[key]);
-    if (value === undefined) {
-      delete process.env[key];
-    } else {
-      process.env[key] = value;
-    }
+    if (value === undefined) delete process.env[key];
+    else process.env[key] = value;
   }
+  return () => {
+    for (const [key, value] of previous) {
+      if (value === undefined) delete process.env[key];
+      else process.env[key] = value;
+    }
+  };
+}
+
+function withEnv(values: Record<string, string | undefined>, fn: () => void) {
+  const restore = applyEnv(values);
   try {
     fn();
   } finally {
-    for (const [key, value] of previous) {
-      if (value === undefined) {
-        delete process.env[key];
-      } else {
-        process.env[key] = value;
-      }
-    }
+    restore();
   }
 }
 
@@ -44,19 +45,11 @@ async function withAsyncEnv(
   values: Record<string, string | undefined>,
   fn: () => Promise<void>,
 ) {
-  const previous = new Map<string, string | undefined>();
-  for (const [key, value] of Object.entries(values)) {
-    previous.set(key, process.env[key]);
-    if (value === undefined) delete process.env[key];
-    else process.env[key] = value;
-  }
+  const restore = applyEnv(values);
   try {
     await fn();
   } finally {
-    for (const [key, value] of previous) {
-      if (value === undefined) delete process.env[key];
-      else process.env[key] = value;
-    }
+    restore();
   }
 }
 
@@ -250,6 +243,8 @@ test("GSAK macro checks owned log IDs before sending new logs", () => {
   assert.match(macro, /\$lookupBatchSize = 500/);
   assert.match(macro, /'kind','known-owned-logs','csv'/);
   assert.match(macro, /and not \(" \+ \$ownLog \+ "\) and l\.lLogId > 0/);
+  assert.match(macro, /Replace\(",","'\),\('",\$journeyCodes\)/);
+  assert.match(macro, /Replace\(":","','",Replace\(",","'\),\('",\$knownLogs\)\)/);
   assert.match(macro, /insert or ignore into GeostatsImportedLogs/);
   assert.match(
     macro,

@@ -2,7 +2,7 @@
 
 import styles from "./reports.module.css";
 
-import { useEffect, useMemo, useState, type CSSProperties } from "react";
+import { useEffect, useMemo, useState, type CSSProperties, type ReactNode } from "react";
 import Link from "next/link";
 import { AppShell } from "../../components/app-shell";
 import { CountBarChart, CumulativeFindsChart } from "../../components/charts";
@@ -10,6 +10,7 @@ import { DifficultyTerrainGrid } from "../../components/difficulty-terrain-grid"
 import { ExtremeBadge, type ExtremeBadgeKind } from "../../components/extreme-badge";
 import { StatCard } from "../../components/stat-card";
 import { apiFetch, getStatsSummary } from "../../lib/api";
+import { monthLabels } from "../../lib/stats-constants";
 
 type CountBucket = { key: string; count: number };
 type PercentBucket = CountBucket & { percent: number };
@@ -212,8 +213,6 @@ function ExtremeCachesPanel() {
   );
 }
 
-const monthLabels = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
-
 function monthKey(date: Date) {
   return `${date.getUTCFullYear()}-${String(date.getUTCMonth() + 1).padStart(2, "0")}`;
 }
@@ -376,7 +375,17 @@ function SummaryNumbersTable({ numbers }: { numbers?: SummaryNumbers }) {
   );
 }
 
-function PercentTable({ title, data, filter }: { filter?:string; title: string; data: PercentBucket[] }) {
+function PercentTable({
+  title,
+  data,
+  filter,
+  footer
+}: {
+  filter?: string;
+  title: string;
+  data: PercentBucket[];
+  footer?: ReactNode;
+}) {
   const max = Math.max(1, ...data.map((row) => row.count));
   return (
     <section className="mini-table">
@@ -390,6 +399,7 @@ function PercentTable({ title, data, filter }: { filter?:string; title: string; 
           <FragmentRow filter={filter} key={row.key} row={row} max={max} />
         ))}
       </div>
+      {footer}
     </section>
   );
 }
@@ -403,24 +413,17 @@ function DistanceBucketTable({
   data: PercentBucket[];
   averageDistanceKm: number | null;
 }) {
-  const max = Math.max(1, ...data.map((row) => row.count));
   return (
-    <section className="mini-table">
-      <h3>{title}</h3>
-      <div className="mini-table-grid">
-        <span>Name</span>
-        <span>Amount</span>
-        <span>Percent</span>
-        <span />
-        {data.map((row) => (
-          <FragmentRow key={row.key} row={row} max={max} />
-        ))}
-      </div>
-      <div className="mini-table-footer">
-        <span>Average distance</span>
-        <strong>{averageDistanceKm == null ? "-" : `${Math.round(averageDistanceKm)} km`}</strong>
-      </div>
-    </section>
+    <PercentTable
+      title={title}
+      data={data}
+      footer={
+        <div className="mini-table-footer">
+          <span>Average distance</span>
+          <strong>{averageDistanceKm == null ? "-" : `${Math.round(averageDistanceKm)} km`}</strong>
+        </div>
+      }
+    />
   );
 }
 

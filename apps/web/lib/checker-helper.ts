@@ -365,22 +365,20 @@ export function checkerHelper(
         closeTab(token);
         if (active?.token === token) GM_deleteValue(request);
         GM_deleteValue(key);
-      } else if (active?.token === token && active.expires > Date.now()) {
+      } else if (action === "progress" && active?.token === token && active.expires > Date.now()) {
         const stored = load(key);
         root.setAttribute(
           "data-checker-answer",
           stored?.overflow
             ? "overflow"
-            : action === "progress"
-              ? JSON.stringify({
-                  rows: stored?.rows || {},
-                  message: stored?.message,
-                  ready: stored?.ready,
-                  finished: stored?.finished,
-                  paused: stored?.paused,
-                  verified: stored?.verified,
-                })
-              : JSON.stringify(stored?.rows || {}),
+            : JSON.stringify({
+                rows: stored?.rows || {},
+                message: stored?.message,
+                ready: stored?.ready,
+                finished: stored?.finished,
+                paused: stored?.paused,
+                verified: stored?.verified,
+              }),
         );
       } else clean();
     });

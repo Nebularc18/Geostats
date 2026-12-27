@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { mysteryFinalCoordinate } from "@geostats/shared";
 import {
-  finalTravelCoordinate,
   newerTravelAssignment,
   normalizedTripName,
   reconcileStaleTravelAssignment,
@@ -20,14 +20,12 @@ test("normalizes trip names", () => {
 });
 
 test("uses only correct, usable coordinates", () => {
-  assert.equal(finalTravelCoordinate(cache({
-    attempts: [
-      { state: "wrong", latitude: 59, longitude: 18 },
-      { state: "correct", kind: "keyword", latitude: 60, longitude: 19 },
-      { state: "correct", kind: "keyword", finalLatitude: 61, finalLongitude: 20 }
-    ]
-  }))?.latitude, 61);
-  assert.equal(finalTravelCoordinate(cache({ attempts: [{ state: "correct", kind: "approach", latitude: 59, longitude: 18 }] })), null);
+  assert.equal(mysteryFinalCoordinate([
+    { state: "wrong", latitude: 59, longitude: 18 },
+    { state: "correct", kind: "keyword", latitude: 60, longitude: 19 },
+    { state: "correct", kind: "keyword", finalLatitude: 61, finalLongitude: 20 }
+  ])?.latitude, 61);
+  assert.equal(mysteryFinalCoordinate([{ state: "correct", kind: "approach", latitude: 59, longitude: 18 }]), null);
 });
 
 test("groups trip names without case-sensitive duplicates", () => {
@@ -112,11 +110,7 @@ test("selects appended and edited agent finals by timestamp while retaining lega
   const webAttempt = { state: "correct", kind: "coordinate", latitude: 59, longitude: 18, createdAt: "2026-11-24" } as const;
   const agentAttempt = { state: "correct", kind: "keyword", finalLatitude: 61, finalLongitude: 20, createdAt: "2026-11-25" } as const;
   const invalid = { state: "correct", latitude: 91, longitude: 19, createdAt: "2026-11-27" } as const;
-  assert.deepEqual(finalTravelCoordinate(cache({ attempts: [webAttempt, agentAttempt, invalid] })), { latitude: 61, longitude: 20 });
-  assert.deepEqual(finalTravelCoordinate(cache({
-    attempts: [agentAttempt, { ...webAttempt, updatedAt: "2026-11-26" }]
-  })), { latitude: 59, longitude: 18 });
-  assert.deepEqual(finalTravelCoordinate(cache({
-    attempts: [{ ...webAttempt, createdAt: "invalid" }, { ...agentAttempt, createdAt: undefined }]
-  })), { latitude: 59, longitude: 18 });
+  assert.deepEqual(mysteryFinalCoordinate([webAttempt, agentAttempt, invalid]), { latitude: 61, longitude: 20 });
+  assert.deepEqual(mysteryFinalCoordinate([agentAttempt, { ...webAttempt, updatedAt: "2026-11-26" }]), { latitude: 59, longitude: 18 });
+  assert.deepEqual(mysteryFinalCoordinate([{ ...webAttempt, createdAt: "invalid" }, { ...agentAttempt, createdAt: undefined }]), { latitude: 59, longitude: 18 });
 });

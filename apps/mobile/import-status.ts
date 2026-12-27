@@ -10,10 +10,6 @@ const COMPLETED_STATUS = "COMPLETED";
 // an active -> completed transition.
 const statusesByScope = new Map<string, Map<string, string>>();
 
-export function importStatusScopeKey(baseUrl: string, token: string) {
-  return `${baseUrl.length}:${baseUrl}:${token.length}:${token}`;
-}
-
 /**
  * Records the latest statuses and reports whether a completion was observed
  * for the first time or after a different status. A completed import is
@@ -35,11 +31,7 @@ export function observeImportStatuses(scope: string, imports: ImportStatusRecord
   return completed;
 }
 
-export function clearImportStatusTracking(scope?: string) {
-  if (scope == null) {
-    statusesByScope.clear();
-    return;
-  }
-  statusesByScope.delete(scope);
+export function clearImportStatusTracking() {
+  statusesByScope.clear();
 }
 

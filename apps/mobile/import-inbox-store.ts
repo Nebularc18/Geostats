@@ -23,18 +23,15 @@ export type InboxStorage = {
   openSaved(fileName: string): InboxFileHandle;
   deleteUri(uri: string): void;
   newId(): string;
-  now?: () => number;
 };
 
 export const MAX_INBOX_FILE_BYTES = 50 * 1024 * 1024;
 export const MAX_INBOX_TOTAL_BYTES = 256 * 1024 * 1024;
 
 export function createImportInbox(storage: InboxStorage) {
-  const now = storage.now ?? Date.now;
-
   // A process exit during a copy must never make a partial document reviewable.
   for (const entry of storage.listEntries()) {
-    if (entry.name.endsWith(".partial") && entry.modificationTime != null && entry.modificationTime < now() - 3600000) {
+    if (entry.name.endsWith(".partial") && entry.modificationTime != null && entry.modificationTime < Date.now() - 3600000) {
       storage.deleteUri(entry.uri);
     }
   }

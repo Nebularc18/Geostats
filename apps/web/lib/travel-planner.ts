@@ -26,10 +26,6 @@ export function normalizedTripName(value: unknown) {
     : "";
 }
 
-export function finalTravelCoordinate(cache: Pick<TravelPlannerCache, "attempts">) {
-  return mysteryFinalCoordinate(cache.attempts);
-}
-
 export function travelGroups<T extends TravelPlannerCache>(caches: T[]) {
   const groups = new Map<string, T[]>();
   for (const cache of caches) {
@@ -78,7 +74,7 @@ export function reconcileStaleTravelAssignment<T extends TravelPlannerCache>(ser
 
 export function travelDirectionsUrl(caches: TravelPlannerCache[]) {
   const coordinates = caches.flatMap((cache) => {
-    const coordinate = finalTravelCoordinate(cache);
+    const coordinate = mysteryFinalCoordinate(cache.attempts);
     return coordinate ? [`${coordinate.latitude},${coordinate.longitude}`] : [];
   });
   if (!coordinates.length) return "";

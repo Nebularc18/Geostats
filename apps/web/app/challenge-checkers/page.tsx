@@ -6,6 +6,7 @@ import { clearCheckerSchedule, SchedulerDownload, useCheckerRefresh } from "../.
 import { CheckerCapture } from "../../components/checker-capture";
 import { AppShell } from "../../components/app-shell";
 import { CalendarGrid, type CalendarGridData } from "../../components/calendar-grid";
+import { EvidenceList, type ChallengeEvidence as Evidence } from "../../components/evidence-list";
 import { apiFetch } from "../../lib/api";
 import { copyText } from "../../lib/copy-text";
 
@@ -33,7 +34,6 @@ type Rule =
   | { type: "BIRTHDAY"; minimumCaches: number; minAge: number; maxAge: number; minimumTotalAge: number; minimumDifferentAges: number; uniqueDates: boolean; filters: Array<Record<string, unknown>>; filterLabel: string }
   | { type: "ALPHABET"; letters: string[]; field: "cache_name" | "county"; filters: Array<Record<string, unknown>>; filterLabel: string };
 type Checker = { id: string; name: string; gcCode: string | null; description: string | null; rules: Rule[]; publicSlug: string | null; publishedAt: string | null; updatedAt: string };
-type Evidence = { date: string; gcCode: string; name: string };
 type Result = { found?:boolean; passed: boolean; username: string; checkedAt: string; dataUpdatedAt: string | null; proofText: string; rules: Array<{ label: string; current: number; required: number; progressFraction?: number; passed: boolean; detail: string; evidence: Evidence[]; evidenceLimited: boolean; calendar?: CalendarGridData }> };
 type LocationCountry = { name: string; regions: Array<{ name: string; counties: string[] }> };
 type CacheTypeOption = { id: string; label: string; aliases: string[]; imported: boolean };
@@ -543,11 +543,6 @@ export default function ChallengeCheckersPage() {
       {!!checkers.length && !visibleCheckers.length && <div className="panel muted">No challenge caches match “{checkerSearch}”.</div>}
     </section>
   </AppShell>;
-}
-
-function EvidenceList({ evidence, limited }: { evidence: Evidence[]; limited: boolean }) {
-  if (!evidence.length) return null;
-  return <details className="challenge-evidence"><summary>View supporting finds ({evidence.length}{limited ? "+" : ""})</summary><div>{evidence.map((row, index) => <p key={`${row.gcCode}-${row.date}-${index}`}><time>{row.date}</time><a href={`https://coord.info/${row.gcCode}`} target="_blank" rel="noreferrer">{row.gcCode}</a><span>{row.name}</span></p>)}</div>{limited && <small>Showing the first 500 supporting finds.</small>}</details>;
 }
 
 function parseGcCodes(raw: string): { valid: string[]; invalid: string[] } {

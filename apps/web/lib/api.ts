@@ -84,10 +84,6 @@ function clearStatsSummaryCache(resetImportTracking = false) {
   }
 }
 
-function currentStatsSummarySession(generation: number, sessionEpoch: number) {
-  return sessionEpoch === statsSummarySessionEpoch && generation === statsSummaryGeneration;
-}
-
 export function subscribeStatsSummaryCache(listener: StatsSummaryCacheListener) {
   statsSummaryCacheListeners.add(listener);
   return () => {
@@ -106,7 +102,7 @@ function resolveStatsSummary<T>(
       // response must never be reissued under the new account.
       throw new StatsSummaryStaleError();
     }
-    if (currentStatsSummarySession(generation, sessionEpoch)) {
+    if (generation === statsSummaryGeneration) {
       return value as StatsSummaryResponse<T>;
     }
     // A same-session mutation can invalidate a request while it is in flight.
@@ -226,7 +222,7 @@ function observeImportStatuses(value: unknown) {
       return false;
     }
     const status = marker.split("|", 1)[0];
-    return typeof status === "string" && !ACTIVE_IMPORT_STATUSES.has(status);
+    return !ACTIVE_IMPORT_STATUSES.has(status);
   });
   lastImportStatuses = nextImportMarkers;
   if (importChanged) {
@@ -277,14 +273,7 @@ export async function apiFetch<T>(path: string, options: RequestInit = {}): Prom
     }
   }
 
-  if (requestSessionEpoch === statsSummarySessionEpoch && ["/auth/login", "/auth/register", "/auth/clerk/exchange"].includes(normalizedPath)) {
-    const user = (data as { user?: { id?: unknown } }).user;
-    if (typeof user?.id === "string") {
-      setStatsSummaryAccount(user.id);
-    }
-  }
-
-  if (normalizedPath === "/auth/me" && requestSessionEpoch === statsSummarySessionEpoch) {
+  if (requestSessionEpoch === statsSummarySessionEpoch && ["/auth/login", "/auth/register", "/auth/clerk/exchange", "/auth/me"].includes(normalizedPath)) {
     const user = (data as { user?: { id?: unknown } }).user;
     // Some screens only ask /auth/me for the username. An incomplete payload
     // must not turn a known account into the anonymous cache namespace.

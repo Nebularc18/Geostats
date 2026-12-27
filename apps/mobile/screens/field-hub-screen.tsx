@@ -15,7 +15,7 @@ import { loadOfflineFieldNotes, saveOfflineFieldNotes, type OfflineFieldNote } f
 
 type ToolMode = "notes" | "ciphers" | "project";
 
-export function FieldHubScreen({ userId }: { userId: string }) {
+export function FieldHubScreen({ apiBaseUrl, userId }: { apiBaseUrl: string; userId: string }) {
   const [mode, setMode] = useState<ToolMode>("notes");
 
   // Offline field notes
@@ -39,11 +39,11 @@ export function FieldHubScreen({ userId }: { userId: string }) {
   useEffect(() => {
     let active = true;
     setNotesError(null);
-    void loadOfflineFieldNotes(userId)
+    void loadOfflineFieldNotes(apiBaseUrl, userId)
       .then((loaded) => { if (active) setNotes(loaded); })
       .catch(() => { if (active) setNotesError("Could not load your saved field notes."); });
     return () => { active = false; };
-  }, [userId, loadAttempt]);
+  }, [apiBaseUrl, userId, loadAttempt]);
 
   async function persistNotes(next: OfflineFieldNote[]) {
     if (savingRef.current) return false;
@@ -51,7 +51,7 @@ export function FieldHubScreen({ userId }: { userId: string }) {
     setSaving(true);
     setNotesError(null);
     try {
-      await saveOfflineFieldNotes(userId, next);
+      await saveOfflineFieldNotes(apiBaseUrl, userId, next);
       setNotes(next);
       return true;
     } catch {

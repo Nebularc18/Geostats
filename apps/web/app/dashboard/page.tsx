@@ -336,7 +336,7 @@ export default function DashboardPage() {
             </Link>
           </section>
         )}
-        {stats && !failed && <AchievementBadges variant="dashboard" stats={stats} />}
+        {stats && !failed && <AchievementBadges stats={stats} />}
       </div>
     </AppShell>
   );

@@ -6,7 +6,7 @@ function bearerToken(header: string | undefined) {
   return header?.match(/^Bearer\s+(.+)$/i)?.[1]?.trim() ?? null;
 }
 
-function tokenHash(token: string) {
+export function tokenHash(token: string) {
   return createHash("sha256").update(token, "utf8").digest("hex");
 }
 

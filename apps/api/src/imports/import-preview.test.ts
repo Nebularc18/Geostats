@@ -1,5 +1,6 @@
 import "reflect-metadata";
 import assert from "node:assert/strict";
+import { EventEmitter } from "node:events";
 import test from "node:test";
 import { Module } from "@nestjs/common";
 import { APP_GUARD, NestFactory } from "@nestjs/core";
@@ -9,6 +10,7 @@ import { PrismaService } from "../common/prisma.service";
 import { ImportQueueService } from "../queue/import-queue.service";
 import { StorageService } from "../storage/storage.service";
 import { ImportPreviewInterceptor } from "./import-preview.interceptor";
+import { runImportPreview } from "./import-preview-process";
 import { ImportsController } from "./imports.controller";
 
 const fixture = `<gpx><wpt lat="56" lon="15"><name>GC123</name>
@@ -134,4 +136,24 @@ test("preview isolates accounts and keeps imports available when preview capacit
     releaseProfile();
     await app.close();
   }
+});
+
+test("runImportPreview settles with previewUnavailable when fork emits error without close", async () => {
+  const fakeChild = Object.assign(new EventEmitter(), {
+    kill: () => false,
+    send: (_message: unknown, callback?: (error: Error | null) => void) => {
+      queueMicrotask(() => {
+        fakeChild.emit("error", new Error("spawn ENOENT"));
+        callback?.(null);
+      });
+      return true;
+    }
+  });
+
+  const result = await runImportPreview(
+    { path: "/tmp/nonexistent.gpx", fileName: "nonexistent.gpx" },
+    { forkProcess: (() => fakeChild) as any, timeoutMs: 5_000 }
+  );
+
+  assert.deepEqual(result, { previewUnavailable: true });
 });

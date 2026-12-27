@@ -23,14 +23,6 @@ interface WorldTravelerFeedOptions {
   excludeVisitDatesFor?: string;
 }
 
-export interface WorldTravelerTokenMeta {
-  id: string;
-  name: string;
-  tokenPrefix: string;
-  createdAt: Date;
-  lastUsedAt: Date | null;
-}
-
 export function computeVisitedCountriesRevision(
   countries: readonly string[],
   visitDates?: Record<string, string[]>,

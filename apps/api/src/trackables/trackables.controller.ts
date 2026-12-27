@@ -148,6 +148,32 @@ function isStuck(state: string, lastSeenAt: Date | null) {
   return lastSeenAt.getTime() < cutoff.getTime();
 }
 
+function validCoordinates(
+  latitude: unknown,
+  longitude: unknown
+): { latitude: number; longitude: number } | null {
+  if (latitude == null || longitude == null) return null;
+  const lat = Number(latitude);
+  const lon = Number(longitude);
+  if (!Number.isFinite(lat) || !Number.isFinite(lon) || lat < -90 || lat > 90 || lon < -180 || lon > 180) {
+    return null;
+  }
+  return { latitude: lat, longitude: lon };
+}
+
+function resolveLogCoordinates(
+  log: { latitude: unknown; longitude: unknown },
+  cache: { latitude: unknown; longitude: unknown; metadataTrusted: boolean } | null | undefined
+): { latitude: number | null; longitude: number | null } {
+  const rowCoords = validCoordinates(log.latitude, log.longitude);
+  if (rowCoords) return rowCoords;
+  if (cache?.metadataTrusted === true) {
+    const cacheCoords = validCoordinates(cache.latitude, cache.longitude);
+    if (cacheCoords) return cacheCoords;
+  }
+  return { latitude: null, longitude: null };
+}
+
 function responseRow(row: any) {
   return {
     ...row,
@@ -202,30 +228,7 @@ export class TrackablesController {
     const points = rows.map((row) => {
       const sequence = (sequenceByTrackable.get(row.trackable.id) ?? 0) + 1;
       sequenceByTrackable.set(row.trackable.id, sequence);
-      const cacheLat = row.cache ? Number(row.cache.latitude) : null;
-      const cacheLon = row.cache ? Number(row.cache.longitude) : null;
-      const cacheHasRealCoords =
-        row.cache != null &&
-        row.cache.metadataTrusted === true &&
-        cacheLat != null &&
-        cacheLon != null &&
-        Number.isFinite(cacheLat) &&
-        Number.isFinite(cacheLon) &&
-        cacheLat >= -90 &&
-        cacheLat <= 90 &&
-        cacheLon >= -180 &&
-        cacheLon <= 180;
-      const rowLat = row.latitude == null ? null : Number(row.latitude);
-      const rowLon = row.longitude == null ? null : Number(row.longitude);
-      const rowHasRealCoords =
-        rowLat != null &&
-        rowLon != null &&
-        Number.isFinite(rowLat) &&
-        Number.isFinite(rowLon) &&
-        rowLat >= -90 &&
-        rowLat <= 90 &&
-        rowLon >= -180 &&
-        rowLon <= 180;
+      const { latitude, longitude } = resolveLogCoordinates(row, row.cache);
       return {
         id: row.id,
         trackableId: row.trackable.id,
@@ -240,8 +243,8 @@ export class TrackablesController {
         dateEstimated: dateEstimated(row.raw),
         locationName: row.locationName,
         holderName: row.holderName,
-        latitude: rowHasRealCoords ? rowLat : (cacheHasRealCoords ? cacheLat : null),
-        longitude: rowHasRealCoords ? rowLon : (cacheHasRealCoords ? cacheLon : null),
+        latitude,
+        longitude,
         notes: row.notes
       };
     });
@@ -276,27 +279,30 @@ export class TrackablesController {
       include: {
         logs: {
           orderBy: [{ loggedAt: "asc" }, { id: "asc" }],
-          include: { cache: { select: { id: true, gcCode: true, name: true, latitude: true, longitude: true } } }
+          include: { cache: { select: { id: true, gcCode: true, name: true, latitude: true, longitude: true, metadataTrusted: true } } }
         }
       }
     });
     if (!row) throw new NotFoundException("Trackable not found");
     return {
       trackable: responseRow(row),
-      logs: row.logs.map((log) => ({
-        id: log.id,
-        logType: log.logType,
-        loggedAt: log.loggedAt.toISOString(),
-        locationName: log.locationName,
-        holderName: log.holderName,
-        gcCode: log.gcCode ?? log.cache?.gcCode ?? null,
-        cacheName: cacheNameForDisplay(log.cache, log.cacheName, log.gcCode),
-        dateEstimated: dateEstimated(log.raw),
-        latitude: log.latitude == null ? log.cache == null ? null : Number(log.cache.latitude) : Number(log.latitude),
-        longitude: log.longitude == null ? log.cache == null ? null : Number(log.cache.longitude) : Number(log.longitude),
-        notes: log.notes,
-        source: log.source
-      }))
+      logs: row.logs.map((log) => {
+        const { latitude, longitude } = resolveLogCoordinates(log, log.cache);
+        return {
+          id: log.id,
+          logType: log.logType,
+          loggedAt: log.loggedAt.toISOString(),
+          locationName: log.locationName,
+          holderName: log.holderName,
+          gcCode: log.gcCode ?? log.cache?.gcCode ?? null,
+          cacheName: cacheNameForDisplay(log.cache, log.cacheName, log.gcCode),
+          dateEstimated: dateEstimated(log.raw),
+          latitude,
+          longitude,
+          notes: log.notes,
+          source: log.source
+        };
+      })
     };
   }
 

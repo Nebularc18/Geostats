@@ -39,6 +39,7 @@ function maybeNavigateMysteriesDocument(event: MouseEvent<HTMLAnchorElement>, hr
 }
 
 let hasCompletedProfileCheck = false;
+let profileCheckGeneration = 0;
 let trackedImportsAccount: string | null = null;
 const trackedImports = new Set<string>();
 
@@ -219,9 +220,10 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     }
 
     let active = true;
+    const generation = profileCheckGeneration;
     void apiFetch<{ profile: any }>("/profile")
       .then((data) => {
-        if (!active) return;
+        if (!active || generation !== profileCheckGeneration) return;
         const userId = typeof data.profile?.userId === "string" ? data.profile.userId : null;
         setStatsSummaryAccount(userId);
         syncTrackedImportsAccount(userId);
@@ -229,7 +231,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           if (pathname === "/admin" || pathname.startsWith("/admin/")) {
             void apiFetch<{ isAdmin: boolean }>("/admin/access")
               .then((access) => {
-                if (!active) return;
+                if (!active || generation !== profileCheckGeneration) return;
                 if (!access.isAdmin) {
                   router.replace("/onboarding");
                   return;
@@ -237,7 +239,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                 setProfileChecked(true);
               })
               .catch(() => {
-                if (active) router.replace("/login");
+                if (active && generation === profileCheckGeneration) router.replace("/login");
               });
             return;
           }
@@ -249,7 +251,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         setProfileChecked(true);
       })
       .catch(() => {
-        if (!active) return;
+        if (!active || generation !== profileCheckGeneration) return;
         if (DEV_AUTO_LOGIN) {
           void apiFetch<{ mode: string }>("/auth/config")
             .then((config) => {
@@ -290,8 +292,14 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     setStatsSummaryAccount(null);
     syncTrackedImportsAccount(null);
     if (DEV_OFFLINE) return;
-    await apiFetch("/auth/logout", { method: "POST" });
+    profileCheckGeneration += 1;
     hasCompletedProfileCheck = false;
+    try {
+      await apiFetch("/auth/logout", { method: "POST" });
+    } finally {
+      profileCheckGeneration += 1;
+      hasCompletedProfileCheck = false;
+    }
   }
 
   async function logout() {

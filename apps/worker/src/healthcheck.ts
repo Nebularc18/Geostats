@@ -1,7 +1,8 @@
-import { HeadBucketCommand, S3Client } from "@aws-sdk/client-s3";
+import { HeadBucketCommand } from "@aws-sdk/client-s3";
 import IORedis from "ioredis";
 import { PrismaClient } from "@geostats/db";
-import { envOrDefault, requiredEnv, validateRuntimeEnv } from "./config/env";
+import { requiredEnv, validateRuntimeEnv } from "./config/env";
+import { createS3Client } from "./storage/object-storage";
 
 async function main() {
   validateRuntimeEnv();
@@ -11,15 +12,7 @@ async function main() {
     lazyConnect: true
   });
   const prisma = new PrismaClient();
-  const s3 = new S3Client({
-    endpoint: envOrDefault("S3_ENDPOINT", "http://localhost:9000"),
-    region: envOrDefault("S3_REGION", "us-east-1"),
-    forcePathStyle: (process.env.S3_FORCE_PATH_STYLE ?? "true") === "true",
-    credentials: {
-      accessKeyId: requiredEnv("S3_ACCESS_KEY_ID"),
-      secretAccessKey: requiredEnv("S3_SECRET_ACCESS_KEY")
-    }
-  });
+  const s3 = createS3Client();
 
   try {
     await redis.connect();

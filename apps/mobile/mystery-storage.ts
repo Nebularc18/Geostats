@@ -1,14 +1,12 @@
 import type { File } from "expo-file-system";
 
-export { MAX_MYSTERY_SNAPSHOT_BYTES, mysterySnapshotByteLength } from "@geostats/shared";
-
 export function safeRecipientMysteryImage(value: unknown) {
   return typeof value === "string" && /^data:image\/(?:png|jpe?g|gif|webp);base64,[a-z0-9+/=\s]+$/i.test(value)
     ? value
     : undefined;
 }
 
-function identityFingerprint(value: string) {
+export function identityFingerprint(value: string) {
   const hashes = [2166136261, 0x9e3779b9, 0x85ebca6b, 0xc2b2ae35];
   for (const character of value) {
     const codePoint = character.codePointAt(0) ?? 0;

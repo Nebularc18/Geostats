@@ -54,22 +54,16 @@ type RouteFeatureCollection = {
 };
 
 
+function hasValidCoordinates(
+  point: TrackableMapPoint
+): point is TrackableMapPoint & { latitude: number; longitude: number } {
+  return isValidMapPoint({ latitude: point.latitude ?? NaN, longitude: point.longitude ?? NaN });
+}
+
 function pointProperties(point: TrackableMapPoint, highlighted = false): Record<string, string> {
   return {
     id: point.id,
-    trackableId: point.trackableId,
-    trackingCode: point.trackingCode,
-    name: point.name,
-    logType: point.logType,
-    loggedAt: point.loggedAt,
-    dateEstimated: point.dateEstimated ? "true" : "false",
     sequence: String(point.sequence),
-    sequenceTotal: String(point.sequenceTotal),
-    gcCode: point.gcCode ?? "",
-    cacheName: point.cacheName ?? "",
-    locationName: point.locationName ?? "",
-    holderName: point.holderName ?? "",
-    notes: point.notes ?? "",
     highlighted: highlighted ? "true" : "false"
   };
 }
@@ -77,9 +71,9 @@ function pointProperties(point: TrackableMapPoint, highlighted = false): Record<
 function pointFeatures(points: TrackableMapPoint[], highlightedPointIds: Set<string>): PointFeatureCollection {
   return {
     type: "FeatureCollection",
-    features: points.filter((point) => isValidMapPoint({ latitude: point.latitude ?? NaN, longitude: point.longitude ?? NaN })).map((point) => ({
+    features: points.filter(hasValidCoordinates).map((point) => ({
       type: "Feature",
-      geometry: { type: "Point", coordinates: [point.longitude!, point.latitude!] },
+      geometry: { type: "Point", coordinates: [point.longitude, point.latitude] },
       properties: pointProperties(point, highlightedPointIds.has(point.id))
     }))
   };
@@ -95,70 +89,24 @@ function routeFeatures(points: TrackableMapPoint[]): RouteFeatureCollection {
   const features: RouteFeatureCollection["features"] = [];
   for (const [trackableId, entries] of groups) {
     const ordered = [...entries].sort((left, right) => left.sequence - right.sequence || Date.parse(left.loggedAt) - Date.parse(right.loggedAt));
-    let segment: TrackableMapPoint[] = [];
+    let segment: Array<TrackableMapPoint & { latitude: number; longitude: number }> = [];
     const addSegment = () => {
       if (segment.length > 1) {
         features.push({
           type: "Feature",
-          geometry: { type: "LineString", coordinates: segment.map((point) => [point.longitude!, point.latitude!] as [number, number]) },
+          geometry: { type: "LineString", coordinates: segment.map((point) => [point.longitude, point.latitude] as [number, number]) },
           properties: { trackableId, trackingCode: segment[0]?.trackingCode ?? "" }
         });
       }
       segment = [];
     };
     for (const point of ordered) {
-      if (isValidMapPoint({ latitude: point.latitude ?? NaN, longitude: point.longitude ?? NaN })) segment.push(point);
+      if (hasValidCoordinates(point)) segment.push(point);
       else addSegment();
     }
     addSegment();
   }
   return { type: "FeatureCollection", features };
-}
-
-function showTrackablePopup(
-  map: maplibregl.Map,
-  popupRef: { current: maplibregl.Popup | null },
-  properties: Record<string, unknown>,
-  coordinates: [number, number]
-) {
-  const content = document.createElement("div");
-  content.className = "trackable-popup";
-  const title = document.createElement("strong");
-  title.className = "trackable-popup-title";
-  const endpoint = String(properties.endpoint ?? "");
-  const trackingCode = String(properties.trackingCode ?? "");
-  const logType = String(properties.logType ?? "");
-  title.textContent = endpoint ? `${endpoint} · ${trackingCode}` : `${trackingCode} · ${logType}`;
-  const sequence = document.createElement("div");
-  sequence.className = "trackable-popup-sequence";
-  sequence.textContent = `Stop ${String(properties.sequence ?? "?")} of ${String(properties.sequenceTotal ?? "?")}`;
-  const location = document.createElement("div");
-  location.className = "trackable-popup-location";
-  const cacheCode = String(properties.gcCode ?? "").trim();
-  const cacheName = String(properties.cacheName ?? "").trim();
-  const locationName = String(properties.locationName ?? "").trim();
-  const namedCache = cacheName && (!cacheCode || cacheName.toUpperCase() !== cacheCode.toUpperCase());
-  const namedLocation = !namedCache && locationName && (!cacheCode || locationName.toUpperCase() !== cacheCode.toUpperCase());
-  const displayName = namedCache ? cacheName : namedLocation ? locationName : "";
-  location.textContent = displayName
-    ? cacheCode ? `${displayName} · ${cacheCode}` : displayName
-    : cacheCode || "Cache name unavailable";
-  const date = document.createElement("small");
-  date.className = "trackable-popup-date";
-  const timestamp = Date.parse(String(properties.loggedAt ?? ""));
-  date.textContent = String(properties.dateEstimated) === "true"
-    ? "Date not supplied by KML (file order shown)"
-    : Number.isFinite(timestamp) ? new Date(timestamp).toLocaleDateString() : "";
-  const notes = document.createElement("small");
-  notes.className = "trackable-popup-notes";
-  notes.textContent = String(properties.notes ?? "");
-  content.append(title, sequence, location, date);
-  if (notes.textContent) content.append(notes);
-  popupRef.current?.remove();
-  popupRef.current = new maplibregl.Popup({ offset: 14 })
-    .setLngLat(coordinates)
-    .setDOMContent(content)
-    .addTo(map);
 }
 
 export type TrackableMapProps = {
@@ -182,7 +130,6 @@ export function TrackableMap({
 }: TrackableMapProps) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const mapRef = useRef<maplibregl.Map | null>(null);
-  const popupRef = useRef<maplibregl.Popup | null>(null);
   const pointsRef = useRef<TrackableMapPoint[] | null>(null);
   const onPointSelectRef = useRef(onPointSelect);
   const onBasemapFallbackRef = useRef(onBasemapFallback);
@@ -262,8 +209,6 @@ export function TrackableMap({
       const hitLayers = [POINT_LABEL_LAYER_ID, POINT_DOT_LAYER_ID].filter((id) => Boolean(map.getLayer(id)));
       const feature = hitLayers.length > 0 ? map.queryRenderedFeatures(event.point, { layers: hitLayers })[0] : undefined;
       if (!feature?.properties) return;
-      const coordinates = feature.geometry.type === "Point" ? feature.geometry.coordinates as number[] : [];
-      if (coordinates.length < 2) return;
       const properties = feature.properties as Record<string, unknown>;
       const pointId = String(properties.id ?? "");
       if (pointId) onPointSelectRef.current?.(pointId);
@@ -275,8 +220,6 @@ export function TrackableMap({
     mapRef.current = map;
     return () => {
       window.clearTimeout(fallbackTimer);
-      popupRef.current?.remove();
-      popupRef.current = null;
       map.remove();
       mapRef.current = null;
       pointsRef.current = null;
@@ -380,8 +323,8 @@ export function TrackableMap({
         });
       }
       if (pointsChanged) {
-        const validPoints = points.filter((point) => isValidMapPoint({ latitude: point.latitude ?? NaN, longitude: point.longitude ?? NaN }));
-        const bounds = boundsFor(validPoints.map((point) => ({ latitude: point.latitude!, longitude: point.longitude! })));
+        const validPoints = points.filter(hasValidCoordinates);
+        const bounds = boundsFor(validPoints.map(({ latitude, longitude }) => ({ latitude, longitude })));
         if (bounds) map.fitBounds(bounds, { padding: 56, maxZoom: 10, duration: 700 });
       }
       pointsRef.current = points;
@@ -444,21 +387,20 @@ export function TrackableMap({
   useEffect(() => {
     const map = mapRef.current;
     if (!map) return;
-    popupRef.current?.remove();
     if (!focusPointId) {
-      const valid = points.filter((point) => isValidMapPoint({ latitude: point.latitude ?? NaN, longitude: point.longitude ?? NaN }));
-      const bounds = boundsFor(valid.map((point) => ({ latitude: point.latitude!, longitude: point.longitude! })));
+      const valid = points.filter(hasValidCoordinates);
+      const bounds = boundsFor(valid.map(({ latitude, longitude }) => ({ latitude, longitude })));
       if (bounds) map.fitBounds(bounds, { padding: 60, maxZoom: 10, duration: 500 });
       return;
     }
     const point = points.find((candidate) => candidate.id === focusPointId);
-    if (!point || !isValidMapPoint({ latitude: point.latitude ?? NaN, longitude: point.longitude ?? NaN })) return;
+    if (!point || !hasValidCoordinates(point)) return;
     let cancelled = false;
     let fallbackTimer: number | undefined;
     const focus = () => {
       if (cancelled) return;
-      const valid = (neighbours.get(point.id) ?? [point]).filter((entry) => isValidMapPoint({ latitude: entry.latitude ?? NaN, longitude: entry.longitude ?? NaN }));
-      const bounds = boundsFor(valid.map((entry) => ({ latitude: entry.latitude!, longitude: entry.longitude! })));
+      const valid = (neighbours.get(point.id) ?? [point]).filter(hasValidCoordinates);
+      const bounds = boundsFor(valid.map(({ latitude, longitude }) => ({ latitude, longitude })));
       if (bounds) map.fitBounds(bounds, { padding: 80, maxZoom: 14, duration: 650 });
     };
     if (map.isStyleLoaded()) focus();

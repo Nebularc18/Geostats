@@ -11,7 +11,6 @@ import { getPublicRuntimeConfig } from "../lib/runtime-config";
 type AuthMode = "dev" | "clerk" | "password";
 type AuthConfig = {
   mode: AuthMode;
-  providerName: string;
 };
 
 export function AuthForm({ mode }: { mode: "login" | "register" }) {
@@ -35,15 +34,14 @@ export function AuthForm({ mode }: { mode: "login" | "register" }) {
       .catch(() => {
         if (!cancelled) {
           setConfig({
-            mode: runtimeConfig.authMode as AuthMode,
-            providerName: runtimeConfig.authProviderName
+            mode: runtimeConfig.authMode as AuthMode
           });
         }
       });
     return () => {
       cancelled = true;
     };
-  }, [runtimeConfig.authMode, runtimeConfig.authProviderName]);
+  }, [runtimeConfig.authMode]);
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
