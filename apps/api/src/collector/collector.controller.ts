@@ -75,7 +75,7 @@ const COLLECTOR_CSV_MIME_TYPES = new Set([
   "text/plain",
 ]);
 // Bump this whenever the user-facing GSAK macro changes.
-export const GSAK_IMPORT_SCRIPT_VERSION = "1.16";
+export const GSAK_IMPORT_SCRIPT_VERSION = "1.17";
 const GSAK_IMPORT_SCOPE = "GSAK_IMPORT";
 const GSAK_ADMIN_IMPORT_SCOPE = "GSAK_ADMIN_IMPORT";
 

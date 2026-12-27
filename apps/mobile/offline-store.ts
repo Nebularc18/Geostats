@@ -1,5 +1,5 @@
 import { File, Paths } from "expo-file-system";
-import { offlineFieldNotesFileName } from "./offline-store-paths";
+import { legacyOfflineFieldNotesFileName, offlineFieldNotesFileName } from "./offline-store-paths";
 
 export type OfflineFieldNote = {
   id: string;
@@ -12,10 +12,20 @@ function fieldNotesFile(apiBaseUrl: string, userId: string, suffix = "") {
   return new File(Paths.document, offlineFieldNotesFileName(apiBaseUrl, userId, suffix));
 }
 
+function legacyFieldNotesFile(userId: string, suffix = "") {
+  return new File(Paths.document, legacyOfflineFieldNotesFileName(userId, suffix));
+}
+
 export async function loadOfflineFieldNotes(apiBaseUrl: string, userId: string): Promise<OfflineFieldNote[]> {
-  const current = fieldNotesFile(apiBaseUrl, userId);
-  const file = current.exists ? current : fieldNotesFile(apiBaseUrl, userId, ".previous");
-  if (!file.exists) return [];
+  const candidates = [
+    fieldNotesFile(apiBaseUrl, userId),
+    fieldNotesFile(apiBaseUrl, userId, ".previous"),
+    // Read-only fallback so notes saved before server-scoped filenames remain visible after upgrade.
+    legacyFieldNotesFile(userId),
+    legacyFieldNotesFile(userId, ".previous"),
+  ];
+  const file = candidates.find((candidate) => candidate.exists);
+  if (!file) return [];
   const parsed = JSON.parse(await file.text());
   if (!Array.isArray(parsed)) throw new Error("Invalid field notes file");
   return parsed;

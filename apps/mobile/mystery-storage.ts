@@ -6,7 +6,7 @@ export function safeRecipientMysteryImage(value: unknown) {
     : undefined;
 }
 
-function identityFingerprint(value: string) {
+export function identityFingerprint(value: string) {
   const hashes = [2166136261, 0x9e3779b9, 0x85ebca6b, 0xc2b2ae35];
   for (const character of value) {
     const codePoint = character.codePointAt(0) ?? 0;
